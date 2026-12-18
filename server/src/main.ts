@@ -1,0 +1,65 @@
+// The service: core and gateway in one process. systemd restarts it on any exit.
+import { ChatLog } from "./chatlog.ts";
+import { loadConfig } from "./config.ts";
+import { Core } from "./core.ts";
+import { openDb } from "./db.ts";
+import { Gateway } from "./gateway.ts";
+import { loadKey } from "./keys.ts";
+import { PROVIDER, subscriptionModels } from "./models.ts";
+
+const config = loadConfig();
+const log = (message: string, error?: unknown) => console.error(message, error ?? "");
+
+const key = loadKey(config.keyPath, true);
+const models = subscriptionModels(config.credentialsPath);
+for (const ref of [config.model, config.compactorModel]) {
+	if (models.getModel(ref.provider, ref.modelId) === undefined) throw new Error(`unknown model ${ref.provider}/${ref.modelId}`);
+}
+if ((await models.getAuth(PROVIDER).catch(() => undefined)) === undefined) {
+	log(`no ChatGPT login yet: runs fail until someone runs "bot login"`);
+}
+
+const db = await openDb(config.dbPath);
+const chatlog = new ChatLog(db);
+const core = await Core.open({
+	db,
+	chatlog,
+	models,
+	model: config.model,
+	compactorModel: config.compactorModel,
+	thinkingLevel: config.thinkingLevel,
+	botName: config.botName,
+	timeZone: config.timeZone,
+	report: log,
+});
+const gateway = await Gateway.start({
+	core,
+	chatlog,
+	key,
+	botName: config.botName,
+	host: config.listen.host,
+	port: config.listen.port,
+	report: log,
+});
+await core.recover();
+log(`bot up on ${config.listen.host}:${gateway.port}, model ${config.model.provider}/${config.model.modelId}`);
+
+let stopping = false;
+async function stop(code: number) {
+	if (stopping) return;
+	stopping = true;
+	const force = setTimeout(() => process.exit(code), 10_000);
+	force.unref();
+	await gateway.close().catch((error) => log("gateway close", error));
+	await core.close().catch((error) => log("core close", error));
+	process.exit(code);
+}
+process.on("SIGTERM", () => void stop(0));
+process.on("SIGINT", () => void stop(0));
+// A storage failure closes the Harness; exit so systemd starts a fresh process on the consistent file.
+void core.harness.closed.then((end) => {
+	if (end.kind === "failed") {
+		log("harness failed", end.error);
+		void stop(1);
+	}
+});

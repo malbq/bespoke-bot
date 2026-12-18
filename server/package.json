@@ -2,11 +2,14 @@
   "name": "bot-server",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.19.0" },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "start": "node src/main.ts",
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "cli": "node src/cli.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.10.0",
@@ -19,5 +22,8 @@
     "@types/node": "24.19.5",
     "@types/ws": "8.18.2",
     "typescript": "5.9.3"
+  },
+  "bin": {
+    "bot": "src/cli.ts"
   }
 }

@@ -273,6 +273,21 @@ describe("core", () => {
 		await second.core.close();
 	});
 
+	it("tells the chat when the model fails", async () => {
+		const r = await rig();
+		await r.chatlog.addPerson("ana");
+		const failure = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 Unauthorized: token expired" });
+		r.faux.setResponses([failure, failure, failure, failure, failure]);
+		await r.core.receive(await say(r, privateChat("ana"), "ana", "oi"));
+		const rows = await until(async () => {
+			const rows = await botMessages(r, privateChat("ana"));
+			return rows.length > 0 ? rows : undefined;
+		}, 30_000);
+		assert.match(rows[0].id, /^falha:/);
+		assert.match(rows[0].text, /bot login/);
+		await r.core.close();
+	});
+
 	it("compacts into the memory view", async () => {
 		const r = await rig({ keepRecentTokens: 1 });
 		await r.chatlog.addPerson("ana");

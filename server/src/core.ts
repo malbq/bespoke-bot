@@ -20,6 +20,7 @@ import {
 	hook,
 	hookTask,
 	type ModelRef,
+	type Submission,
 	type Report as DurableReport,
 	section,
 	type TaskId,
@@ -89,6 +90,7 @@ export class Core {
 	readonly #listeners = new Set<Listener>();
 	readonly #creating = new Map<string, Promise<Conversation>>();
 	readonly #context: Context;
+	#deliver!: (id: string, chat: string, text: string, ts: number) => Promise<ChatMessage>;
 
 	private constructor(harness: Harness, tree: MemoryTree, options: CoreOptions) {
 		this.harness = harness;
@@ -327,6 +329,7 @@ export class Core {
 			context,
 		);
 		core = new Core(harness, tree, options);
+		core.#deliver = deliver;
 		await core.#syncAgents();
 		return core;
 	}
@@ -404,10 +407,11 @@ export class Core {
 		};
 		const content = `[${message.author} · ${formatTime(message.ts, this.#options.timeZone)}] ${message.text}`;
 		if (message.to_bot) {
-			await conversation.submit(
+			const submission = await conversation.submit(
 				{ type: "input", content, entry: { kind: CHAT_ENTRY, data }, requestId: message.id, whenBusy: "steer" },
 				this.#context,
 			);
+			void this.#noticeFailure(submission, message);
 		} else {
 			// Context for later, without asking the model anything now.
 			await conversation.submit(
@@ -420,6 +424,27 @@ export class Core {
 			);
 		}
 		await this.chatlog.markSubmitted(message.id);
+	}
+
+	/**
+	 * Tells the chat when a request ends without an answer, so a model error or an expired login is not silence. Held in
+	 * memory only: after a restart, a request that fails says nothing (the log has it).
+	 */
+	async #noticeFailure(submission: Submission, message: ChatMessage) {
+		try {
+			const settled = await submission.wait(this.#context);
+			if (settled.status !== "unanswered" || settled.reason === "aborted" || settled.reason === "reset") return;
+			const detail = JSON.stringify(settled.detail ?? "");
+			(this.#options.report ?? console.error)(`run for ${message.id} ended without an answer: ${settled.reason}`, detail);
+			const why = /oauth|auth|login|credential|401|403/i.test(detail)
+				? "o login do ChatGPT precisa ser refeito (bot login)"
+				: settled.reason === "turn_limit"
+					? "passei do limite de passos"
+					: "o modelo falhou";
+			await this.#deliver(`falha:${message.id}`, message.chat, `Não consegui responder: ${why}.`, Date.now());
+		} catch (error) {
+			(this.#options.report ?? console.error)(`failure notice for ${message.id}`, error);
+		}
 	}
 
 	/** At start: hand over what a crash left between the log and the core, then continue unfinished work. */
