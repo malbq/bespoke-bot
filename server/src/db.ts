@@ -45,6 +45,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	to_bot INTEGER NOT NULL DEFAULT 0,
 	submitted INTEGER NOT NULL DEFAULT 0
 );
+-- Reminders the bot set; the durable task (pi-durable) is the source, this table lists and cancels them.
+CREATE TABLE IF NOT EXISTS chat_reminders (
+	task_id TEXT PRIMARY KEY,
+	chat TEXT NOT NULL REFERENCES chat_chats(id),
+	at INTEGER NOT NULL,
+	text TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'pending',
+	created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS chat_messages_pending ON chat_messages(submitted) WHERE submitted = 0;
 `;
 

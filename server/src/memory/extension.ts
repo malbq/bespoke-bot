@@ -3,6 +3,7 @@ import { CompactionTask, defineExtension, defineTool, hook, section } from "@ear
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Compactor, Report } from "./compactor.ts";
 import { itemsOf } from "./items.ts";
+import { parseLocalTime } from "./text.ts";
 import type { MemoryTree } from "./tree.ts";
 
 export type MemoryOptions = {
@@ -72,8 +73,8 @@ export function createMemoryExtension(options: MemoryOptions) {
 			limite: opt(int({ minimum: 1, maximum: 100 })),
 		}),
 		execute: async (args, api) => {
-			const from = Date.parse(args.de);
-			const to = args.ate ? Date.parse(args.ate.length === 10 ? `${args.ate}T23:59:59` : args.ate) : api.now();
+			const from = parseLocalTime(args.de, tree.timeZone);
+			const to = args.ate ? parseLocalTime(args.ate.length === 10 ? `${args.ate}T23:59:59` : args.ate, tree.timeZone) : api.now();
 			if (Number.isNaN(from) || Number.isNaN(to)) return { output: [{ type: "text", text: "Data inválida; use ISO 8601." }], isError: true };
 			const found = await tree.search(String(api.conversationId), from, to, args.texto, args.limite ?? 40);
 			const text = found.length === 0 ? "Nada encontrado." : found.map((n) => `${tree.renderNode(n)}\n  ${n.full_text ?? ""}`).join("\n");
