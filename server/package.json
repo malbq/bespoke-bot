@@ -1,5 +1,5 @@
 {
-  "name": "agente-server",
+  "name": "bot-server",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.19.0" },
