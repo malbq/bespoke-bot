@@ -1,0 +1,55 @@
+// One SQLite file, one connection: pi-durable's tables under the "pi_" prefix, ours under "chat_" and "mem_".
+// pi-durable and the host share the adapter's queue, so there is a single writer (see the doc's "Um escritor só").
+import { openNodeSqliteDatabase, type NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
+
+export type Db = NodeSqliteDatabase;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS chat_people (
+	name TEXT PRIMARY KEY,
+	created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_devices (
+	id TEXT PRIMARY KEY,
+	person TEXT NOT NULL REFERENCES chat_people(name),
+	label TEXT NOT NULL,
+	public_key BLOB NOT NULL UNIQUE,
+	fcm_token TEXT,
+	acked_seq INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	last_seen_at INTEGER,
+	revoked_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS chat_pairing_codes (
+	code_hash TEXT PRIMARY KEY,
+	person TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	used_at INTEGER
+);
+-- kind: 'group' (everyone) or 'private' (one person and the bot).
+CREATE TABLE IF NOT EXISTS chat_chats (
+	id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	person TEXT,
+	conversation_id TEXT,
+	created_at INTEGER NOT NULL
+);
+-- The chat log: what the devices see. seq is the delivery order across every chat.
+CREATE TABLE IF NOT EXISTS chat_messages (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	id TEXT NOT NULL UNIQUE,
+	chat TEXT NOT NULL REFERENCES chat_chats(id),
+	author TEXT NOT NULL,
+	text TEXT NOT NULL,
+	ts INTEGER NOT NULL,
+	to_bot INTEGER NOT NULL DEFAULT 0,
+	submitted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS chat_messages_pending ON chat_messages(submitted) WHERE submitted = 0;
+`;
+
+export async function openDb(path: string): Promise<Db> {
+	const db = await openNodeSqliteDatabase(path);
+	await db.exec(SCHEMA);
+	return db;
+}
