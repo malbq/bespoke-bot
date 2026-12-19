@@ -14,9 +14,10 @@ import {
 	fauxText,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { BOT, ChatLog, type ChatMessage, DEFAULT_CHAT } from "../src/chatlog.ts";
+import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
 import { Core, triggerTokens, viewCapBytes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
+import { MAX_NOTES } from "../src/guidance.ts";
 
 type Rig = { db: Db; chatlog: ChatLog; core: Core; faux: FauxProviderHandle; seen: ChatMessage[]; path: string };
 
@@ -42,7 +43,6 @@ async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRece
 		chatlog,
 		models,
 		model: { provider: model.provider, modelId: model.id },
-		botName: "Zé",
 		compaction:
 			options.keepRecentTokens === undefined
 				? undefined
@@ -57,8 +57,8 @@ async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRece
 }
 
 let ids = 0;
-async function say(r: Rig, author: string, text: string, chat = DEFAULT_CHAT, ts = Date.now()) {
-	return (await r.chatlog.append({ id: `m${++ids}`, chat, entry_id: null, author, text, ts })).message;
+async function say(r: Rig, author: string, text: string, ts = Date.now()) {
+	return (await r.chatlog.append({ id: `m${++ids}`, author, text, ts })).message;
 }
 
 async function until<T>(check: () => Promise<T | undefined> | T | undefined, ms = 5_000): Promise<T> {
@@ -71,12 +71,11 @@ async function until<T>(check: () => Promise<T | undefined> | T | undefined, ms 
 	}
 }
 
-const botMessages = (r: Rig, chat = DEFAULT_CHAT) =>
-	r.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE author = ? AND chat = ? ORDER BY seq", BOT, chat);
-const firstBotMessages = (r: Rig, chat = DEFAULT_CHAT, count = 1) =>
+const botMessages = (r: Rig) => r.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE author = ? ORDER BY seq", BOT);
+const firstBotMessages = (r: Rig) =>
 	until(async () => {
-		const rows = await botMessages(r, chat);
-		return rows.length >= count ? rows : undefined;
+		const rows = await botMessages(r);
+		return rows.length > 0 ? rows : undefined;
 	});
 
 const textOf = (content: unknown) =>
@@ -199,6 +198,7 @@ describe("core", () => {
 
 	it("sets a reminder that fires in the chat and is recorded in the transcript", async () => {
 		const r = await rig();
+		await r.core.recover();
 		await r.chatlog.addPerson("ana");
 		const local = new Date(Date.now() + 1_500).toISOString();
 		r.faux.setResponses([
@@ -215,7 +215,7 @@ describe("core", () => {
 			const row = await r.db.get<{ status: string }>("SELECT status FROM chat_reminders");
 			return row?.status === "sent" ? true : undefined;
 		});
-		const view = await (await r.core.conversationFor()).context(BG);
+		const view = await r.core.conversation.context(BG);
 		assert.ok(view.messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("lembrete enviado por você")));
 		await r.core.close();
 	});
@@ -236,7 +236,7 @@ describe("core", () => {
 			}),
 			fauxAssistantMessage("Pronto."),
 		]);
-		const asked = { id: "relogio", chat: DEFAULT_CHAT, entry_id: null, author: "ana", text: "me lembra às 9h" };
+		const asked = { id: "relogio", author: "ana", text: "me lembra às 9h" };
 		await r.core.receive((await r.chatlog.append({ ...asked, ts: Date.UTC(2026, 11, 20, 1, 30), utc_offset: -180 })).message);
 		await until(async () => ((await botMessages(r)).some((m) => m.text === "Pronto.") ? true : undefined));
 		assert.match(prompt, /\[ana · 2026-12-19T22:30-03:00\] me lembra/);
@@ -271,124 +271,132 @@ describe("core", () => {
 		await second.core.close();
 	});
 
-	it("keeps chats apart, and a specialized chat gets its instructions", async () => {
-		const r = await rig();
-		await r.chatlog.addPerson("ana");
-		const contexts: string[][] = [];
-		const prompts: string[] = [];
-		const capture =
-			(answer: string): FauxResponseStep =>
-			(context) => {
-				prompts.push(JSON.stringify(context));
-				contexts.push(context.messages.map((m) => textOf(m.content)));
-				return fauxAssistantMessage(answer);
-			};
-		r.faux.setResponses([capture("Anotado."), capture("Receita de bolo.")]);
-		await r.core.receive(await say(r, "ana", "a senha do wifi é 1234"));
-		await firstBotMessages(r);
-		await r.core.harness.waitForIdle(BG);
-
-		await r.core.createChat({ id: "cozinha", title: "Cozinha", instructions: "Você só fala de receitas." });
-		await r.core.receive(await say(r, "ana", "uma receita de bolo?", "cozinha"));
-		const [answer] = await firstBotMessages(r, "cozinha");
-		assert.equal(answer.text, "Receita de bolo.");
-		assert.equal(answer.chat, "cozinha");
-		// The new chat never saw what was said in the first one.
-		assert.doesNotMatch(contexts[1].join("\n"), /wifi/);
-		assert.match(prompts[1], /Você só fala de receitas\./);
-		assert.match(prompts[1], /Cozinha/);
-		assert.doesNotMatch(prompts[0], /receitas/);
-		// Chats and conversations survive a restart, linked as they were.
-		const before = String((await r.core.conversationFor("cozinha")).id);
-		await r.core.close();
-		const again = await rig({ path: r.path });
-		assert.deepEqual(
-			(await again.chatlog.chats()).map((c) => c.id),
-			[DEFAULT_CHAT, "cozinha"],
-		);
-		const stored = (await again.chatlog.chat("cozinha"))!.conversation_id;
-		assert.equal(stored, before);
-		assert.equal(String((await again.core.conversationFor("cozinha")).id), before);
-		await again.core.close();
-	});
-
-	it("branches a chat at a message: history up to there, then its own way", async () => {
-		const r = await rig();
-		await r.chatlog.addPerson("ana");
-		const contexts: string[][] = [];
-		r.faux.setResponses([
-			recording(contexts, "Praia ou serra?"),
-			recording(contexts, "Serra, então."),
-			recording(contexts, "Praia no ramo."),
+	it("sends a reminder that came due while the service was down, once, and not a cancelled one", async () => {
+		const first = await rig();
+		await first.chatlog.addPerson("ana");
+		const at = new Date(Date.now() + 700).toISOString();
+		first.faux.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("lembrete_criar", { quando: at, texto: "atrasado" }),
+					fauxToolCall("lembrete_criar", { quando: at, texto: "desistiu" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage(fauxToolCall("lembrete_cancelar", { id: 2 }), { stopReason: "toolUse" }),
+			fauxAssistantMessage("Feito."),
 		]);
-		const first = await say(r, "ana", "vamos viajar em janeiro");
-		await r.core.receive(first);
-		await firstBotMessages(r);
-		await r.core.harness.waitForIdle(BG);
-		await r.core.receive(await say(r, "ana", "prefiro serra"));
-		await firstBotMessages(r, DEFAULT_CHAT, 2);
-		await r.core.harness.waitForIdle(BG);
+		await first.core.receive(await say(first, "ana", "dois lembretes, cancela o segundo"));
+		await firstBotMessages(first);
+		await first.core.close();
+		await new Promise((resolve) => setTimeout(resolve, 800));
 
-		// Branch at the first message: the branch knows about the trip, not about "serra".
-		const branch = await r.core.branchChat({ id: "viagem-praia", title: "Viagem: praia", from: DEFAULT_CHAT, atMessage: first.id });
-		assert.equal(branch.parent, DEFAULT_CHAT);
-		await r.core.receive(await say(r, "ana", "e se for praia?", "viagem-praia"));
-		await firstBotMessages(r, "viagem-praia");
-		const seen = contexts[2].join("\n");
-		assert.match(seen, /vamos viajar em janeiro/);
-		assert.doesNotMatch(seen, /prefiro serra/);
-		assert.match(seen, /e se for praia\?/);
-		// The parent never sees the branch.
-		const parent = await (await r.core.conversationFor()).context(BG);
-		assert.doesNotMatch(JSON.stringify(parent.messages), /e se for praia/);
+		for (let i = 0; i < 2; i++) {
+			const r = await rig({ path: first.path });
+			await r.core.recover();
+			await until(async () => ((await r.db.get("SELECT 1 FROM chat_reminders WHERE status = 'pending'")) === undefined ? true : undefined));
+			assert.deepEqual(
+				(await botMessages(r)).map((m) => m.text),
+				["Feito.", "⏰ atrasado"],
+			);
+			await r.core.close();
+		}
+	});
+
+	it("says it is answering from the start of the run until the answer is in the chat", async () => {
+		const r = await rig();
+		await r.chatlog.addPerson("ana");
+		const events: unknown[] = [];
+		r.core.onAnswering((on) => events.push(on));
+		r.core.onMessage((m) => events.push(m.text));
+		r.faux.setResponses([
+			() => {
+				assert.equal(r.core.answering, true);
+				return fauxAssistantMessage(fauxToolCall("lembretes", {}), { stopReason: "toolUse" });
+			},
+			fauxAssistantMessage("Nenhum."),
+		]);
+		assert.equal(r.core.answering, false);
+		await r.core.receive(await say(r, "ana", "algum lembrete?"));
+		await until(() => (events.length === 3 ? true : undefined));
+		assert.deepEqual(events, [true, "Nenhum.", false]);
 		await r.core.close();
 	});
 
-	it("gives a branch the memory its parent had at the branch point", async () => {
+	it("follows the group's instructions and the notes in every request, also after a compaction", async () => {
 		const r = await rig({ keepRecentTokens: 1 });
 		await r.chatlog.addPerson("ana");
-		const responses: FauxResponseStep[] = [];
-		for (let i = 0; i < 6; i++) responses.push(fauxAssistantMessage(`resposta ${i}`));
-		r.faux.setResponses(responses);
-		const sent: ChatMessage[] = [];
-		for (let i = 0; i < 4; i++) {
-			sent.push(await say(r, "ana", `mensagem ${i}`));
-			await r.core.receive(sent[i]);
+		const prompts: string[] = [];
+		const capture =
+			(...answer: Parameters<typeof fauxAssistantMessage>): FauxResponseStep =>
+			(context) => {
+				prompts.push(JSON.stringify(context));
+				return fauxAssistantMessage(...answer);
+			};
+		const note = { texto: "Ana é alérgica a amendoim" };
+		r.faux.setResponses([
+			capture([fauxToolCall("nota_guardar", note), fauxToolCall("nota_guardar", note)], { stopReason: "toolUse" }),
+			capture("Guardei."),
+			capture("Oi."),
+			capture(fauxToolCall("nota_apagar", { id: 1 }), { stopReason: "toolUse" }),
+			capture("Esqueci."),
+			capture("Nada."),
+		]);
+		const ask = async (text: string) => {
+			await r.core.receive(await say(r, "ana", text));
 			await r.core.harness.waitForIdle(BG);
-		}
-		const conversation = await r.core.conversationFor();
-		await r.core.harness.waitForTask(await conversation.compact(undefined, BG), BG);
-		await r.core.harness.waitForIdle(BG);
-		const parentView = (await r.core.tree.view(String(conversation.id))).map((n) => n.text);
-		assert.ok(parentView.length > 0);
-
-		// Branch at the last message: the branch includes it, not the answer that came after.
-		const branch = await r.core.branchChat({ id: "ramo", title: "Ramo", from: DEFAULT_CHAT, atMessage: sent[3].id });
-		const branchView = (await r.core.tree.view(branch.conversation_id!)).map((n) => n.text);
+		};
+		await ask("lembra sempre da minha alergia");
+		assert.doesNotMatch(prompts[0], /Instruções que o grupo|lembrar sempre:/);
 		assert.deepEqual(
-			branchView,
-			parentView.filter((t) => !/resposta 3/.test(t)),
+			(await r.core.guidance.notes()).map((n) => n.text),
+			[note.texto],
 		);
-		// Branch at the first message: only that message.
-		const early = await r.core.branchChat({ id: "cedo", title: "Cedo", from: DEFAULT_CHAT, atMessage: sent[0].id });
-		const earlyView = (await r.core.tree.view(early.conversation_id!)).map((n) => n.text);
-		assert.ok(
-			earlyView.every((t) => /mensagem 0/.test(t)),
-			JSON.stringify(earlyView),
-		);
+		await r.core.guidance.setInstructions({ text: "Nada de emoji.", person: "ana", ts: Date.now() });
+		await r.core.harness.waitForTask(await r.core.conversation.compact(undefined, BG), BG);
+		await r.core.harness.waitForIdle(BG);
+		await ask("oi");
+		assert.match(prompts[2], /Nada de emoji\./);
+		assert.match(prompts[2], /#1 Ana é alérgica a amendoim/);
+
+		await ask("pode esquecer a alergia");
+		await r.core.guidance.setInstructions({ text: "", person: "ana", ts: Date.now() });
+		await r.core.harness.waitForTask(await r.core.conversation.compact(undefined, BG), BG);
+		await r.core.harness.waitForIdle(BG);
+		await ask("e agora?");
+		assert.doesNotMatch(prompts[5], /Nada de emoji|#1 Ana/);
 		await r.core.close();
 	});
 
-	it("tells the chat when the model fails", async () => {
+	it("keeps the notes few: rewrites one, refuses one too many", async () => {
 		const r = await rig();
-		await r.chatlog.addPerson("ana");
-		const failure = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 Unauthorized: token expired" });
-		r.faux.setResponses([failure, failure, failure, failure, failure]);
-		await r.core.receive(await say(r, "ana", "oi"));
-		const rows = await firstBotMessages(r);
-		assert.match(rows[0].id, /^falha:/);
-		assert.match(rows[0].text, /bot login/);
+		const { guidance } = r.core;
+		for (let i = 1; i <= MAX_NOTES; i++) assert.equal(await guidance.saveNote(`nota ${i}`, i), i);
+		assert.equal(await guidance.saveNote("uma a mais", 0), undefined);
+		assert.equal(await guidance.saveNote("nota 3, corrigida", 0, 3), 3);
+		assert.equal(await guidance.saveNote("não existe", 0, 999), undefined);
+		assert.equal(await guidance.deleteNote(1), true);
+		assert.equal(await guidance.deleteNote(1), false);
+		assert.equal((await guidance.notes()).length, MAX_NOTES - 1);
+		assert.equal((await guidance.notes())[1].text, "nota 3, corrigida");
 		await r.core.close();
+	});
+
+	it("tells the chat when the model fails, and when the login is what is missing", async () => {
+		for (const [errorMessage, says] of [
+			["401 Unauthorized: token expired", /bot login/],
+			["Provider is not configured: openai-codex", /bot login/],
+			["400 bad request", /o modelo falhou/],
+		] as const) {
+			const r = await rig();
+			await r.chatlog.addPerson("ana");
+			r.faux.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage("", { stopReason: "error", errorMessage })));
+			await r.core.receive(await say(r, "ana", "oi"));
+			const rows = await firstBotMessages(r);
+			assert.match(rows[0].id, /^falha:/);
+			assert.match(rows[0].text, says);
+			await r.core.close();
+		}
 	});
 
 	it("compacts into the memory view", async () => {
@@ -401,7 +409,7 @@ describe("core", () => {
 			await r.core.receive(await say(r, "ana", `mensagem ${i}`));
 			await r.core.harness.waitForIdle(BG);
 		}
-		const conversation = await r.core.conversationFor();
+		const { conversation } = r.core;
 		const id = await conversation.compact(undefined, BG);
 		await r.core.harness.waitForTask(id, BG);
 		await r.core.harness.waitForIdle(BG);

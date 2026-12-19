@@ -22,15 +22,18 @@ flowchart TB
   fcm["Google FCM<br/>acorda o app fechado"]
   subgraph vm["VM · nenhuma porta aberta · SSH só pela VPN"]
     gateway["Gateway<br/>WebSocket + Noise IK<br/>log e confirmação por aparelho"]
-    nucleo["Núcleo pi-durable<br/>fila, turnos, ferramentas,<br/>lembretes, retomada"]
+    nucleo["Núcleo pi-durable<br/>fila, turnos, ferramentas,<br/>retomada"]
+    agenda["Lembretes<br/>tabela e timer próprios"]
     memoria["Extensão de memória<br/>view de resumos, zoom, busca por data"]
     sqlite[("SQLite<br/>transcript, log do chat, memória")]
   end
   app <-->|WebSocket com Noise| tunnel <--> gateway
-  gateway -->|só para quem está offline| fcm -->|aviso de mensagem nova| app
+  gateway -->|só para quem não confirmou| fcm -->|aviso de mensagem nova| app
   gateway <--> nucleo <--> memoria
   gateway <--> sqlite
   nucleo <--> sqlite
+  agenda <--> sqlite
+  agenda -->|na hora marcada| gateway
   memoria --> sqlite
   nucleo -->|respostas| modelo
   memoria -->|resumos| modelo
@@ -40,7 +43,7 @@ Quando alguém manda uma mensagem:
 
 1. O app a envia pela sessão Noise. O gateway sabe quem escreveu pela chave do aparelho, sem senha nem conta.
 2. O gateway grava a mensagem num log com número de sequência e a repassa aos outros aparelhos: pelo WebSocket, para
-   quem está online; por push, para quem está offline.
+   quem está conectado; por push, para quem não está ou não confirma o recebimento em 10 segundos.
 3. O núcleo ([pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable)) recebe a mensagem. O id da
    mensagem evita resposta duplicada quando há reenvio. O que chega enquanto o bot responde entra na mesma resposta.
 4. A resposta volta ao log e é entregue como qualquer outra mensagem.
@@ -79,13 +82,14 @@ O servidor mede a si mesmo no próprio banco: tokens, cache, custo equivalente e
 tempo de espera por resposta, compactações da memória, ferramentas, erros e o uso da assinatura. São só números e
 identificadores, nunca o texto das mensagens. `bot stats` mostra o resumo.
 
-### Chats
+### Instruções, notas e lembretes
 
-Há vários chats, e todos são em grupo; não existe chat privado. Cada chat tem memória própria, e toda pessoa pareada
-lê todos eles.
+O chat é um só, com todas as pessoas. Três coisas ficam fora da conversa, em tabelas próprias:
 
-- **Especializado:** um chat com instruções próprias.
-- **Ramificação:** um fork de um chat a partir de uma mensagem. Herda o histórico e a memória até ali e segue sozinho.
+- **Instruções do grupo:** um texto que qualquer pessoa edita pelo app e que vai no prompt do sistema.
+- **Notas:** o que alguém pediu ao bot, no chat, para lembrar sempre. O próprio bot escreve, corrige e apaga. Também vão
+  no prompt, então nunca viram resumo.
+- **Lembretes:** disparam na hora marcada, ou assim que o serviço volta, se ele estava fora do ar.
 
 ## Requisitos
 
@@ -100,17 +104,14 @@ lê todos eles.
 cd server
 npm install
 npm run check          # lint, tipos e testes (de ponta a ponta, com um modelo falso)
-BOT_DB=./bot.sqlite BOT_CREDENTIALS=./credentials.json BOT_KEY=./noise.key npm start
+BOT_DATA=./data npm start
 ```
 
 Configuração por variáveis de ambiente:
 
 | Variável | Padrão | Para quê |
 | --- | --- | --- |
-| `BOT_NAME` | `Bot` | Nome que o bot usa para si |
-| `BOT_DB` | `/var/lib/bot/bot.sqlite` | Banco SQLite |
-| `BOT_CREDENTIALS` | `/var/lib/bot/credentials.json` | Token da assinatura (modo 0600) |
-| `BOT_KEY` | `/var/lib/bot/noise.key` | Chave estática Noise do servidor (criada no primeiro uso) |
+| `BOT_DATA` | `/var/lib/bot` | Pasta do banco, do token da assinatura e da chave Noise do servidor |
 | `BOT_LISTEN` | `127.0.0.1:8787` | Endereço do WebSocket |
 | `BOT_MODEL` | `openai-codex/gpt-6-luna` | Modelo das respostas |
 | `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6-luna` | Modelo dos resumos |
@@ -135,7 +136,8 @@ e rode `npm run chat -- ana <código>` (nas próximas vezes, sem o código).
 server/
   src/main.ts        serviço: núcleo + gateway
   src/cli.ts         CLI de administração
-  src/core.ts        núcleo pi-durable: chats, entrega, lembretes
+  src/core.ts        núcleo pi-durable: entrada, respostas, prompt
+  src/reminders.ts   lembretes; src/guidance.ts cuida das instruções e notas
   src/memory/        memória em árvore de resumos
   src/gateway.ts     WebSocket + Noise, sync, push
   src/protocol.ts    mensagens entre app e servidor

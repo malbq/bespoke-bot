@@ -2,6 +2,7 @@
 // the seed that repeats it.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createModels } from "@earendil-works/pi-ai/models";
 import * as fc from "fast-check";
 import { openDb } from "../src/db.ts";
 import { Compactor } from "../src/memory/compactor.ts";
@@ -21,17 +22,13 @@ async function build(batches: { author: string; text: string }[][], viewCapBytes
 	try {
 		const tree = new MemoryTree(db);
 		await tree.init();
-		const compactor = new Compactor(
-			() => assert.fail("no model in this test"),
-			undefined,
-			() => {},
-		);
+		const compactor = new Compactor(createModels(), undefined, () => {});
 		const reports: string[] = [];
 		const options = { tree, compactor, viewCapBytes, report: (m: string) => reports.push(m) };
 		const compact = (entries: Entries) => updateMemory(options, "c", entries, 0, { fallbacks: 0, onRequest: async () => {} });
 		let id = 0;
 		const entries = batches.map((batch) =>
-			batch.map((m) => ({ id: ++id, kind: CHAT_ENTRY, data: { ...m, ts: id * 60_000, messageId: `m${id}`, chat: "c" } })),
+			batch.map((m) => ({ id: ++id, kind: CHAT_ENTRY, data: { ...m, ts: id * 60_000, messageId: `m${id}` } })),
 		) as unknown as Entries[];
 		for (const batch of entries) await compact(batch);
 		await check({ tree, compact, entries, reports, messages: batches.flat() });
@@ -103,18 +100,6 @@ describe("memory, for any conversation", () => {
 				}),
 			),
 			{ numRuns: 30 },
-		);
-	});
-
-	it("gives a branch exactly what was said up to its message", async () => {
-		await fc.assert(
-			fc.asyncProperty(history, fc.nat(60), (batches, at) =>
-				build(batches, 1_500, async ({ tree, messages }) => {
-					await tree.copyUntil("c", "branch", at);
-					assertCovers(await tree.view("branch"), Math.min(at, messages.length));
-				}),
-			),
-			{ numRuns: 60 },
 		);
 	});
 });

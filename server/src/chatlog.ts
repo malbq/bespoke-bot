@@ -1,16 +1,12 @@
-// Chats, their log, people and their devices. Only the gateway and the delivery tasks write here.
+// The chat's log, its people and their devices. Only the gateway, the core and the CLI write here.
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Db } from "./db.ts";
 
 export const BOT = "bot";
-/** The first chat, created on first use: pi-durable's root conversation. */
-export const DEFAULT_CHAT = "geral";
 
 export type ChatMessage = {
 	seq: number;
 	id: string;
-	chat: string;
-	entry_id: string | null;
 	author: string;
 	text: string;
 	ts: number;
@@ -27,17 +23,6 @@ export type Device = {
 	acked_seq: number;
 	revoked_at: number | null;
 };
-export type Chat = {
-	id: string;
-	title: string;
-	instructions: string | null;
-	conversation_id: string | null;
-	parent: string | null;
-	parent_message: string | null;
-	archived_at: number | null;
-};
-const CHAT_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const CHAT_COLUMNS = "id, title, instructions, conversation_id, parent, parent_message, archived_at";
 
 const hashCode = (code: string) => createHash("sha256").update(code.replace(/\D/g, "")).digest("hex");
 
@@ -45,47 +30,6 @@ export class ChatLog {
 	readonly db: Db;
 	constructor(db: Db) {
 		this.db = db;
-	}
-
-	chat(id: string) {
-		return this.db.get<Chat>(`SELECT ${CHAT_COLUMNS} FROM chat_chats WHERE id = ?`, id);
-	}
-	/** Open chats, oldest first. */
-	chats() {
-		return this.db.all<Chat>(`SELECT ${CHAT_COLUMNS} FROM chat_chats WHERE archived_at IS NULL ORDER BY created_at`);
-	}
-	chatByConversation(conversationId: string) {
-		return this.db.get<Chat>(`SELECT ${CHAT_COLUMNS} FROM chat_chats WHERE conversation_id = ?`, conversationId);
-	}
-	/** Registers a chat without a conversation yet; the core creates and links it. A repeated id changes nothing. */
-	async addChat(chat: { id: string; title: string; instructions?: string | null; parent?: string | null; parentMessage?: string | null }) {
-		if (!CHAT_ID.test(chat.id)) throw new Error(`invalid chat id: ${chat.id}`);
-		await this.db.run(
-			"INSERT OR IGNORE INTO chat_chats (id, title, instructions, parent, parent_message, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-			chat.id,
-			chat.title.slice(0, 80) || chat.id,
-			chat.instructions ?? null,
-			chat.parent ?? null,
-			chat.parentMessage ?? null,
-			Date.now(),
-		);
-	}
-	async setConversation(chat: string, conversationId: string) {
-		await this.db.run("UPDATE chat_chats SET conversation_id = ? WHERE id = ?", conversationId, chat);
-	}
-	async setInstructions(chat: string, instructions: string | null) {
-		await this.db.run("UPDATE chat_chats SET instructions = ? WHERE id = ?", instructions, chat);
-	}
-	async archiveChat(chat: string) {
-		await this.db.run("UPDATE chat_chats SET archived_at = ? WHERE id = ? AND archived_at IS NULL", Date.now(), chat);
-	}
-
-	/**
-	 * Who reads which chat. Today every paired person reads every open chat; a membership rule goes here, and only
-	 * here, when chats need one.
-	 */
-	canRead(_person: string, chat: Chat | undefined): chat is Chat {
-		return chat !== undefined && chat.archived_at === null;
 	}
 
 	async addPerson(name: string) {
@@ -96,11 +40,10 @@ export class ChatLog {
 		return this.db.all<{ name: string }>("SELECT name FROM chat_people ORDER BY created_at");
 	}
 
-	/** The UTC offset of the chat's last message from a person: the clock of whoever is asking. */
-	async askerOffset(chat: string): Promise<number | null> {
+	/** The UTC offset of the last message from a person: the clock of whoever is asking. */
+	async askerOffset(): Promise<number | null> {
 		const last = await this.db.get<{ utc_offset: number | null }>(
-			"SELECT utc_offset FROM chat_messages WHERE chat = ? AND author != ? ORDER BY seq DESC LIMIT 1",
-			chat,
+			"SELECT utc_offset FROM chat_messages WHERE author != ? ORDER BY seq DESC LIMIT 1",
 			BOT,
 		);
 		return last?.utc_offset ?? null;
@@ -169,6 +112,7 @@ export class ChatLog {
 	async setFcmToken(id: string, token: string | null) {
 		await this.db.run("UPDATE chat_devices SET fcm_token = ? WHERE id = ?", token, id);
 	}
+	/** The device stored everything up to `seq`. What it never confirms goes out by push. */
 	async ack(deviceId: string, seq: number) {
 		await this.db.run("UPDATE chat_devices SET acked_seq = MAX(acked_seq, ?) WHERE id = ?", seq, deviceId);
 	}
@@ -181,10 +125,8 @@ export class ChatLog {
 			const existing = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
 			if (existing !== undefined) return { message: existing, created: false };
 			await tx.run(
-				"INSERT INTO chat_messages (id, chat, entry_id, author, text, ts, utc_offset) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				"INSERT INTO chat_messages (id, author, text, ts, utc_offset) VALUES (?, ?, ?, ?, ?)",
 				message.id,
-				message.chat,
-				message.entry_id,
 				message.author,
 				message.text,
 				message.ts,
@@ -194,9 +136,6 @@ export class ChatLog {
 			if (stored === undefined) throw new Error(`message ${message.id} was not stored`);
 			return { message: stored, created: true };
 		});
-	}
-	async setEntry(id: string, entryId: string) {
-		await this.db.run("UPDATE chat_messages SET entry_id = ? WHERE id = ? AND entry_id IS NULL", entryId, id);
 	}
 	message(id: string) {
 		return this.db.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", id);
@@ -208,18 +147,8 @@ export class ChatLog {
 	pendingSubmissions() {
 		return this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE submitted = 0 AND author != ? ORDER BY seq", BOT);
 	}
-	/** Messages after `afterSeq` in the chats `person` reads, oldest first. */
-	async since(person: string, afterSeq: number, limit = 200) {
-		const chats = (await this.chats()).filter((c) => this.canRead(person, c)).map((c) => c.id);
-		if (chats.length === 0) return [];
-		return this.db.all<ChatMessage>(
-			`SELECT * FROM chat_messages WHERE seq > ? AND chat IN (${chats.map(() => "?").join(", ")}) ORDER BY seq LIMIT +?`,
-			afterSeq,
-			...chats,
-			limit,
-		);
-	}
-	async lastSeq() {
-		return (await this.db.get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM chat_messages"))?.seq ?? 0;
+	/** Messages after `afterSeq`, oldest first. */
+	since(afterSeq: number, limit = 200) {
+		return this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE seq > ? ORDER BY seq LIMIT +?", afterSeq, limit);
 	}
 }

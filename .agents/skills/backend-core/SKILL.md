@@ -1,78 +1,72 @@
 ---
 name: backend-core
-description: Como o núcleo do bot funciona (pi-durable, chats especializados e ramos, entrada e entrega de mensagens, lembretes, memória UniiChat, compactação, observabilidade, banco SQLite), notas da API do pi-durable 1.10.0 e padrões de teste com o provider faux. Use ao mexer em server/src/core.ts, chatlog.ts, db.ts, obs.ts, stats.ts, memory/ ou nos testes do núcleo.
+description: Como o núcleo do bot funciona (pi-durable, entrada e entrega de mensagens, sinal de resposta, lembretes, instruções e notas, memória UniiChat, compactação, observabilidade, banco SQLite), notas da API do pi-durable 1.10.0 e padrões de teste com o provider faux. Use ao mexer em server/src/core.ts, reminders.ts, guidance.ts, chatlog.ts, db.ts, obs.ts, stats.ts, memory/ ou nos testes do núcleo.
 ---
 
 # Núcleo do backend
 
 ## Banco
 
-`src/db.ts`: um arquivo SQLite (`BOT_DB`) e uma conexão (`openNodeSqliteDatabase`, com WAL e busy_timeout).
+`src/db.ts`: um arquivo SQLite (`bot.sqlite`, na pasta `BOT_DATA`) e uma conexão (`openNodeSqliteDatabase`, com WAL e busy_timeout).
 
 - O pi-durable entra com `SqliteStorage.open(db, { prefix: "pi_" })`.
-- As tabelas do host são `chat_*` (log, chats, pessoas, aparelhos, pareamento, lembretes), `mem_*` (memória) e `obs_*` (medidas).
+- As tabelas do host são `chat_*` (log, pessoas, aparelhos, pareamento, lembretes, instruções, notas), `mem_*` (memória) e `obs_*` (medidas).
 - `harness.close()` fecha o banco junto. Nos testes, reabra o banco pelo caminho depois de `core.close()`.
 - Só o serviço abre o Harness (um escritor). O CLI abre o mesmo SQLite só para `chat_*` e para ler `obs_*`.
 
 ## Log (`src/chatlog.ts`)
 
 - Pessoas, aparelhos e códigos de pareamento.
-- Log de mensagens com `seq` global e ack por aparelho. A coluna `submitted` permite reenviar ao núcleo o que ficou
-  no meio de uma queda.
-- `chat_chats`: id (`CHAT_ID`, `[a-z0-9-]`, até 32 caracteres), título, instruções, `conversation_id`,
-  `parent`/`parent_message` para ramos e `archived_at`.
-- `canRead(person, chat)` é a única regra de leitura. Hoje todos leem todos os chats abertos.
-- Cada mensagem guarda `entry_id`, a entrada no transcript de onde um ramo pode partir.
-- `chat_reminders` guarda os lembretes por chat.
+- Log de mensagens com `seq` e `ack` por aparelho. A coluna `submitted` permite reenviar ao núcleo o que ficou no meio de
+  uma queda.
 
-## Chats (`src/core.ts`)
-
-Cada chat é uma conversa pi-durable com memória própria.
-
-- `geral` (`DEFAULT_CHAT`) é criado na abertura e é a raiz (`root()`). Os outros são `ownerless`, com o id em
-  `chat_chats.conversation_id`. `conversationFor` tem trava por chat.
-- `createChat({ id, title, instructions? })`: com instruções, é um chat especializado. As instruções vão no
-  `instructions` da conversa, renderizado por último no prompt.
-- `branchChat({ id, title, from, atMessage?, instructions? })`: faz `fork` da conversa de origem na entrada da
-  mensagem. O fork inclui a própria entrada; sem `atMessage`, parte da mais nova. Depois copia a memória com
-  `tree.copyUntil`. O ramo herda as instruções da origem.
-- `setInstructions`. `onChats` avisa quando a lista muda.
-- Na abertura, toda conversa recebe modelo, nível de raciocínio e instruções (`#syncAgents`).
-- Gestão de chats será só pelo app, por mensagens de administração no gateway (ainda não existem; ver `TODO.md`).
-  O CLI nunca faz isso, porque não abre o Harness. `archiveChat` existe, sem uso.
+O chat é um só: a conversa raiz do pi-durable (`core.conversation`), que na abertura recebe o modelo e o nível de
+raciocínio configurados.
 
 ## Entrada
 
 `receive(msg)` grava toda mensagem como `input`:
 
-- conteúdo `[autor · AAAA-MM-DD HH:MM] texto`;
-- `entry` do tipo `chat.msg` (`ChatEntryData = { author, text, ts, messageId, chat }`);
+- conteúdo `[autor · 2026-12-19T22:30-03:00] texto`;
+- `entry` do tipo `chat.msg` (`ChatEntryData = { author, text, ts, messageId }`);
 - `requestId` = id da mensagem (deduplica);
 - `whenBusy: "steer"`: o que chega durante uma resposta entra no mesmo run.
 
-Em seguida chama `markSubmitted`. Quando a mensagem assenta, o `entry_id` é gravado. Se o processo cair antes, `#entryOf`
-acha a entrada procurando o `messageId` no transcript. `recover()` reenvia o que não foi submetido e chama
-`harness.resume()`.
+Em seguida chama `markSubmitted`. `recover()` reenvia o que não foi submetido, chama `harness.resume()` e liga os lembretes.
 
 ## Entrega
 
-- Hook `afterRun` → tarefa `bot.deliver`, que grava `bot:<entryId>` no log do chat (idempotente) e avisa os ouvintes
+- Hook `afterRun` → tarefa `bot.deliver`, que grava `bot:<entryId>` no log (idempotente) e avisa os ouvintes
   (`onMessage`).
-- Pedido sem resposta gera `falha:<id>`, no máximo um a cada 30 s por chat. Esse controle fica só em memória e se
+- Pedido sem resposta gera `falha:<id>`, no máximo um a cada 30 s. Esse controle fica só em memória e se
   perde num reinício.
 - Em erro de autenticação, o aviso cita `bot login`. Não há aviso durante o close.
+- `core.answering` e `onAnswering`: se o bot está respondendo. Vem do `run` do `LiveDoc`, o estado real da conversa, e
+  por isso vale também para um run retomado. Desliga depois da entrega.
 
-## Lembretes
+## Lembretes (`src/reminders.ts`)
 
-Código nosso sobre as tarefas duráveis do pi-durable, não um recurso pronto.
+Tabela `chat_reminders` e um timer nosso, sem nada do pi-durable.
 
-- Ferramentas `lembrete_criar`, `lembretes` e `lembrete_cancelar`, por chat.
-- Tarefa `bot.reminder` em background, com `runtime.sleepUntil` e `ownership: { kind: "conversation" }`.
-- A mensagem de entrega tem o id `lembrete:<taskId>`. O lembrete sobrevive a reinício.
+- Ferramentas `lembrete_criar`, `lembretes` e `lembrete_cancelar` (em `core.ts`). O id da tarefa da ferramenta é a chave que
+  impede um segundo lembrete quando a chamada se repete.
+- O timer dorme até o próximo, no máximo 1 minuto por vez: um relógio que pula ou uma entrega que falhou esperam só isso.
+- `start()` manda primeiro o que venceu com o serviço parado.
+- A entrega grava `lembrete:<id>` no log e uma entrada no transcript, as duas idempotentes, e só então marca `sent`.
+
+## Instruções e notas (`src/guidance.ts`)
+
+Seções do prompt lidas do banco a cada chamada. Ficam fora da conversa, então a compactação não as resume. Quando mudam, o
+pi-durable acrescenta só a seção que mudou, e o cache do resto continua valendo.
+
+- **Instruções** (`chat_instructions`): um texto do grupo, editado pelo app. Cada gravação é uma linha nova; vale a última.
+- **Notas** (`chat_notes`): ferramentas `nota_guardar` (cria ou, com `id`, reescreve) e `nota_apagar`. O bot só guarda
+  quando alguém pede. Até 100 notas de 500 caracteres, porque vão em toda chamada; cheia a lista, ele pergunta o que tirar.
+- O `bot stats` mostra o tamanho das duas.
 
 ## Prompt e modelo
 
-- Seção `persona`: nome (`BOT_NAME`), pessoas, título do chat e "responde a todas".
+- Seção `persona`: nome, pessoas e "responde a todas".
 - Settings: `afterFailedRun: "continue"`, `identity: { attribution: null }`.
 - Compactação via `compaction.modelOverrides`: gatilho min(360K, 80% da janela), `reserveTokens` = janela − gatilho,
   keepRecent 40K, background 30K.
@@ -94,8 +88,6 @@ Código nosso sobre as tarefas duráveis do pi-durable, não um recurso pronto.
 Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
 
 - O hook `beforeCompact` transforma a parte compactada em itens e nós da árvore (`mem_*`).
-- `copyUntil(from, to, atEntry)` copia os nós que terminam até a entrada e desmarca `merged` dos nós cujo pai não
-  veio junto.
 - Teto da view: metade do gatilho da compactação, em bytes a 3 por token (`viewCapBytes(triggerTokens(window))` em
   `core.ts`).
 
@@ -129,16 +121,16 @@ relatada e esquecida: medir não pode derrubar uma resposta.
   anterior (a nossa view), que os itens ignoram.
 - `afterRun(run: { first, answer, last })`: ler a resposta com `api.entry(run.answer)`. Use
   `hook(GenerationTask, { afterRun })` e devolva `hookTask(...)`.
-- IDs com brand (`ConversationId`, `EntryId`, `TaskId`) são números. `idFromNumber` não é exportado: o código usa o
-  cast local `Number(text) as unknown as I`; para SQL, `String(id)`.
-- `fork(at, …)` inclui `at`. `root()` é idempotente. `submission.wait()` devolve o registro; para input, ele tem
+- IDs com brand (`ConversationId`, `EntryId`, `TaskId`) são números; para SQL, `String(id)`.
+- `root()` é idempotente. `submission.wait()` devolve o registro; para input, ele tem
   `entry`.
-- Tarefas: `defineTask` com fases, `runtime.commit` devolve o desfecho, `api.createTask(…, { background: true, key })`.
+- Tarefas: `defineTask` com fases, `runtime.commit` devolve o desfecho.
+- `harness.watchDoc(LiveDoc, id)` acompanha o estado da conversa; `run` existe enquanto ela trabalha.
 
 ## Testes (`test/core.test.ts`, `test/obs.test.ts`)
 
 As regras do projeto que dá para conferir estão em `test/architecture.test.ts`. O que deve valer para qualquer conversa
-(nenhuma mensagem perdida, autor certo, teto da view, ramos) está em `test/memory.test.ts`, com casos aleatórios; a
+(nenhuma mensagem perdida, autor certo, teto da view) está em `test/memory.test.ts`, com casos aleatórios; a
 falha mostra o menor caso e a semente. O knip não roda nesta VM (reserva memória demais).
 
 Os testes usam o provider `faux` do pi-ai (`fauxProvider`, `fauxAssistantMessage`, `fauxToolCall`, `fauxText`).
@@ -153,9 +145,9 @@ Casos cobertos:
 - close no meio do run e retomada;
 - lembrete que dispara;
 - lembrete que sobrevive a reinício;
-- chats separados e especializado;
-- ramo numa mensagem;
-- memória copiada para o ramo;
+- lembrete vencido com o serviço parado, e cancelado;
+- sinal de resposta;
+- instruções e notas no prompt, também depois de compactar;
 - aviso de falha;
 - compactação na memória;
 - medidas de respostas, ferramentas, falhas e compactações, e o texto do `bot stats`.

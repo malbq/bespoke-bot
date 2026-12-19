@@ -13,7 +13,8 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
   opções no app.
 - **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade do gatilho).
   Ajustar com os números do `bot stats`.
-- **Notas soltas no estilo OptMem:** só se a memória em árvore não bastar. Avaliar com uso real antes.
+- **Notas:** hoje são uma lista curta, escrita quando alguém pede. Com o uso, ver se vale o app mostrar e editar a lista
+  e se ela precisa crescer para algo no estilo do OptMem.
 
 ## Depende do dono do projeto
 
@@ -22,22 +23,19 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 ## Próximos passos
 
 1. **Avaliações (evals).** As medidas já mostram custo, cache, espera, compactações e falhas (`bot stats`). O
-   `deploy/eval.sh` já tem os casos de data e hora. Faltam casos para comparar:
+   `deploy/eval.sh` já tem os casos de data e hora, instruções e notas. Faltam casos para comparar:
    - respostas do bot entre modelos e depois de uma compactação, e os prompts da persona e do compactor;
    - `AGENTS.md` e skills: o que não melhora o resultado de um agente de código, sai.
 
    Gasta a assinatura; definir o tamanho antes.
-2. Gestão de chats pelo app: mensagens de administração no protocolo do gateway para criar, ramificar, renomear,
-   arquivar e ajustar instruções. Não haverá gestão pelo CLI.
-3. App Android mínimo, em `app/`, feito em outra máquina: uso da assinatura na tela, pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
-4. FCM na opção `push` do gateway; testar a entrega com o app fechado e as duas opções de conteúdo.
-5. Ligar o backup diário e testar uma restauração.
-6. Distribuir pelo teste interno do Google Play.
+2. App Android mínimo, em `app/`, feito em outra máquina: chat, sinal de resposta, instruções do grupo, uso da assinatura na tela, pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
+3. FCM na opção `push` do gateway; testar a entrega com o app fechado e as duas opções de conteúdo.
+4. Ligar o backup diário e testar uma restauração.
+5. Distribuir pelo teste interno do Google Play.
 
 ## Antes de abrir o repositório
 
 - [ ] Conferir se a lista `.private-terms` está completa; a busca por segredos e dados pessoais já roda a cada envio.
-- [ ] Publicar num repositório novo: no atual, commits antigos podem continuar acessíveis pelo hash.
 - [ ] Escolher a licença e adicionar `LICENSE`.
 - [ ] Decidir o idioma do README (português ou inglês).
 - [ ] Conferir se os testes e os fixtures não têm dados reais.
@@ -47,7 +45,7 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 - CI no GitHub quando o app começar a enviar commits de outra máquina: hoje a barreira é o deploy da VM.
 - Vetores de teste do protocolo (JSON de cada mensagem) usados pelo servidor e pelo app.
 - `noUncheckedIndexedAccess` no TypeScript (umas 90 correções).
-- Indicador de digitação do bot ligado ao estado real do run (hoje só no recebimento).
+- Vários chats, chats especializados e ramificações: só uma ideia, sem nada pronto.
 - Aviso quando algo vai mal (erros seguidos, login vencido, assinatura perto do limite), em vez de só no `bot stats`.
 - Aparelhos conectados e entregas nas medidas.
 - Aviso de falha durável (hoje se perde se o processo reiniciar no meio).

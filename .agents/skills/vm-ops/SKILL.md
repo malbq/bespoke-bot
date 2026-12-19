@@ -35,10 +35,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 
 | Variável | Padrão |
 | --- | --- |
-| `BOT_NAME` | Bot (decidido: o bot se chama Bot) |
-| `BOT_DB` | /var/lib/bot/bot.sqlite |
-| `BOT_CREDENTIALS` | /var/lib/bot/credentials.json |
-| `BOT_KEY` | /var/lib/bot/noise.key |
+| `BOT_DATA` | /var/lib/bot (pasta de `bot.sqlite`, `credentials.json` e `noise.key`) |
 | `BOT_LISTEN` | 127.0.0.1:8787 |
 | `BOT_MODEL` | openai-codex/gpt-6-luna (fase de testes) |
 | `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6-luna |
@@ -46,7 +43,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 
 ## Credenciais e chave
 
-- `src/credentials.ts` é só código (`FileCredentialStore`). O token fica em JSON em `BOT_CREDENTIALS`:
+- `src/credentials.ts` é só código (`FileCredentialStore`). O token fica em JSON em `credentials.json`:
   - modo 0600, gravação atômica (tmp `wx`, fsync, rename);
   - trava entre processos em `<arquivo>.lock` (open `wx`; com mais de 60 s, é considerada abandonada);
   - a trava existe porque o `bot login` e o serviço, que renova o token, gravam o mesmo arquivo.
@@ -86,7 +83,7 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 - **Logs e estado:** `journalctl -u bot`, `systemctl status bot`.
 - **Medidas:** `bot stats [dias]`. Para outras perguntas, consulte as tabelas `obs_*` com o `sqlite3` em modo só
   leitura: `sudo sqlite3 -readonly /var/lib/bot/bot.sqlite`.
-- **Mudar configuração:** editar `/etc/bot/bot.env` e `sudo systemctl restart bot`.
+- **Mudar configuração** (modelo e nível de raciocínio inclusive; o app não muda isso): editar `/etc/bot/bot.env` e `sudo systemctl restart bot`.
 - **Login do ChatGPT:** rode `bot login` em segundo plano e mande ao dono do projeto o endereço e o código que ele mostra.
 
 Falta o backup diário para fora da VM; as cópias do deploy ficam no mesmo disco. Ver `TODO.md`.
@@ -110,6 +107,6 @@ Falta o backup diário para fora da VM; as cópias do deploy ficam no mesmo disc
 ## Conversar pelo terminal, sem o app
 
 `server/scripts/chat.ts` fala o protocolo do app, com uma chave por pessoa ao lado do banco. Use com um serviço de
-desenvolvimento, com `BOT_DB`, `BOT_CREDENTIALS`, `BOT_KEY` e `BOT_LISTEN` numa pasta e numa porta temporárias:
+desenvolvimento, com `BOT_DATA` e `BOT_LISTEN` numa pasta e numa porta temporárias:
 Com `BOT_URL=wss://…`, o cliente conecta
 pelo endereço público. `npm start`, `npm run cli -- pair ana`, `npm run chat -- ana <código>`. Pare só o processo que você subiu, pelo PID.

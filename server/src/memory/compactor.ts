@@ -20,10 +20,10 @@ Regras:
 - Não invente nada. Escreva em português, sem floreio.`;
 
 export class Compactor {
-	readonly #models: () => Models;
+	readonly #models: Models;
 	readonly #model: CompactorModel | undefined;
 	readonly #report: Report;
-	constructor(models: () => Models, model: CompactorModel | undefined, report: Report) {
+	constructor(models: Models, model: CompactorModel | undefined, report: Report) {
 		this.#models = models;
 		this.#model = model;
 		this.#report = report;
@@ -88,14 +88,13 @@ export class Compactor {
 
 	async #ask(prompt: string, purpose: "lines" | "merge", run: CompactorRun): Promise<string | undefined> {
 		if (this.#model === undefined) return undefined;
-		const models = this.#models();
-		const model = models.getModel(this.#model.provider, this.#model.modelId);
+		const model = this.#models.getModel(this.#model.provider, this.#model.modelId);
 		if (model === undefined) {
 			this.#report(`compactor: unknown model ${this.#model.provider}/${this.#model.modelId}`);
 			return undefined;
 		}
 		try {
-			const message = await models.completeSimple(model, {
+			const message = await this.#models.completeSimple(model, {
 				messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
 			});
 			await run.onRequest(purpose, message);

@@ -26,46 +26,44 @@ CREATE TABLE IF NOT EXISTS chat_pairing_codes (
 	expires_at INTEGER NOT NULL,
 	used_at INTEGER
 );
--- Chats. Each is one pi-durable conversation with its own memory; the first one is the root conversation.
--- A specialized chat has its own instructions; a branch is a fork of another chat at one of its messages.
-CREATE TABLE IF NOT EXISTS chat_chats (
-	id TEXT PRIMARY KEY,
-	title TEXT NOT NULL,
-	instructions TEXT,
-	conversation_id TEXT UNIQUE,
-	parent TEXT REFERENCES chat_chats(id),
-	parent_message TEXT,
-	created_at INTEGER NOT NULL,
-	archived_at INTEGER
-);
--- The chat log: what the devices see. seq is the delivery order across every chat.
--- entry_id: the message's entry in the conversation's transcript, once placed (where a branch can start).
+-- The chat log: what the devices see. seq is the delivery order.
 CREATE TABLE IF NOT EXISTS chat_messages (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
 	id TEXT NOT NULL UNIQUE,
-	chat TEXT NOT NULL REFERENCES chat_chats(id),
-	entry_id TEXT,
 	author TEXT NOT NULL,
 	text TEXT NOT NULL,
 	ts INTEGER NOT NULL,
 	submitted INTEGER NOT NULL DEFAULT 0,
 	utc_offset INTEGER           -- minutes, on the clock of the person who wrote it
 );
--- Reminders the bot set; the durable task (pi-durable) is the source, this table lists and cancels them.
+-- Reminders (reminders.ts). key: the request that set it, so a repeated one sets nothing new.
 CREATE TABLE IF NOT EXISTS chat_reminders (
-	task_id TEXT PRIMARY KEY,
-	chat TEXT NOT NULL REFERENCES chat_chats(id),
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	key TEXT NOT NULL UNIQUE,
 	at INTEGER NOT NULL,
 	text TEXT NOT NULL,
 	status TEXT NOT NULL DEFAULT 'pending',
 	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_reminders_pending ON chat_reminders(at) WHERE status = 'pending';
+-- The group's instructions to the bot: the last row is the current text, the others its history.
+CREATE TABLE IF NOT EXISTS chat_instructions (
+	id INTEGER PRIMARY KEY,
+	text TEXT NOT NULL,
+	person TEXT NOT NULL,
+	ts INTEGER NOT NULL
+);
+-- What people asked the bot to always remember.
+CREATE TABLE IF NOT EXISTS chat_notes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	text TEXT NOT NULL UNIQUE,
+	ts INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_pending ON chat_messages(submitted) WHERE submitted = 0;
 -- Measurements (obs.ts). Times in ms; tokens as the provider counts them; input excludes the cached part.
 CREATE TABLE IF NOT EXISTS obs_requests (
 	id INTEGER PRIMARY KEY,
 	ts INTEGER NOT NULL,
-	chat TEXT NOT NULL,
 	purpose TEXT NOT NULL,
 	model TEXT NOT NULL,
 	thinking TEXT,
@@ -81,11 +79,9 @@ CREATE TABLE IF NOT EXISTS obs_requests (
 	error TEXT
 );
 CREATE INDEX IF NOT EXISTS obs_requests_ts ON obs_requests(ts);
-CREATE INDEX IF NOT EXISTS obs_requests_chat ON obs_requests(chat, purpose, ts);
 CREATE TABLE IF NOT EXISTS obs_compactions (
 	id INTEGER PRIMARY KEY,
 	ts INTEGER NOT NULL,
-	chat TEXT NOT NULL,
 	reason TEXT NOT NULL,
 	blocking INTEGER NOT NULL,
 	outcome TEXT NOT NULL,
@@ -103,14 +99,12 @@ CREATE TABLE IF NOT EXISTS obs_compactions (
 CREATE TABLE IF NOT EXISTS obs_tools (
 	id INTEGER PRIMARY KEY,
 	ts INTEGER NOT NULL,
-	chat TEXT NOT NULL,
 	name TEXT NOT NULL,
 	failed INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS obs_answers (
 	id INTEGER PRIMARY KEY,
 	ts INTEGER NOT NULL,
-	chat TEXT NOT NULL,
 	message TEXT NOT NULL,
 	wait_ms INTEGER NOT NULL,
 	outcome TEXT NOT NULL
@@ -134,13 +128,29 @@ CREATE TABLE IF NOT EXISTS obs_limits (
 );
 `;
 
+/** From databases with several chats, of which only the first was ever used, to the one chat. */
+const ONE_CHAT = {
+	before: `
+ALTER TABLE chat_messages RENAME TO old_messages;
+DROP INDEX chat_messages_pending;
+DROP INDEX obs_requests_chat;
+DROP TABLE chat_reminders;
+ALTER TABLE obs_requests DROP COLUMN chat;
+ALTER TABLE obs_compactions DROP COLUMN chat;
+ALTER TABLE obs_tools DROP COLUMN chat;
+ALTER TABLE obs_answers DROP COLUMN chat;
+`,
+	after: `
+INSERT INTO chat_messages (seq, id, author, text, ts, submitted, utc_offset)
+	SELECT seq, id, author, text, ts, submitted, utc_offset FROM old_messages;
+DROP TABLE old_messages;
+DROP TABLE chat_chats;
+`,
+};
+
 export async function openDb(path: string): Promise<Db> {
 	const db = await openNodeSqliteDatabase(path);
-	await db.exec(SCHEMA);
-	// Databases from before these changes.
-	const has = async (table: string, column: string) =>
-		(await db.all<{ name: string }>(`PRAGMA table_info(${table})`)).some((c) => c.name === column);
-	if (!(await has("chat_messages", "utc_offset"))) await db.exec("ALTER TABLE chat_messages ADD COLUMN utc_offset INTEGER");
-	if (await has("chat_devices", "time_zone")) await db.exec("ALTER TABLE chat_devices DROP COLUMN time_zone");
+	const old = (await db.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'chat_chats'")) !== undefined;
+	await db.exec(old ? `BEGIN; ${ONE_CHAT.before} ${SCHEMA} ${ONE_CHAT.after} COMMIT;` : SCHEMA);
 	return db;
 }

@@ -101,7 +101,6 @@ describe("gateway", () => {
 			chatlog,
 			models,
 			model: { provider: model.provider, modelId: model.id },
-			botName: "Zé",
 		});
 		server = generateKeyPair();
 		gateway = await Gateway.start({
@@ -110,7 +109,7 @@ describe("gateway", () => {
 			key: server,
 			port: 0,
 			push: (message, devices) => pushed.push({ text: message.text, devices: devices.map((d) => d.label) }),
-			limits: { burst: 40 },
+			limits: { burst: 40, ackMs: 200 },
 		});
 	});
 	after(async () => {
@@ -144,7 +143,6 @@ describe("gateway", () => {
 		const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, pair: code, label: "Pixel da Ana" });
 		assert.equal(c.hello.ok, true);
 		assert.equal(c.hello.person, "ana");
-		assert.deepEqual(c.hello.chats, [{ id: "geral", title: "Geral", parent: null }]);
 		// The code is spent: the next device cannot use it.
 		const again = await Client.connect(gateway.port, generateKeyPair(), server.publicKey, { v: 1, pair: code });
 		assert.equal(again.hello.error, "bad_code");
@@ -153,19 +151,18 @@ describe("gateway", () => {
 		c.send({ type: "send", id: "a1", text: "oi", at: AT });
 		const ok = await c.next((m) => m.type === "ok");
 		assert.equal(ok.id, "a1");
-		await c.next((m) => m.type === "typing" && m.person === "bot");
+		await c.next((m) => m.type === "answering" && m.on === true);
 		const answer = await c.next((m) => m.type === "msg" && m.author === "bot");
 		assert.equal(answer.text, "Oi, Ana.");
-		assert.equal(answer.chat, "geral");
+		await c.next((m) => m.type === "answering" && m.on === false && !c.inbox.some((x) => x.type === "msg"));
 		c.send({ type: "send", id: "a2", text: "   ", at: AT });
 		assert.equal((await c.next((m) => m.type === "error")).error, "text");
-		c.send({ type: "send", id: "a3", chat: "nao-existe", text: "oi", at: AT });
-		assert.equal((await c.next((m) => m.type === "error")).error, "chat");
 		c.send({ type: "ack", seq: answer.seq });
 		c.close();
 
-		const d = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, after: 0 });
+		const d = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
 		assert.equal(d.hello.ok, true);
+		d.send({ type: "sync", after: 0 });
 		const mine = await d.next((m) => m.type === "msg" && m.id === "a1");
 		assert.equal(mine.text, "oi");
 		await d.next((m) => m.type === "msg" && m.author === "bot");
@@ -178,12 +175,12 @@ describe("gateway", () => {
 		assert.equal(await acked(), answer.seq);
 	});
 
-	it("shares the chat with the other person, live and by push", async () => {
+	it("shares the chat with the other person, live, and by push when it does not arrive", async () => {
 		await chatlog.addPerson("bia");
 		const code = await chatlog.createPairingCode("bia");
 		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1, pair: code, label: "iPhone da Bia" });
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
-		faux.setResponses([fauxAssistantMessage("Na mesa."), fauxAssistantMessage("Que bom.")]);
+		faux.setResponses([fauxAssistantMessage("Na mesa."), fauxAssistantMessage("De nada."), fauxAssistantMessage("Que bom.")]);
 		a.send({ type: "send", id: "g1", text: "alguém viu a chave?", at: AT });
 		await a.next((m) => m.type === "ok");
 		const live = await b.next((m) => m.type === "msg" && m.id === "g1");
@@ -193,32 +190,47 @@ describe("gateway", () => {
 		assert.equal((await a.next((m) => m.type === "msg" && m.author === "bot")).text, "Na mesa.");
 		await core.harness.waitForIdle(BG);
 
+		// Connected but silent, like a phone that lost its signal: what it does not confirm in time goes by push.
+		const toBia = () => pushed.filter((p) => p.devices.includes("iPhone da Bia")).map((p) => p.text);
+		for (let i = 0; i < 100 && toBia().length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.deepEqual(toBia(), ["alguém viu a chave?", "Na mesa."]);
+		pushed.length = 0;
+		a.send({ type: "send", id: "g3", text: "obrigada", at: AT });
+		b.send({ type: "ack", seq: (await b.next((m) => m.type === "msg" && m.id === "g3")).seq });
+		b.send({ type: "ack", seq: (await b.next((m) => m.type === "msg" && m.author === "bot")).seq });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		assert.deepEqual(toBia(), []);
+
 		b.close();
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		pushed.length = 0;
 		a.send({ type: "send", id: "g2", text: "achei", at: AT });
-		await a.next((m) => m.type === "ok");
+		await a.next((m) => m.type === "ok" && m.id === "g2");
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		assert.deepEqual(pushed[0], { text: "achei", devices: ["iPhone da Bia"] });
 		await core.harness.waitForIdle(BG);
 		a.close();
 	});
 
-	it("announces a new chat and carries messages in it", async () => {
+	it("shows the group's instructions to everyone, and lets anyone change them", async () => {
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
-		await core.createChat({ id: "cozinha", title: "Cozinha", instructions: "Só receitas." });
-		const chats = await a.next((m) => m.type === "chats");
-		assert.deepEqual(chats.chats, [
-			{ id: "geral", title: "Geral", parent: null },
-			{ id: "cozinha", title: "Cozinha", parent: null },
-		]);
-		faux.setResponses([fauxAssistantMessage("Bolo de cenoura.")]);
-		a.send({ type: "send", id: "k1", chat: "cozinha", text: "sugestão de sobremesa?", at: AT });
-		await a.next((m) => m.type === "ok");
-		const answer = await a.next((m) => m.type === "msg" && m.author === "bot");
-		assert.equal(answer.chat, "cozinha");
-		assert.equal(answer.text, "Bolo de cenoura.");
-		await core.harness.waitForIdle(BG);
+		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
+		await a.next((m) => m.type === "answering" && m.on === false);
+		assert.ok(!a.inbox.some((m) => m.type === "instructions"), "nothing to show before someone writes it");
+		a.send({ type: "instructions", text: " Seja breve. " });
+		for (const c of [a, b]) {
+			const now = await c.next((m) => m.type === "instructions");
+			assert.deepEqual([now.text, now.person], ["Seja breve.", "ana"]);
+			assert.match(String(now.at), /Z$/);
+		}
+		for (const text of [undefined, 7, "x".repeat(8_001)]) {
+			a.send({ type: "instructions", text });
+			assert.equal((await a.next((m) => m.type === "error")).error, "instructions");
+		}
+		b.close();
+		const again = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
+		assert.equal((await again.next((m) => m.type === "instructions")).text, "Seja breve.");
+		again.close();
 		a.close();
 	});
 
@@ -243,8 +255,8 @@ describe("gateway", () => {
 		assert.deepEqual(live.windows, windows);
 		// The same numbers again are not news.
 		await core.obs.limits({ ...limits, shortResetAt: 1_201_000 });
-		a.send({ type: "ping" });
-		await a.next((m) => m.type === "pong");
+		a.send({ type: "sync", after: 2 ** 40 });
+		await a.next((m) => m.type === "synced");
 		assert.ok(!a.inbox.some((m) => m.type === "plan"));
 		a.close();
 		const b = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
@@ -272,21 +284,21 @@ describe("gateway", () => {
 	it("survives any message a paired device can send", async () => {
 		const open = await Gateway.start({ core, chatlog, key: server, port: 0, limits: { burst: 100_000 }, report: () => {} });
 		const c = await Client.connect(open.port, ana, server.publicKey, { v: 1 });
-		const type = fc.constantFrom("ack", "sync", "ping", "typing", "push", "send", "?", "__proto__");
-		const field = fc.oneof(fc.jsonValue(), fc.constantFrom("geral", "", -1, 2 ** 53));
+		let round = 0;
+		const type = fc.constantFrom("ack", "sync", "instructions", "push", "send", "?", "__proto__");
+		const field = fc.oneof(fc.jsonValue(), fc.constantFrom("", -1, 2 ** 53));
 		// No valid `send` here: it would ask the bot for an answer.
-		const message = fc
-			.record(
-				{ type, id: field, chat: field, seq: field, after: field, token: field, text: fc.constantFrom("", " ", null, 7) },
-				{ requiredKeys: [] },
-			)
-			.filter((m) => m.type !== "ping");
+		const message = fc.record(
+			{ type, id: field, seq: field, after: field, token: field, text: fc.constantFrom("", " ", null, 7) },
+			{ requiredKeys: [] },
+		);
 		try {
 			await fc.assert(
 				fc.asyncProperty(fc.oneof(message, fc.jsonValue()), async (value) => {
 					c.ws.send(c.transport.send.encrypt(EMPTY, Buffer.from(JSON.stringify(value))));
-					c.send({ type: "ping" });
-					await c.next((m) => m.type === "pong", 2_000);
+					const after = 2 ** 40 + ++round;
+					c.send({ type: "sync", after });
+					await c.next((m) => m.type === "synced" && m.seq === after, 2_000);
 				}),
 				{ numRuns: 200 },
 			);

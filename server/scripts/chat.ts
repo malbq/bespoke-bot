@@ -3,11 +3,10 @@
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { WebSocket } from "ws";
-import { DEFAULT_CHAT } from "../src/chatlog.ts";
 import { loadConfig } from "../src/config.ts";
 import { loadKey } from "../src/keys.ts";
 import { Initiator, type Transport } from "../src/noise.ts";
-import type { ChatInfo, ClientMessage, Hello, ServerMessage, Welcome } from "../src/protocol.ts";
+import type { ClientMessage, Hello, ServerMessage, Welcome } from "../src/protocol.ts";
 import { formatTime } from "../src/time.ts";
 
 const EMPTY = Buffer.alloc(0);
@@ -26,9 +25,10 @@ const ws = new WebSocket(process.env.BOT_URL || `ws://${config.listen.host}:${co
 const input = createInterface({ input: process.stdin, output: process.stdout, prompt: "> " });
 
 let transport: Transport | undefined;
-let chat = DEFAULT_CHAT;
 let me = person;
 let closing = false;
+/** The log up to now, until it is all here: only its end is shown. */
+let backlog: string[] | undefined = [];
 const sent = new Set<string>();
 
 const send = (value: ClientMessage) => {
@@ -39,7 +39,6 @@ function print(line: string) {
 	console.log(line);
 	if (!closing) input.prompt(true);
 }
-const listChats = (chats: ChatInfo[]) => print(`chats: ${chats.map((c) => `${c.id} (${c.title})`).join(", ")}`);
 
 ws.on("open", () => {
 	const hello: Hello = { v: 1, label: "terminal", ...(pair ? { pair } : {}) };
@@ -58,21 +57,25 @@ ws.on("message", (data) => {
 		}
 		transport = second.transport;
 		me = hello.person;
-		print(`conectado como ${me}. /chat <id> troca de chat, /sair sai.`);
-		listChats(hello.chats);
-		send({ type: "sync", after: Math.max(0, hello.lastSeq - 20) });
+		print(`conectado como ${me}. /instrucoes <texto> muda as instruções do bot, /sair sai.`);
+		send({ type: "sync", after: 0 });
 		return;
 	}
 	const m = JSON.parse(transport.receive.decrypt(EMPTY, frame).toString()) as ServerMessage;
 	if (m.type === "msg") {
+		const time = new Date(m.ts).toLocaleTimeString("pt-BR", { timeStyle: "short" });
+		const line = `[${time}] ${m.author}: ${m.text}`;
+		if (backlog) backlog.push(line);
 		// What was typed here is already on the screen.
-		if (!sent.has(m.id)) {
-			const time = new Date(m.ts).toLocaleTimeString("pt-BR", { timeStyle: "short" });
-			print(`[${m.chat} ${time}] ${m.author}: ${m.text}`);
-		}
+		else if (!sent.has(m.id)) print(line);
 		send({ type: "ack", seq: m.seq });
-	} else if (m.type === "synced" && m.more) send({ type: "sync", after: m.seq });
-	else if (m.type === "chats") listChats(m.chats);
+	} else if (m.type === "synced") {
+		if (m.more) return send({ type: "sync", after: m.seq });
+		for (const line of backlog?.slice(-20) ?? []) print(line);
+		backlog = undefined;
+	} else if (m.type === "answering") {
+		if (m.on) print("(o bot está respondendo)");
+	} else if (m.type === "instructions") print(`(instruções, por ${m.person}: ${m.text || "nenhuma"})`);
 	else if (m.type === "error") print(`erro: ${m.error}`);
 });
 ws.on("error", (error) => {
@@ -88,11 +91,11 @@ ws.on("close", () => {
 input.on("line", (line) => {
 	const text = line.trim();
 	if (text === "/sair") return input.close();
-	if (text.startsWith("/chat ")) chat = text.slice(6).trim();
+	if (text.startsWith("/instrucoes")) send({ type: "instructions", text: text.slice(11) });
 	else if (text !== "") {
 		const id = crypto.randomUUID();
 		sent.add(id);
-		send({ type: "send", id, chat, text, at: formatTime(Date.now(), -new Date().getTimezoneOffset()) });
+		send({ type: "send", id, text, at: formatTime(Date.now(), -new Date().getTimezoneOffset()) });
 	}
 	input.prompt();
 });

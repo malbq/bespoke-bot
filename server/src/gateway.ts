@@ -2,11 +2,12 @@
 // The messages are in protocol.ts. A known key enters; an unknown one only with a valid pairing code.
 import type { IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import { BOT, type Chat, type ChatLog, type ChatMessage, DEFAULT_CHAT, type Device } from "./chatlog.ts";
+import type { ChatLog, ChatMessage, Device } from "./chatlog.ts";
 import type { Core } from "./core.ts";
+import { INSTRUCTIONS_CHARS, type Instructions } from "./guidance.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, MAX_MESSAGE, NoiseError, Responder, type Transport } from "./noise.ts";
-import type { ChatInfo, ClientMessage, Hello, Instant, ServerMessage, Welcome } from "./protocol.ts";
+import type { ClientMessage, Hello, Instant, ServerMessage, Welcome } from "./protocol.ts";
 import { offsetOf } from "./time.ts";
 
 type GatewayOptions = {
@@ -15,7 +16,11 @@ type GatewayOptions = {
 	key: KeyPair;
 	host?: string;
 	port?: number;
-	/** Called for a message with the devices that should see it but have no open connection (FCM, later). */
+	/**
+	 * Called for a message with the devices it has not reached (FCM, later): at once for the ones without a connection,
+	 * and after `ackMs` for the ones that have one but did not confirm the message, since a phone that lost its signal or
+	 * froze the app looks connected for a while.
+	 */
 	push?: (message: ChatMessage, devices: Device[]) => void;
 	report?: Report;
 	limits?: Partial<Limits>;
@@ -28,6 +33,8 @@ type Limits = {
 	ratePerSecond: number;
 	handshakeMs: number;
 	heartbeatMs: number;
+	/** How long a connected device has to confirm a message before it goes by push. */
+	ackMs: number;
 	/** Failed pairings per minute, for all connections together: the codes are 8 digits. */
 	pairFailuresPerMinute: number;
 };
@@ -38,6 +45,7 @@ const DEFAULT_LIMITS: Limits = {
 	ratePerSecond: 5,
 	handshakeMs: 10_000,
 	heartbeatMs: 30_000,
+	ackMs: 10_000,
 	pairFailuresPerMinute: 10,
 };
 const SYNC_PAGE = 200;
@@ -68,9 +76,8 @@ export class Gateway {
 	readonly #report: Report;
 	#pairFailures: number[] = [];
 	#heartbeat: NodeJS.Timeout;
-	#unsubscribe: () => void;
-	#unsubscribeChats: () => void;
-	#unsubscribePlan: () => void;
+	readonly #ackTimers = new Set<NodeJS.Timeout>();
+	#unsubscribe: (() => void)[];
 
 	private constructor(options: GatewayOptions, wss: WebSocketServer) {
 		this.#options = options;
@@ -78,9 +85,13 @@ export class Gateway {
 		this.#report = options.report ?? ((message, error) => console.error(message, error ?? ""));
 		this.#wss = wss;
 		wss.on("connection", (ws, request) => this.#accept(ws, request));
-		this.#unsubscribe = options.core.onMessage((message) => this.#deliver(message));
-		this.#unsubscribeChats = options.core.onChats(() => void this.#announceChats());
-		this.#unsubscribePlan = options.core.obs.onLimits(() => void this.#sendPlan(this.#sessions));
+		const { core } = options;
+		this.#unsubscribe = [
+			core.onMessage((message) => this.#deliver(message)),
+			core.onAnswering((on) => this.#broadcast({ type: "answering", on })),
+			core.guidance.onInstructions((instructions) => this.#broadcast(wireInstructions(instructions))),
+			core.obs.onLimits(() => void this.#sendPlan(this.#sessions)),
+		];
 		this.#heartbeat = setInterval(() => void this.#tick(), this.#limits.heartbeatMs);
 		this.#heartbeat.unref();
 	}
@@ -108,9 +119,8 @@ export class Gateway {
 
 	async close(): Promise<void> {
 		clearInterval(this.#heartbeat);
-		this.#unsubscribe();
-		this.#unsubscribeChats();
-		this.#unsubscribePlan();
+		for (const timer of this.#ackTimers) clearTimeout(timer);
+		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		for (const session of this.#sessions) session.ws.close(1001, "server going away");
 		await new Promise<void>((resolve) => this.#wss.close(() => resolve()));
 	}
@@ -132,7 +142,7 @@ export class Gateway {
 						session = await this.#handshake(ws, frame, remote);
 						if (session !== undefined) {
 							this.#sessions.add(session);
-							await this.#sendPlan([session]);
+							await this.#greet(session);
 						}
 					} else {
 						await this.#frame(session, frame);
@@ -189,25 +199,18 @@ export class Gateway {
 			}
 		}
 		await chatlog.touchDevice(device.id);
-		const { message, transport } = answer({
-			ok: true,
-			person: device.person,
-			device: device.id,
-			lastSeq: await chatlog.lastSeq(),
-			chats: await this.#chatsFor(device.person),
-		});
+		const { message, transport } = answer({ ok: true, person: device.person, device: device.id });
 		ws.send(message);
-		const session: Session = {
-			ws,
-			device,
-			transport,
-			tokens: this.#limits.burst,
-			refilledAt: Date.now(),
-			alive: true,
-		};
-		const after = seqOf(hello.after);
-		if (after !== undefined) await this.#sync(session, after);
-		return session;
+		return { ws, device, transport, tokens: this.#limits.burst, refilledAt: Date.now(), alive: true };
+	}
+
+	/** What the app shows besides the messages, as it is now. */
+	async #greet(session: Session) {
+		const { core } = this.#options;
+		this.#send(session, { type: "answering", on: core.answering });
+		const instructions = await core.guidance.instructions();
+		if (instructions !== undefined) this.#send(session, wireInstructions(instructions));
+		await this.#sendPlan([session]);
 	}
 
 	#send(session: Session, value: ServerMessage) {
@@ -244,29 +247,23 @@ export class Gateway {
 		switch (msg.type) {
 			case "send": {
 				const id = str(msg.id, 64);
-				const chatId = msg.chat === undefined ? DEFAULT_CHAT : str(msg.chat, 64);
 				const text = typeof msg.text === "string" ? msg.text.trim() : "";
 				if (id === undefined) return this.#send(session, { type: "error", error: "id" });
-				const chat = chatId === undefined ? undefined : await chatlog.chat(chatId);
-				if (!chatlog.canRead(person, chat)) return this.#send(session, { type: "error", id, error: "chat" });
 				if (text === "" || text.length > this.#limits.textChars) return this.#send(session, { type: "error", id, error: "text" });
 				const offset = offsetOf(str(msg.at, 64) ?? "");
 				if (offset === undefined) return this.#send(session, { type: "error", id, error: "at" });
 				if ((await chatlog.deviceByKey(session.device.public_key)) === undefined) return session.ws.close(4001, "revoked");
 				const { message, created } = await chatlog.append({
 					id,
-					chat: chat.id,
-					entry_id: null,
 					author: person,
 					text,
 					ts: Date.now(),
 					utc_offset: offset,
 				});
-				if (message.author !== person || message.chat !== chat.id) return this.#send(session, { type: "error", id, error: "id" });
+				if (message.author !== person) return this.#send(session, { type: "error", id, error: "id" });
 				this.#send(session, { type: "ok", id, seq: message.seq });
 				if (!created) return;
 				this.#deliver(message, session);
-				this.#typing(chat.id, BOT, undefined);
 				// Errors leave the message unsubmitted; `recover()` hands it over at the next start.
 				core.receive(message).catch((error) => this.#report(`gateway: receive ${id}`, error));
 				return;
@@ -278,12 +275,12 @@ export class Gateway {
 			}
 			case "sync":
 				return this.#sync(session, seqOf(msg.after) ?? 0);
-			case "ping":
-				return this.#send(session, { type: "pong" });
-			case "typing": {
-				const chat = await chatlog.chat(msg.chat === undefined ? DEFAULT_CHAT : String(msg.chat));
-				if (chatlog.canRead(person, chat)) this.#typing(chat.id, person, session);
-				return;
+			case "instructions": {
+				if (typeof msg.text !== "string" || msg.text.length > INSTRUCTIONS_CHARS) {
+					return this.#send(session, { type: "error", error: "instructions" });
+				}
+				// The new text goes to every session, this one included.
+				return core.guidance.setInstructions({ text: msg.text.trim(), person, ts: Date.now() });
 			}
 			case "push": {
 				const token = msg.token === null ? null : str(msg.token, 4096);
@@ -296,67 +293,36 @@ export class Gateway {
 	}
 
 	async #sync(session: Session, after: number) {
-		const rows = await this.#options.chatlog.since(session.device.person, after, SYNC_PAGE);
+		const rows = await this.#options.chatlog.since(after, SYNC_PAGE);
 		for (const row of rows) this.#send(session, wire(row));
 		this.#send(session, { type: "synced", seq: rows.at(-1)?.seq ?? after, more: rows.length === SYNC_PAGE });
 	}
 
-	/** Sends a message to every open session that reads its chat, except `from`, and asks push for the offline ones. */
-	#deliver(message: ChatMessage, from?: Session) {
-		void this.#options.chatlog
-			.chat(message.chat)
-			.then((chat) => this.#deliverTo(message, chat, from))
-			.catch((error) => this.#report("gateway: deliver", error));
+	#broadcast(value: ServerMessage, except?: Session) {
+		for (const session of this.#sessions) if (session !== except) this.#send(session, value);
 	}
 
-	#deliverTo(message: ChatMessage, chat: Chat | undefined, from?: Session) {
-		const { chatlog } = this.#options;
-		const online = new Set<string>();
-		for (const session of this.#sessions) {
-			if (!chatlog.canRead(session.device.person, chat)) continue;
-			online.add(session.device.id);
-			if (session !== from) this.#send(session, wire(message));
-		}
+	/** Sends a message to every open session except `from`, and pushes it to the devices it does not reach. */
+	#deliver(message: ChatMessage, from?: Session) {
+		this.#broadcast(wire(message), from);
 		if (this.#options.push === undefined) return;
-		void this.#options.chatlog
+		const connected = new Set([...this.#sessions].map((session) => session.device.id));
+		this.#push(message, (device) => !connected.has(device.id));
+		const timer = setTimeout(() => {
+			this.#ackTimers.delete(timer);
+			this.#push(message, (device) => connected.has(device.id) && device.acked_seq < message.seq);
+		}, this.#limits.ackMs);
+		this.#ackTimers.add(timer);
+	}
+
+	#push(message: ChatMessage, missed: (device: Device) => boolean) {
+		this.#options.chatlog
 			.devices()
-			.then((devices) => {
-				const offline = devices.filter(
-					(d) => d.revoked_at === null && !online.has(d.id) && d.person !== message.author && chatlog.canRead(d.person, chat),
-				);
-				if (offline.length > 0) this.#options.push?.(message, offline);
+			.then((all) => {
+				const devices = all.filter((d) => d.revoked_at === null && d.person !== message.author && missed(d));
+				if (devices.length > 0) this.#options.push?.(message, devices);
 			})
 			.catch((error) => this.#report("gateway: push", error));
-	}
-
-	#typing(chatId: string, person: string, from: Session | undefined) {
-		this.#options.chatlog
-			.chat(chatId)
-			.then((chat) => {
-				for (const session of this.#sessions) {
-					if (session !== from && this.#options.chatlog.canRead(session.device.person, chat)) {
-						this.#send(session, { type: "typing", chat: chatId, person });
-					}
-				}
-			})
-			.catch((error) => this.#report("gateway: typing", error));
-	}
-
-	async #chatsFor(person: string): Promise<ChatInfo[]> {
-		const { chatlog } = this.#options;
-		return (await chatlog.chats())
-			.filter((chat) => chatlog.canRead(person, chat))
-			.map((chat) => ({ id: chat.id, title: chat.title, parent: chat.parent }));
-	}
-
-	async #announceChats() {
-		try {
-			for (const session of this.#sessions) {
-				this.#send(session, { type: "chats", chats: await this.#chatsFor(session.device.person) });
-			}
-		} catch (error) {
-			this.#report("gateway: chats", error);
-		}
 	}
 
 	async #sendPlan(sessions: Iterable<Session>) {
@@ -397,8 +363,8 @@ const wire = (m: ChatMessage): ServerMessage => ({
 	type: "msg",
 	seq: m.seq,
 	id: m.id,
-	chat: m.chat,
 	author: m.author,
 	text: m.text,
 	ts: iso(m.ts),
 });
+const wireInstructions = ({ text, person, ts }: Instructions): ServerMessage => ({ type: "instructions", text, person, at: iso(ts) });

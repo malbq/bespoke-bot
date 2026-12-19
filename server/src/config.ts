@@ -1,9 +1,9 @@
 // Settings from the environment (/etc/bot/bot.env under systemd). No secrets here: the ChatGPT token lives in the
 // credentials file, written by `bot login`.
+import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
 
 type Config = {
-	botName: string;
 	dbPath: string;
 	credentialsPath: string;
 	keyPath: string;
@@ -22,13 +22,13 @@ function modelRef(value: string, fallback: string): ModelRef {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	const [host, port] = (env.BOT_LISTEN || "127.0.0.1:8787").split(":");
+	const data = env.BOT_DATA || "/var/lib/bot";
 	const thinking = env.BOT_THINKING || "medium";
 	if (!["minimal", "low", "medium", "high", "xhigh"].includes(thinking)) throw new Error(`BOT_THINKING: ${thinking}`);
 	return {
-		botName: env.BOT_NAME || "Bot",
-		dbPath: env.BOT_DB || "/var/lib/bot/bot.sqlite",
-		credentialsPath: env.BOT_CREDENTIALS || "/var/lib/bot/credentials.json",
-		keyPath: env.BOT_KEY || "/var/lib/bot/noise.key",
+		dbPath: join(data, "bot.sqlite"),
+		credentialsPath: join(data, "credentials.json"),
+		keyPath: join(data, "noise.key"),
 		listen: { host, port: Number(port) },
 		model: modelRef(env.BOT_MODEL ?? "", "openai-codex/gpt-6-luna"),
 		compactorModel: modelRef(env.BOT_COMPACTOR_MODEL ?? "", "openai-codex/gpt-6-luna"),

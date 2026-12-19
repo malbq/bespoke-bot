@@ -66,7 +66,8 @@ Como o pi-durable entra:
 - Toda mensagem, de qualquer pessoa, entra como `input` com `whenBusy: "steer"`, o autor junto e `requestId` = id da
   mensagem.
 - `submission.wait()` devolve a resposta pronta, sem streaming. Respostas parciais (`pi.live`) foram descartadas.
-- Lembretes usam timer durável do pi-durable e saem pelo mesmo caminho de entrega.
+- Lembretes **não** usam o timer durável do pi-durable (`sleepUntil`). Ele serve para uma tarefa esperar no meio do
+  trabalho; agenda é outra coisa. A tabela e o timer são nossos, e continuam iguais se o pi-durable for trocado.
 - Armazenamento: SQLite numa conexão só, com as tabelas `pi_`, `chat_` e `mem_` e um escritor só. O formato JSONL
   guarda todo o histórico na RAM, por isso ficou de fora.
 
@@ -150,13 +151,12 @@ gpt-6.3-astra e gpt-6-luna, têm 272K.
 - **Autor em cada linha e em cada resumo.** "Ela prefere X" não pode virar "preferimos X".
 - **A árvore é derivada.** O transcript é a fonte. A árvore fica em `mem_nodes` e pode ser reconstruída se o formato
   mudar. Ela não usa `defineDoc()`, porque o `beforeCompact` não pode fazer commit.
-- **Vários chats, sem privado.** Cada chat é uma conversa própria, com memória separada.
-  - Um chat especializado tem instruções próprias.
-  - Uma ramificação é um fork a partir de uma mensagem: herda o histórico e a memória até ali.
-  - Toda pessoa pareada lê todos os chats; essa regra fica num ponto só (`canRead`).
-  - O bot responde a toda mensagem, e o que chega enquanto ele responde entra na mesma resposta.
-- **Notas soltas no estilo OptMem ficam de fora** até ficar claro, com uso real, que a memória em árvore não basta.
-- Ferramentas, no começo, são só memória (zoom e busca por data) e lembretes. Sem bash e sem acesso a arquivos:
+- **Um chat só.** Vários chats, chats especializados e ramificações chegaram a ser escritos e saíram: não havia uso.
+  O bot responde a toda mensagem, e o que chega enquanto ele responde entra na mesma resposta.
+- **Instruções e notas no prompt, fora da memória.** Resumo perde detalhe, e o que alguém pediu para valer sempre não
+  pode se perder. As instruções são um texto do grupo, editado no app. As notas são o começo de um sistema de notas,
+  mais simples que o do OptMem: lista curta, sem árvore, escrita só quando alguém pede.
+- Ferramentas, no começo, são só memória (zoom e busca por data), lembretes e notas. Sem bash e sem acesso a arquivos:
   menos coisa para dar errado num bot que lê mensagens de várias pessoas.
 
 ## Infraestrutura

@@ -14,8 +14,6 @@ type MemoryOptions = {
 	viewCapBytes: number;
 	report: Report;
 	obs: Obs;
-	/** The chat a conversation belongs to, as the measurements name it. */
-	chatOf: (conversation: string) => Promise<string>;
 };
 
 /** Adds the compacted entries to the tree, merges until the view fits, and renders it. Never throws. */
@@ -118,19 +116,17 @@ export function createMemoryExtension(options: MemoryOptions) {
 					const conversation = String(api.conversationId);
 					const ts = Date.now();
 					let result: Awaited<ReturnType<typeof updateMemory>> | undefined;
-					let before = { chat: conversation, blocking: false, context_tokens: null as number | null, view_bytes_before: 0 };
+					let before = { blocking: false, context_tokens: null as number | null, view_bytes_before: 0 };
 					const run: CompactorRun = {
 						fallbacks: 0,
-						onRequest: (purpose, message) => options.obs.request(before.chat, purpose, message, undefined),
+						onRequest: (purpose, message) => options.obs.request(purpose, message, undefined),
 					};
 					try {
-						const chat = await options.chatOf(conversation);
 						const view = await tree.view(conversation);
 						const live = await api.snapshot(LiveDoc, api.conversationId, ctx);
 						before = {
-							chat,
 							blocking: live?.compactions?.some((c) => c.taskId === api.taskId && c.blocking) ?? false,
-							context_tokens: await options.obs.contextTokens(chat),
+							context_tokens: await options.obs.contextTokens(),
 							// No memory yet is 0, not the size of the block's frame.
 							view_bytes_before: view.length === 0 ? 0 : tree.viewBytes(view),
 						};

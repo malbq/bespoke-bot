@@ -24,9 +24,9 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
   escolhido com os dados da observabilidade e do monitoramento.
 - O código é aberto: escreva cada commit como público. Todo commit vai para o GitHub (o deploy envia).
 - Perguntar antes de gastar dinheiro ou expor algo para fora (hostname público, Tunnel, regra de WAF).
-- Nada de chat privado. Hoje há um chat (`geral`), mas o sistema fica pronto para vários: chats especializados
-  (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos
-  os chats. O bot responde a toda mensagem, de qualquer pessoa, sem menção.
+- Há um chat só, com todas as pessoas. O bot responde a toda mensagem, de qualquer pessoa, sem menção. Nada de chat
+  privado. Vários chats, chats especializados e ramificações são só uma ideia: não deixe nada pronto para eles.
+- Não construir para um uso que ainda não existe: o ponto de partida é o mais simples que atende o que foi pedido.
 - Horários: ISO 8601 com `Z` ou deslocamento em toda comunicação (app, modelo, saída do CLI); timestamp UTC no banco.
   Sem fuso configurado; a hora local é assunto da tela do app.
 - Comandos do CLI `bot` em inglês (as mensagens de saída seguem em português).
@@ -35,7 +35,8 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
 - Esta VM é desenvolvimento, teste e produção ao mesmo tempo. Desenvolva em `~/bot`; a produção só muda por
   `deploy/deploy.sh`. Testes nunca usam o banco, a chave nem a porta da produção.
 - Esta VM fica só com o backend. Nada de Android SDK, Gradle ou emulador aqui; o app é feito em outra máquina.
-- Chats são criados, ramificados e arquivados só pelo app (mensagens de administração no gateway), nunca pelo CLI.
+- Modelo e nível de raciocínio se mudam só na VM (`bot.env`), nunca pelo app.
+- Lembretes e orientações (instruções e notas) são código nosso: não dependem do pi-durable, que pode ser trocado.
 - O sistema deve ser observável: toda mudança relevante no núcleo ou na memória registra o que for preciso para
   avaliar custo, qualidade, cache e compactação.
 
@@ -45,6 +46,7 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
   - `src/main.ts`: o serviço (`npm start`), processo sempre rodando.
   - `src/cli.ts`: o CLI `bot`, processo separado, rodado na mão.
   - `src/core.ts`: núcleo pi-durable.
+  - `src/reminders.ts` e `src/guidance.ts`: lembretes; instruções e notas do prompt.
   - `src/gateway.ts` e `src/noise.ts`: protocolo do app.
   - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
   - `src/obs.ts` e `src/stats.ts`: medidas (tabelas `obs_*`) e o `bot stats`.
@@ -85,7 +87,7 @@ nomes, máquinas e endereços que não podem sair; fica fora do git).
 ## Skills (`.agents/skills/`)
 
 - `app-protocol`: protocolo entre app e VM (Noise, handshake, mensagens, limites, pareamento).
-- `backend-core`: núcleo, chats e ramos, memória, entrega, lembretes, compactação, observabilidade, notas da API
+- `backend-core`: núcleo, memória, entrega, lembretes, instruções e notas, compactação, observabilidade, notas da API
   do pi-durable, padrões de teste.
 - `architecture`: arquitetura e o porquê das escolhas (backend, memória, infraestrutura), riscos e fontes.
 - `android-app`: decisões do app Android (Kotlin, distribuição, Keystore, noise-java, FCM).

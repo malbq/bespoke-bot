@@ -1,5 +1,6 @@
 // The text of `bot stats`: what the obs_ tables say about the last days.
 import type { Db } from "./db.ts";
+import { Guidance, MAX_NOTES } from "./guidance.ts";
 import { lastLimits } from "./obs.ts";
 import { formatTime } from "./time.ts";
 
@@ -34,7 +35,6 @@ type Request = {
 };
 type Compaction = {
 	ts: number;
-	chat: string;
 	reason: string;
 	blocking: number;
 	outcome: string;
@@ -99,9 +99,9 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 				),
 	);
 
-	// Context after: the chat's first good request since the compaction ended.
+	// Context after: the first good request since the compaction ended.
 	const compactions = await db.all<Compaction>(
-		`SELECT c.*, (SELECT r.input + r.cache_read + r.cache_write FROM obs_requests r WHERE r.chat = c.chat AND r.purpose = 'answer'
+		`SELECT c.*, (SELECT r.input + r.cache_read + r.cache_write FROM obs_requests r WHERE r.purpose = 'answer'
 			AND r.ts >= c.ts + c.duration_ms AND r.stop NOT IN ('error', 'aborted') ORDER BY r.ts LIMIT 1) AS context_after
 		 FROM obs_compactions c WHERE c.ts >= ? ORDER BY c.ts DESC`,
 		since,
@@ -112,11 +112,11 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 		compactions.length === 0
 			? "  nenhuma"
 			: `  ${compactions.length}; ${compactions.filter((c) => c.blocking).length} seguraram uma resposta; ${compactions.filter((c) => c.outcome !== "summary").length} falharam; ${bad} textos cortados por falha do compactor\n${table(
-					["quando · chat", "motivo", "levou", "contexto antes", "depois", "linhas", "resumidas", "fusões", "view", "do teto"],
+					["quando", "motivo", "levou", "contexto antes", "depois", "linhas", "resumidas", "fusões", "view", "do teto"],
 					compactions
 						.slice(0, 10)
 						.map((c) => [
-							`${formatTime(c.ts)} · ${c.chat}`,
+							formatTime(c.ts),
 							`${c.reason}${c.blocking ? " (segurou)" : ""}`,
 							seconds(c.duration_ms),
 							c.context_tokens === null ? "-" : int(c.context_tokens),
@@ -142,6 +142,14 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 					["nome", "usos", "erros"],
 					tools.map((t) => [t.name, int(t.n), int(t.failed)]),
 				),
+	);
+
+	// In the prompt of every request, so worth watching as it grows.
+	const guidance = new Guidance(db);
+	const notes = await guidance.notes();
+	section(
+		"Orientações no prompt",
+		`  instruções: ${int((await guidance.instructions())?.text.length ?? 0)} caracteres; notas: ${notes.length} de ${MAX_NOTES}, ${int(notes.reduce((n, x) => n + x.text.length, 0))} caracteres`,
 	);
 
 	const limits = await lastLimits(db);

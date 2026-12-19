@@ -123,6 +123,12 @@ describe("docs", () => {
 		}
 	});
 
+	it("list no protocol message that is gone", () => {
+		const [, body] = doc(`${skills}/app-protocol/SKILL.md`).split("## Mensagens depois do handshake");
+		const types = new Set([...read("src/protocol.ts").matchAll(/type: "(\w+)"/g)].map((m) => m[1]));
+		for (const [, type] of body.split("\n## ")[0].matchAll(/^- `(\w+)/gm)) assert.ok(types.has(type), `app-protocol: ${type} is gone`);
+	});
+
 	it("list every setting and CLI command", () => {
 		const readme = doc("README.md");
 		const ops = doc(`${skills}/vm-ops/SKILL.md`);

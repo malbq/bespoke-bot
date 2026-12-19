@@ -1,43 +1,39 @@
 // The messages between the app and the VM, the one definition both sides follow. The handshake and the rules around
 // them are in the app-protocol skill; a test keeps its list in step with these types.
 
-/**
- * Noise msg1, app → VM. `after`: the last seq the app has; what came later follows the handshake.
- */
-export type Hello = { v: 1; pair?: string; label?: string; after?: number };
+/** Noise msg1, app → VM. */
+export type Hello = { v: 1; pair?: string; label?: string };
 
 /** ISO 8601 with `Z` or an offset, like 2026-12-19T22:30:15.123-03:00. The VM always sends `Z`. */
 export type Instant = string;
 
-export type ChatInfo = { id: string; title: string; parent: string | null };
-
 /** Noise msg2, VM → app. A refusal is followed by close 4001. */
 export type Welcome =
-	| { ok: true; person: string; device: string; lastSeq: number; chats: ChatInfo[] }
-	| { ok: false; error: "version" | "unknown_device" | "bad_code" | "try_later" };
+	{ ok: true; person: string; device: string } | { ok: false; error: "version" | "unknown_device" | "bad_code" | "try_later" };
 
 export type ClientMessage =
-	/** `id` comes from the app, so a resend is not a second message. Without `chat`, the first chat.
-	 * `at`: the device's clock, with its offset, which says what the person means by "tomorrow at nine". The VM
-	 * orders messages by its own clock. */
-	| { type: "send"; id: string; chat?: string; text: string; at: Instant }
+	/** `id` comes from the app, so a resend is not a second message. `at`: the device's clock, with its offset, which
+	 * says what the person means by "tomorrow at nine". The VM orders messages by its own clock. */
+	| { type: "send"; id: string; text: string; at: Instant }
+	/** The device stored everything up to `seq`. A message it does not confirm in time goes to it by push. */
 	| { type: "ack"; seq: number }
+	/** Asks for what came after `after`, the last seq the app has: the first thing to send on a connection. */
 	| { type: "sync"; after: number }
-	| { type: "ping" }
-	| { type: "typing"; chat?: string }
+	/** Replaces the group's instructions to the bot; empty clears them. */
+	| { type: "instructions"; text: string }
 	| { type: "push"; token: string | null };
 
 export type ServerMessage =
 	| { type: "ok"; id: string; seq: number }
 	/** Can arrive twice (a sync racing a live message): the app keeps them by seq. `cut`: too big for a frame. */
-	| { type: "msg"; seq: number; id: string; chat: string; author: string; text: string; ts: Instant; cut?: true }
+	| { type: "msg"; seq: number; id: string; author: string; text: string; ts: Instant; cut?: true }
 	| { type: "synced"; seq: number; more: boolean }
-	| { type: "pong" }
-	| { type: "typing"; chat: string; person: string }
-	/** The whole list, sent again when it changes. */
-	| { type: "chats"; chats: ChatInfo[] }
+	/** The bot is working on an answer, or stopped. After the handshake and when it changes; off comes after the answer. */
+	| { type: "answering"; on: boolean }
+	/** The group's instructions and who wrote them, after the handshake (if anyone ever did) and when they change. */
+	| { type: "instructions"; text: string; person: string; at: Instant }
 	/** Use of the ChatGPT plan as of the bot's last request (`at`), after the handshake and when it changes. */
 	| { type: "plan"; at: Instant; name: string | null; windows: PlanWindow[] }
-	| { type: "error"; id?: string; error: "json" | "type" | "id" | "chat" | "text" | "at" };
+	| { type: "error"; id?: string; error: "json" | "type" | "id" | "text" | "at" | "instructions" };
 
 type PlanWindow = { minutes: number; percent: number; resetAt: Instant };

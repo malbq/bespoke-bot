@@ -29,7 +29,6 @@ core = await Core.open({
 	model: config.model,
 	compactorModel: config.compactorModel,
 	thinkingLevel: config.thinkingLevel,
-	botName: config.botName,
 	report: log,
 });
 const gateway = await Gateway.start({

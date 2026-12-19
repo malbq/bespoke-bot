@@ -7,7 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { type FauxResponseStep, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { ChatLog, DEFAULT_CHAT } from "../src/chatlog.ts";
+import { ChatLog } from "../src/chatlog.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
 import { planLimits } from "../src/models.ts";
@@ -37,7 +37,6 @@ async function rig(name: string, options: { viewCapBytes?: number; compactor?: b
 		models,
 		model,
 		compactorModel: options.compactor ? model : undefined,
-		botName: "Zé",
 		viewCapBytes: options.viewCapBytes,
 		// Without it, the production settings apply: the 360K trigger of a 500K window.
 		compaction:
@@ -50,8 +49,6 @@ async function rig(name: string, options: { viewCapBytes?: number; compactor?: b
 	const say = async (text: string) => {
 		const { message } = await chatlog.append({
 			id: `${name}-${++n}`,
-			chat: DEFAULT_CHAT,
-			entry_id: null,
 			author: "ana",
 			text,
 			ts: Date.now(),
@@ -84,7 +81,6 @@ describe("observability", () => {
 		await until(async () => (await r.db.all("SELECT 1 FROM obs_answers")).length === 2);
 
 		const requests = await r.db.all<{
-			chat: string;
 			purpose: string;
 			stop: string;
 			tools: number;
@@ -95,10 +91,10 @@ describe("observability", () => {
 			error: string | null;
 		}>("SELECT * FROM obs_requests ORDER BY id");
 		assert.deepEqual(
-			requests.slice(0, 2).map((q) => [q.chat, q.purpose, q.stop, q.tools]),
+			requests.slice(0, 2).map((q) => [q.purpose, q.stop, q.tools]),
 			[
-				["geral", "answer", "toolUse", 1],
-				["geral", "answer", "stop", 0],
+				["answer", "toolUse", 1],
+				["answer", "stop", 0],
 			],
 		);
 		// The faux provider counts a first prompt as written to the cache.
@@ -124,6 +120,7 @@ describe("observability", () => {
 		assert.match(text, /1 de 2; espera/);
 		assert.match(text, /faux-1 \(medium\) · respostas/);
 		assert.match(text, /lembretes\s+1\s+0/);
+		assert.match(text, /instruções: 0 caracteres; notas: 0 de 100/);
 		assert.match(text, /Partidas do serviço: 1/);
 		await r.core.close();
 	});
@@ -139,14 +136,13 @@ describe("observability", () => {
 			fauxAssistantMessage("ana: resumo"),
 			...Array.from({ length: 10 }, () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "500" })),
 		]);
-		const conversation = await r.core.conversationFor();
+		const { conversation } = r.core;
 		await r.core.harness.waitForTask(await conversation.compact(undefined, BG), BG);
 		await r.core.harness.waitForIdle(BG);
 
 		const rows = await r.db.all<Record<string, number | string>>("SELECT * FROM obs_compactions");
 		assert.equal(rows.length, 1);
 		const c = rows[0];
-		assert.equal(c.chat, "geral");
 		assert.equal(c.reason, "manual");
 		assert.equal(c.outcome, "summary");
 		assert.equal(c.condensed, 1);

@@ -11,13 +11,16 @@ nesta VM: nada de Android SDK, Gradle ou emulador aqui. O deploy da VM só publi
 
 Decisões de escopo:
 
-- O app é o único lugar de gestão de chats: criar, ramificar, renomear, arquivar e ajustar instruções.
+- Um chat só. O app não cria nem gerencia chats, e não muda modelo nem nível de raciocínio.
+- O app tem um campo para as instruções do grupo (mensagem `instructions`), que qualquer pessoa edita, e mostra quem
+  escreveu e quando.
+- O app mostra quando o bot está respondendo (mensagem `answering`), para todos. Não mostra pessoas digitando.
 - O app mostra o uso da assinatura do ChatGPT (mensagem `plan`): percentual e hora de renovação de cada janela, e de
   quando é a medida.
 - Hora local só na tela: o app recebe e guarda instantes UTC e mostra na hora do aparelho. Cada mensagem enviada leva a
   hora do aparelho com o deslocamento. Uma busca por data manda o início e o fim do dia local, com deslocamento.
 - Sem Play Integrity.
-- Sem respostas parciais: a resposta aparece inteira quando fica pronta (o bot mostra que está digitando).
+- Sem respostas parciais: a resposta aparece inteira quando fica pronta.
 
 O protocolo que ele fala está na skill `app-protocol`.
 
@@ -72,9 +75,25 @@ produção numa conta pessoal criada depois de 13/11/2023.
 
 ## Entrega e push
 
-- O gateway sabe até onde cada aparelho confirmou (`ack`).
-- Aparelho online recebe pelo WebSocket.
-- Aparelho offline recebe um push de alta prioridade do FCM: API HTTP v1, chamada direto, sem firebase-admin, até
-  4 KB. O app acorda, conecta e busca o resto.
-- É o modelo dos apps de mensagem: quem está offline recebe quando o push chega ou quando abre o app.
-- Conteúdo do push (sem conteúdo ou cifrado para o aparelho): a decidir testando as duas opções.
+Decidido com base no que o mercado faz (dez/2026):
+
+- **Push só para quem a mensagem não alcançou**, não para todos. É o que o
+  [Signal](https://github.com/signalapp/Signal-Server/blob/main/service/src/main/java/org/whispersystems/textsecuregcm/push/MessageSender.java)
+  faz: push para aparelho sem conexão e, quando uma conexão cai com mensagens sem confirmação,
+  [push também](https://github.com/signalapp/Signal-Server/blob/main/service/src/main/java/org/whispersystems/textsecuregcm/websocket/WebSocketConnection.java).
+  O [Stream](https://getstream.io/chat/docs/android/push_introduction/) manda sempre por padrão e descarta no aparelho
+  quando o app está aberto, com a opção de mandar só a quem está offline.
+- Mandar sempre não serve aqui: o FCM espera que push de alta prioridade vire notificação visível, e
+  [rebaixa a prioridade](https://firebase.google.com/docs/cloud-messaging/android-message-priority) do app que recebe
+  muitos sem mostrar nada (ele olha os últimos 7 dias, por aparelho).
+- No gateway: sem conexão, push na hora; com conexão, push se não vier o `ack` em 10 s. Isso cobre o celular que perdeu
+  o sinal ou cujo app o Android congelou, que parecem conectados por até um minuto.
+- O app manda `ack` assim que grava a mensagem, também em segundo plano, e mostra ele mesmo a notificação do que
+  chegou pelo WebSocket. Uma mensagem que chega pelos dois caminhos é uma notificação só (pelo `seq`).
+- FCM pela API HTTP v1, chamada direto, sem firebase-admin, até 4 KB, com alta prioridade.
+- A [documentação](https://firebase.google.com/docs/cloud-messaging/android-message-priority) recomenda mostrar a
+  notificação logo em `onMessageReceived`, sem ir à rede antes; o que precisar de rede vai num trabalho *expedited* do
+  WorkManager. Isso favorece levar a mensagem cifrada no push, em vez de um aviso vazio. A decisão sai do teste das duas
+  opções no app.
+- Há uma API nova, [`android_v2`](https://firebase.google.com/docs/cloud-messaging/send/v2-api), ainda em prévia: ver
+  em que pé está quando o FCM for ligado.

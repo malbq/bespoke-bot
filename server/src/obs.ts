@@ -4,7 +4,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Db } from "./db.ts";
 
-/** `answer`: the chat's own requests; `lines` and `merge`: the compactor's. */
+/** `answer`: the bot's answers; `lines` and `merge`: the compactor's. */
 type Purpose = "answer" | "lines" | "merge";
 
 /** The plan's use as the provider reports it, in percent of each window. */
@@ -20,13 +20,12 @@ export type PlanLimits = {
 
 type CompactionRow = {
 	ts: number;
-	chat: string;
 	reason: string;
 	/** A generation waited for it. */
 	blocking: boolean;
 	outcome: "summary" | "failed";
 	duration_ms: number;
-	/** Context of the chat's last request before it, in tokens. */
+	/** Context of the last request before it, in tokens. */
 	context_tokens: number | null;
 	entries: number;
 	/** New lines, and how many of them a model had to condense. */
@@ -80,11 +79,10 @@ export class Obs {
 		}
 	}
 
-	request(chat: string, purpose: Purpose, message: AssistantMessage, thinking: string | undefined) {
+	request(purpose: Purpose, message: AssistantMessage, thinking: string | undefined) {
 		const { usage } = message;
 		return this.#insert("obs_requests", {
 			ts: message.timestamp,
-			chat,
 			purpose,
 			model: message.model,
 			thinking: message.thinkingLevel ?? thinking ?? null,
@@ -105,13 +103,13 @@ export class Obs {
 		return this.#insert("obs_compactions", { ...row, blocking: row.blocking ? 1 : 0 });
 	}
 
-	tool(ts: number, chat: string, name: string, failed: boolean) {
-		return this.#insert("obs_tools", { ts, chat, name, failed: failed ? 1 : 0 });
+	tool(ts: number, name: string, failed: boolean) {
+		return this.#insert("obs_tools", { ts, name, failed: failed ? 1 : 0 });
 	}
 
 	/** One message of a person, from its arrival to the answer (or to the end of the run without one). */
-	answer(message: { id: string; chat: string; ts: number }, now: number, outcome: string) {
-		return this.#insert("obs_answers", { ts: message.ts, chat: message.chat, message: message.id, wait_ms: now - message.ts, outcome });
+	answer(message: { id: string; ts: number }, now: number, outcome: string) {
+		return this.#insert("obs_answers", { ts: message.ts, message: message.id, wait_ms: now - message.ts, outcome });
 	}
 
 	/** `start` (with the settings in use), `reminder` (with its delay) and `error`. */
@@ -150,11 +148,10 @@ export class Obs {
 		return lastLimits(this.#db);
 	}
 
-	/** Tokens the chat's last successful request took, all of its prompt included. */
-	async contextTokens(chat: string): Promise<number | null> {
+	/** Tokens the last successful request took, all of its prompt included. */
+	async contextTokens(): Promise<number | null> {
 		const row = await this.#db.get<{ n: number }>(
-			"SELECT input + cache_read + cache_write AS n FROM obs_requests WHERE chat = ? AND purpose = 'answer' AND stop NOT IN ('error', 'aborted') ORDER BY id DESC LIMIT 1",
-			chat,
+			"SELECT input + cache_read + cache_write AS n FROM obs_requests WHERE purpose = 'answer' AND stop NOT IN ('error', 'aborted') ORDER BY id DESC LIMIT 1",
 		);
 		return row?.n ?? null;
 	}

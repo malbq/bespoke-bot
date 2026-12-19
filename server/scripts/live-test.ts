@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { BOT, ChatLog, type ChatMessage, DEFAULT_CHAT } from "../src/chatlog.ts";
+import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
 import { loadConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
@@ -25,7 +25,6 @@ core = await Core.open({
 	model: config.model,
 	compactorModel: config.compactorModel,
 	thinkingLevel: config.thinkingLevel,
-	botName: config.botName,
 	report: (message, error) => console.error(message, error ?? ""),
 });
 try {
@@ -36,7 +35,7 @@ try {
 		});
 		setTimeout(() => reject(new Error("no answer in 120 s")), 120_000).unref();
 	});
-	const { message } = await chatlog.append({ id: "live-test", chat: DEFAULT_CHAT, entry_id: null, author: "teste", text, ts: started });
+	const { message } = await chatlog.append({ id: "live-test", author: "teste", text, ts: started });
 	await core.receive(message);
 	const reply = await answer;
 	console.log(`${config.model.modelId}, ${((Date.now() - started) / 1000).toFixed(1)} s: ${reply.text}`);
