@@ -17,15 +17,13 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Depende do dono do projeto
 
-- Login do ChatGPT na VM (o agente roda `bot login` e manda o código).
 - Conta, zona e hostname na Cloudflare para o Tunnel, e o ok para expor. Antes de expor, confirmar a regra de rate
   limiting no WAF.
 - Projeto Firebase e credencial de service account para o FCM.
 
 ## Próximos passos
 
-1. Fazer o login do ChatGPT e conferir com `deploy/live-test.sh`.
-2. **Observabilidade**, para experimentar modelos e saber se o bot funciona como esperado. Registrar por chamada ao
+1. **Observabilidade**, para experimentar modelos e saber se o bot funciona como esperado. Registrar por chamada ao
    modelo, por chat:
    - modelo e nível de raciocínio;
    - tokens de entrada, saída, cache lido e cache escrito, e a taxa de acerto do cache;
@@ -39,13 +37,13 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
    `memoria_buscar`, entregas, lembretes disparados e aparelhos conectados. Formato e consulta a definir (tabelas
    `obs_*` no SQLite e um comando `bot stats` são um começo natural). O objetivo é comparar modelos e configurações
    de compactação com números e perceber regressões de qualidade.
-3. Gestão de chats pelo app: mensagens de administração no protocolo do gateway para criar, ramificar, renomear,
+2. Gestão de chats pelo app: mensagens de administração no protocolo do gateway para criar, ramificar, renomear,
    arquivar e ajustar instruções. Não haverá gestão pelo CLI.
-4. App Android mínimo, em outra máquina: pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
-5. FCM na opção `push` do gateway; testar a entrega com o app fechado e as duas opções de conteúdo.
-6. Ligar o backup diário e testar uma restauração.
-7. Cloudflare Tunnel.
-8. Distribuir pelo teste interno do Google Play.
+3. App Android mínimo, em outra máquina: pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
+4. FCM na opção `push` do gateway; testar a entrega com o app fechado e as duas opções de conteúdo.
+5. Ligar o backup diário e testar uma restauração.
+6. Cloudflare Tunnel.
+7. Distribuir pelo teste interno do Google Play.
 
 ## Antes de abrir o repositório
 
