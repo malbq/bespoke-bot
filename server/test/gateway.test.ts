@@ -4,10 +4,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { WebSocket } from "ws";
-import { ChatLog, GROUP, privateChat } from "../src/chatlog.ts";
+import { ChatLog } from "../src/chatlog.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
 import { Gateway } from "../src/gateway.ts";
@@ -106,7 +107,6 @@ describe("gateway", () => {
 			core,
 			chatlog,
 			key: server,
-			botName: "Zé",
 			port: 0,
 			push: (message, devices) => pushed.push({ text: message.text, devices: devices.map((d) => d.label) }),
 			limits: { burst: 40 },
@@ -138,27 +138,24 @@ describe("gateway", () => {
 		assert.equal(await closed, 4003);
 	});
 
-	it("pairs, then the bot answers in the private chat, and a reconnect syncs", async () => {
+	it("pairs, then the bot answers, and a reconnect syncs", async () => {
 		const code = await chatlog.createPairingCode("ana");
 		const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, pair: code, label: "Pixel da Ana" });
 		assert.equal(c.hello.ok, true);
 		assert.equal(c.hello.person, "ana");
-		assert.deepEqual(c.hello.chats, [GROUP, privateChat("ana")]);
 		// The code is spent: the next device cannot use it.
 		const again = await Client.connect(gateway.port, generateKeyPair(), server.publicKey, { v: 1, pair: code });
 		assert.equal(again.hello.error, "bad_code");
 
 		faux.setResponses([fauxAssistantMessage("Oi, Ana.")]);
-		c.send({ type: "send", id: "a1", chat: privateChat("ana"), text: "oi" });
+		c.send({ type: "send", id: "a1", text: "oi" });
 		const ok = await c.next((m) => m.type === "ok");
 		assert.equal(ok.id, "a1");
 		await c.next((m) => m.type === "typing" && m.person === "bot");
 		const answer = await c.next((m) => m.type === "msg" && m.author === "bot");
 		assert.equal(answer.text, "Oi, Ana.");
-		assert.equal(answer.chat, privateChat("ana"));
-		// Not into a chat she cannot read.
-		c.send({ type: "send", id: "a2", chat: privateChat("bia"), text: "oi" });
-		assert.equal((await c.next((m) => m.type === "error")).error, "chat");
+		c.send({ type: "send", id: "a2", text: "   " });
+		assert.equal((await c.next((m) => m.type === "error")).error, "text");
 		c.send({ type: "ack", seq: answer.seq });
 		c.close();
 
@@ -176,29 +173,29 @@ describe("gateway", () => {
 		assert.equal(await acked(), answer.seq);
 	});
 
-	it("shares the group with the other person, live and by push", async () => {
+	it("shares the chat with the other person, live and by push", async () => {
 		await chatlog.addPerson("bia");
 		const code = await chatlog.createPairingCode("bia");
 		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1, pair: code, label: "iPhone da Bia" });
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
-		a.send({ type: "send", id: "g1", chat: GROUP, text: "alguém viu a chave?" });
+		faux.setResponses([fauxAssistantMessage("Na mesa."), fauxAssistantMessage("Que bom.")]);
+		a.send({ type: "send", id: "g1", text: "alguém viu a chave?" });
 		await a.next((m) => m.type === "ok");
 		const live = await b.next((m) => m.type === "msg" && m.id === "g1");
 		assert.equal(live.author, "ana");
-		// Bia does not see Ana's private chat.
-		a.send({ type: "send", id: "p1", chat: privateChat("ana"), text: "segredo" });
-		await a.next((m) => m.type === "ok");
-		b.send({ type: "ping" });
-		await b.next((m) => m.type === "pong");
-		assert.equal(b.inbox.find((m) => m.id === "p1"), undefined);
+		// Every message gets an answer, and both see it.
+		assert.equal((await b.next((m) => m.type === "msg" && m.author === "bot")).text, "Na mesa.");
+		assert.equal((await a.next((m) => m.type === "msg" && m.author === "bot")).text, "Na mesa.");
+		await core.harness.waitForIdle(BG);
 
 		b.close();
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		pushed.length = 0;
-		a.send({ type: "send", id: "g2", chat: GROUP, text: "achei" });
+		a.send({ type: "send", id: "g2", text: "achei" });
 		await a.next((m) => m.type === "ok");
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		assert.deepEqual(pushed, [{ text: "achei", devices: ["iPhone da Bia"] }]);
+		assert.deepEqual(pushed[0], { text: "achei", devices: ["iPhone da Bia"] });
+		await core.harness.waitForIdle(BG);
 		a.close();
 	});
 

@@ -26,29 +26,18 @@ CREATE TABLE IF NOT EXISTS chat_pairing_codes (
 	expires_at INTEGER NOT NULL,
 	used_at INTEGER
 );
--- kind: 'group' (everyone) or 'private' (one person and the bot).
-CREATE TABLE IF NOT EXISTS chat_chats (
-	id TEXT PRIMARY KEY,
-	kind TEXT NOT NULL,
-	person TEXT,
-	conversation_id TEXT,
-	created_at INTEGER NOT NULL
-);
--- The chat log: what the devices see. seq is the delivery order across every chat.
+-- The log of the one group chat: what the devices see, in seq order.
 CREATE TABLE IF NOT EXISTS chat_messages (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
 	id TEXT NOT NULL UNIQUE,
-	chat TEXT NOT NULL REFERENCES chat_chats(id),
 	author TEXT NOT NULL,
 	text TEXT NOT NULL,
 	ts INTEGER NOT NULL,
-	to_bot INTEGER NOT NULL DEFAULT 0,
 	submitted INTEGER NOT NULL DEFAULT 0
 );
 -- Reminders the bot set; the durable task (pi-durable) is the source, this table lists and cancels them.
 CREATE TABLE IF NOT EXISTS chat_reminders (
 	task_id TEXT PRIMARY KEY,
-	chat TEXT NOT NULL REFERENCES chat_chats(id),
 	at INTEGER NOT NULL,
 	text TEXT NOT NULL,
 	status TEXT NOT NULL DEFAULT 'pending',

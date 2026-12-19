@@ -1,18 +1,15 @@
-// The chat log and who may read it. Only the gateway and the delivery tasks write here.
+// The chat log of the one group chat, people and their devices. Only the gateway and the delivery tasks write here.
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Db } from "./db.ts";
 
 export const BOT = "bot";
-export const GROUP = "grupo";
 
 export type ChatMessage = {
 	seq: number;
 	id: string;
-	chat: string;
 	author: string;
 	text: string;
 	ts: number;
-	to_bot: number;
 	submitted: number;
 };
 export type Device = {
@@ -24,9 +21,6 @@ export type Device = {
 	acked_seq: number;
 	revoked_at: number | null;
 };
-export type Chat = { id: string; kind: "group" | "private"; person: string | null; conversation_id: string | null };
-
-export const privateChat = (person: string) => `privado:${person}`;
 const hashCode = (code: string) => createHash("sha256").update(code.replace(/\D/g, "")).digest("hex");
 
 export class ChatLog {
@@ -35,39 +29,9 @@ export class ChatLog {
 		this.db = db;
 	}
 
-	async ensureChat(id: string, kind: Chat["kind"], person: string | null) {
-		await this.db.run(
-			"INSERT OR IGNORE INTO chat_chats (id, kind, person, created_at) VALUES (?, ?, ?, ?)",
-			id,
-			kind,
-			person,
-			Date.now(),
-		);
-	}
-	chat(id: string) {
-		return this.db.get<Chat>("SELECT id, kind, person, conversation_id FROM chat_chats WHERE id = ?", id);
-	}
-	chats() {
-		return this.db.all<Chat>("SELECT id, kind, person, conversation_id FROM chat_chats ORDER BY created_at");
-	}
-	async setConversation(chat: string, conversationId: string) {
-		await this.db.run("UPDATE chat_chats SET conversation_id = ? WHERE id = ?", conversationId, chat);
-	}
-	chatByConversation(conversationId: string) {
-		return this.db.get<Chat>("SELECT id, kind, person, conversation_id FROM chat_chats WHERE conversation_id = ?", conversationId);
-	}
-
-	/** People see the group and their own private chat. */
-	canRead(person: string, chat: Chat | string) {
-		const id = typeof chat === "string" ? chat : chat.id;
-		return id === GROUP || id === privateChat(person);
-	}
-
 	async addPerson(name: string) {
 		if (!/^[\p{L}\p{N}_-]{1,32}$/u.test(name) || name === BOT) throw new Error(`invalid name: ${name}`);
 		await this.db.run("INSERT OR IGNORE INTO chat_people (name, created_at) VALUES (?, ?)", name, Date.now());
-		await this.ensureChat(GROUP, "group", null);
-		await this.ensureChat(privateChat(name), "private", name);
 	}
 	people() {
 		return this.db.all<{ name: string }>("SELECT name FROM chat_people ORDER BY created_at");
@@ -151,13 +115,11 @@ export class ChatLog {
 			const existing = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
 			if (existing !== undefined) return { message: existing, created: false };
 			await tx.run(
-				"INSERT INTO chat_messages (id, chat, author, text, ts, to_bot) VALUES (?, ?, ?, ?, ?, ?)",
+				"INSERT INTO chat_messages (id, author, text, ts) VALUES (?, ?, ?, ?)",
 				message.id,
-				message.chat,
 				message.author,
 				message.text,
 				message.ts,
-				message.to_bot,
 			);
 			const stored = (await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id))!;
 			return { message: stored, created: true };
@@ -170,15 +132,9 @@ export class ChatLog {
 	pendingSubmissions() {
 		return this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE submitted = 0 AND author != ? ORDER BY seq", BOT);
 	}
-	/** What `person` may read after `afterSeq`, oldest first. */
-	since(person: string, afterSeq: number, limit = 200) {
-		return this.db.all<ChatMessage>(
-			"SELECT * FROM chat_messages WHERE seq > ? AND (chat = ? OR chat = ?) ORDER BY seq LIMIT +?",
-			afterSeq,
-			GROUP,
-			privateChat(person),
-			limit,
-		);
+	/** Messages after `afterSeq`, oldest first. */
+	since(afterSeq: number, limit = 200) {
+		return this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE seq > ? ORDER BY seq LIMIT +?", afterSeq, limit);
 	}
 	async lastSeq() {
 		return (await this.db.get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM chat_messages"))?.seq ?? 0;

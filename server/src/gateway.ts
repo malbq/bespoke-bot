@@ -2,17 +2,18 @@
 //
 // Handshake (Noise IK, the app knows the VM's static key):
 //   msg1  app → VM  payload JSON { v: 1, pair?: "1234-5678", label?: "Pixel da Ana", after?: seq }
-//   msg2  VM → app  payload JSON { ok: true, person, device, chats, lastSeq } or { ok: false, error }
+//   msg2  VM → app  payload JSON { ok: true, person, device, lastSeq } or { ok: false, error }
 // A known key enters; an unknown one only with a valid pairing code. After msg2, each frame is a JSON object encrypted
 // with the transport keys:
-//   app → VM  send {id, chat, text} · ack {seq} · sync {after} · ping · typing {chat} · push {token}
-//   VM → app  ok {id, seq} · msg {seq, id, chat, author, text, ts} · synced {seq, more} · pong · typing {chat, person}
+//   app → VM  send {id, text} · ack {seq} · sync {after} · ping · typing · push {token}
+//   VM → app  ok {id, seq} · msg {seq, id, author, text, ts} · synced {seq, more} · pong · typing {person}
 //             error {id?, error}
+// There is one chat, the group: every paired device reads and writes all of it, and the bot answers every message.
 // Messages can arrive twice (a sync racing a live message): the app keeps them by seq.
 import type { IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import { BOT, type ChatLog, type ChatMessage, type Device, GROUP, privateChat } from "./chatlog.ts";
-import { addressesBot, type Core } from "./core.ts";
+import { BOT, type ChatLog, type ChatMessage, type Device } from "./chatlog.ts";
+import type { Core } from "./core.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, MAX_MESSAGE, NoiseError, Responder, type Transport } from "./noise.ts";
 
@@ -20,7 +21,6 @@ export type GatewayOptions = {
 	core: Core;
 	chatlog: ChatLog;
 	key: KeyPair;
-	botName: string;
 	host?: string;
 	port?: number;
 	/** Called for a message with the devices that should see it but have no open connection (FCM, later). */
@@ -62,7 +62,6 @@ type Session = {
 	alive: boolean;
 };
 
-const chatsOf = (person: string) => [GROUP, privateChat(person)];
 const str = (v: unknown, max: number) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
 const seqOf = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : undefined);
 
@@ -191,7 +190,6 @@ export class Gateway {
 					ok: true,
 					person: device.person,
 					device: device.id,
-					chats: chatsOf(device.person),
 					lastSeq: await chatlog.lastSeq(),
 				}),
 			),
@@ -244,26 +242,16 @@ export class Gateway {
 		switch (msg.type) {
 			case "send": {
 				const id = str(msg.id, 64);
-				const chat = str(msg.chat, 64);
 				const text = typeof msg.text === "string" ? msg.text.trim() : "";
 				if (id === undefined) return this.#send(session, { type: "error", error: "id" });
-				if (chat === undefined || !chatlog.canRead(person, chat)) return this.#send(session, { type: "error", id, error: "chat" });
 				if (text === "" || text.length > this.#limits.textChars) return this.#send(session, { type: "error", id, error: "text" });
 				if ((await chatlog.deviceByKey(session.device.public_key)) === undefined) return session.ws.close(4001, "revoked");
-				const info = (await chatlog.chat(chat))!;
-				const { message, created } = await chatlog.append({
-					id,
-					chat,
-					author: person,
-					text,
-					ts: Date.now(),
-					to_bot: addressesBot(info, text, this.#options.botName) ? 1 : 0,
-				});
-				if (message.author !== person || message.chat !== chat) return this.#send(session, { type: "error", id, error: "id" });
+				const { message, created } = await chatlog.append({ id, author: person, text, ts: Date.now() });
+				if (message.author !== person) return this.#send(session, { type: "error", id, error: "id" });
 				this.#send(session, { type: "ok", id, seq: message.seq });
 				if (!created) return;
 				this.#deliver(message, session);
-				if (message.to_bot) this.#typing(chat, BOT, undefined);
+				this.#typing(BOT, undefined);
 				// Errors leave the message unsubmitted; `recover()` hands it over at the next start.
 				core.receive(message).catch((error) => this.#report(`gateway: receive ${id}`, error));
 				return;
@@ -277,11 +265,8 @@ export class Gateway {
 				return this.#sync(session, seqOf(msg.after) ?? 0);
 			case "ping":
 				return this.#send(session, { type: "pong" });
-			case "typing": {
-				const chat = str(msg.chat, 64);
-				if (chat !== undefined && chatlog.canRead(person, chat)) this.#typing(chat, person, session);
-				return;
-			}
+			case "typing":
+				return this.#typing(person, session);
 			case "push": {
 				const token = msg.token === null ? null : str(msg.token, 4096);
 				if (token !== undefined) await chatlog.setFcmToken(session.device.id, token);
@@ -293,17 +278,15 @@ export class Gateway {
 	}
 
 	async #sync(session: Session, after: number) {
-		const rows = await this.#options.chatlog.since(session.device.person, after, SYNC_PAGE);
+		const rows = await this.#options.chatlog.since(after, SYNC_PAGE);
 		for (const row of rows) this.#send(session, wire(row));
 		this.#send(session, { type: "synced", seq: rows.at(-1)?.seq ?? after, more: rows.length === SYNC_PAGE });
 	}
 
-	/** Sends a message to every open session that may read it, except `from`, and asks for push for the rest. */
+	/** Sends a message to every open session except `from`, and asks for push for the devices that are offline. */
 	#deliver(message: ChatMessage, from?: Session) {
-		const readers = (person: string) => this.#options.chatlog.canRead(person, message.chat);
 		const online = new Set<string>();
 		for (const session of this.#sessions) {
-			if (!readers(session.device.person)) continue;
 			online.add(session.device.id);
 			if (session !== from) this.#send(session, wire(message));
 		}
@@ -312,19 +295,15 @@ export class Gateway {
 			.devices()
 			.then((devices) => {
 				const offline = devices.filter(
-					(d) => d.revoked_at === null && !online.has(d.id) && d.person !== message.author && readers(d.person),
+					(d) => d.revoked_at === null && !online.has(d.id) && d.person !== message.author,
 				);
 				if (offline.length > 0) this.#options.push?.(message, offline);
 			})
 			.catch((error) => this.#report("gateway: push", error));
 	}
 
-	#typing(chat: string, person: string, from: Session | undefined) {
-		for (const session of this.#sessions) {
-			if (session !== from && this.#options.chatlog.canRead(session.device.person, chat)) {
-				this.#send(session, { type: "typing", chat, person });
-			}
-		}
+	#typing(person: string, from: Session | undefined) {
+		for (const session of this.#sessions) if (session !== from) this.#send(session, { type: "typing", person });
 	}
 
 	/** Drops dead connections and the ones whose device was revoked (the CLI is another process). */
@@ -345,5 +324,5 @@ export class Gateway {
 	}
 }
 
-const wire = (m: ChatMessage) => ({ type: "msg", seq: m.seq, id: m.id, chat: m.chat, author: m.author, text: m.text, ts: m.ts });
+const wire = (m: ChatMessage) => ({ type: "msg", seq: m.seq, id: m.id, author: m.author, text: m.text, ts: m.ts });
 

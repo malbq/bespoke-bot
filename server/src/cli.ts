@@ -9,10 +9,11 @@ import { PROVIDER, subscriptionModels } from "./models.ts";
 const USAGE = `uso: bot <comando>
   login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
   logout             apaga o login do ChatGPT
-  parear <pessoa>    cria um código de pareamento de 10 minutos para um aparelho da pessoa
-  aparelhos          lista os aparelhos pareados
-  revogar <id>       revoga um aparelho
-  chave              mostra a chave pública da VM (vai no app)`;
+  pair <pessoa>      cria um código de pareamento de 10 minutos para um aparelho da pessoa
+  devices            lista os aparelhos pareados
+  revoke <id>        revoga um aparelho
+  key                mostra a chave pública da VM (vai no app)
+  help               mostra esta ajuda`;
 
 const config = loadConfig();
 const [command, ...args] = process.argv.slice(2);
@@ -59,14 +60,14 @@ switch (command) {
 		await subscriptionModels(config.credentialsPath).logout(PROVIDER);
 		console.log("Login apagado.");
 		break;
-	case "parear": {
+	case "pair": {
 		const person = args[0];
-		if (!person) throw new Error("uso: bot parear <pessoa>");
+		if (!person) throw new Error("uso: bot pair <pessoa>");
 		const code = await withChatLog((chatlog) => chatlog.createPairingCode(person.toLowerCase()));
 		console.log(`Código para ${person.toLowerCase()}: ${code} (vale 10 minutos, uma vez)`);
 		break;
 	}
-	case "aparelhos":
+	case "devices":
 		await withChatLog(async (chatlog) => {
 			const devices = await chatlog.devices();
 			if (devices.length === 0) return console.log("Nenhum aparelho pareado.");
@@ -76,14 +77,14 @@ switch (command) {
 			}
 		});
 		break;
-	case "revogar": {
+	case "revoke": {
 		const id = args[0];
-		if (!id) throw new Error("uso: bot revogar <id>");
+		if (!id) throw new Error("uso: bot revoke <id>");
 		const done = await withChatLog((chatlog) => chatlog.revokeDevice(id));
 		console.log(done ? "Revogado. A conexão aberta cai em até 30 s." : "Nenhum aparelho ativo com esse id.");
 		break;
 	}
-	case "chave": {
+	case "key": {
 		const key = loadKey(config.keyPath, true);
 		console.log(`base64: ${key.publicKey.toString("base64")}`);
 		console.log(`hex:    ${key.publicKey.toString("hex")}`);
@@ -91,5 +92,5 @@ switch (command) {
 	}
 	default:
 		console.log(USAGE);
-		process.exitCode = command === undefined || command === "ajuda" ? 0 : 2;
+		process.exitCode = command === undefined || command === "help" ? 0 : 2;
 }

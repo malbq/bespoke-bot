@@ -36,7 +36,6 @@ const gateway = await Gateway.start({
 	core,
 	chatlog,
 	key,
-	botName: config.botName,
 	host: config.listen.host,
 	port: config.listen.port,
 	report: log,
