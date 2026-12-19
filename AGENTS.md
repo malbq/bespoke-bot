@@ -7,6 +7,9 @@ pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android 
 O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
 `README.md`; decisões e detalhes nas skills; o que está em aberto no `TODO.md`.
 
+Se existir `AGENTS.local.md`, leia-o antes de começar: tem os dados desta instalação (máquinas, rede, contas, pessoas).
+Ele fica fora do git, e nada dele vai para arquivo versionado nem para mensagem de commit.
+
 ## Regras do projeto
 
 - Responder em português.

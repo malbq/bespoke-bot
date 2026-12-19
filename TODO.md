@@ -33,7 +33,9 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Antes de abrir o repositório
 
-- [ ] Procurar segredos e dados pessoais em tudo o que é versionado, histórico incluído.
+- [ ] Repetir a busca por segredos e dados pessoais, histórico incluído: `betterleaks git .` e uma lista de nomes,
+  máquinas e endereços (o Betterleaks só acha segredos).
+- [ ] Publicar num repositório novo: no atual, commits antigos podem continuar acessíveis pelo hash.
 - [ ] Escolher a licença e adicionar `LICENSE`.
 - [ ] Decidir o idioma do README (português ou inglês).
 - [ ] Conferir se os testes e os fixtures não têm dados reais.
