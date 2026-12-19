@@ -31,6 +31,7 @@ import {
 	section,
 	type Submission,
 	type TaskId,
+	ToolTask,
 } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { obj, str } from "@earendil-works/pi-schema";
@@ -38,6 +39,7 @@ import { BOT, type Chat, type ChatLog, type ChatMessage, DEFAULT_CHAT } from "./
 import type { Db } from "./db.ts";
 import { Compactor, type Report } from "./memory/compactor.ts";
 import { createMemoryExtension } from "./memory/extension.ts";
+import { Obs } from "./obs.ts";
 import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
 import { formatTime, parseLocalTime } from "./memory/text.ts";
 import { MemoryTree } from "./memory/tree.ts";
@@ -104,6 +106,7 @@ export class Core {
 	readonly harness: Harness;
 	readonly chatlog: ChatLog;
 	readonly tree: MemoryTree;
+	readonly obs: Obs;
 	readonly #options: CoreOptions;
 	readonly #listeners = new Set<Listener>();
 	readonly #chatListeners = new Set<() => void>();
@@ -113,8 +116,9 @@ export class Core {
 	readonly #lastNotice = new Map<string, number>();
 	#closing = false;
 
-	private constructor(harness: Harness, tree: MemoryTree, options: CoreOptions) {
+	private constructor(harness: Harness, tree: MemoryTree, obs: Obs, options: CoreOptions) {
 		this.harness = harness;
+		this.obs = obs;
 		this.tree = tree;
 		this.chatlog = options.chatlog;
 		this.#options = options;
@@ -123,7 +127,13 @@ export class Core {
 
 	static async open(options: CoreOptions): Promise<Core> {
 		const context = options.context ?? BACKGROUND_CONTEXT;
-		const report: Report = options.report ?? ((message, error) => console.error(message, error ?? ""));
+		const log: Report = options.report ?? ((message, error) => console.error(message, error ?? ""));
+		const obs = new Obs(options.db, log);
+		const report: Report = (message, error) => {
+			log(message, error);
+			void obs.event("error", `${message} ${error instanceof Error ? error.message : (error ?? "")}`.trim());
+		};
+		options = { ...options, report };
 		const models = typeof options.models === "function" ? options.models : () => options.models as Models;
 		const { chatlog, timeZone, botName, db } = options;
 		const now = options.now ?? Date.now;
@@ -147,6 +157,7 @@ export class Core {
 			return message;
 		};
 		const chatOf = (conversationId: unknown) => chatlog.chatByConversation(String(conversationId));
+		const chatName = async (conversationId: unknown) => (await chatOf(conversationId))?.id ?? String(conversationId);
 
 		const DeliverAnswer = defineTask<{ chat: string; entryId: string; text: string }, { phase: "deliver" }, null>({
 			name: "bot.deliver",
@@ -173,6 +184,7 @@ export class Core {
 				deliver: async (task, runtime, ctx) => {
 					const { chat, text } = task.input;
 					const message = await deliver(`lembrete:${task.id}`, chat, `⏰ ${text}`, runtime.now());
+					await obs.event("reminder", `atraso ${runtime.now() - task.input.at} ms`);
 					const handle = await runtime.conversation(runtime.conversationId, ctx);
 					const data: ChatEntryData = { author: BOT, text: message.text, ts: message.ts, messageId: message.id, chat };
 					await runtime.commit(async (tx) => {
@@ -293,7 +305,15 @@ export class Core {
 				),
 			],
 			hooks: [
+				hook(ToolTask, {
+					afterTool: async (call, result, api) => {
+						await obs.tool(api.now(), await chatName(api.conversationId), call.name, result.isError === true);
+						return undefined;
+					},
+				}),
 				hook(GenerationTask, {
+					afterResponse: async (message, api) =>
+						obs.request(await chatName(api.conversationId), "answer", message, options.thinkingLevel ?? "medium"),
 					afterRun: async (run, api, ctx) => {
 						const chat = await chatOf(api.conversationId);
 						if (chat === undefined) return undefined;
@@ -313,7 +333,7 @@ export class Core {
 		const contextWindow = () =>
 			models().getModel(options.model.provider, options.model.modelId)?.contextWindow ?? DEFAULT_WINDOW;
 		const viewCap = options.viewCapBytes ?? viewCapBytes(triggerTokens(contextWindow()));
-		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report }));
+		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs, chatOf: chatName }));
 
 		const compactionFor = () => {
 			const window = contextWindow();
@@ -349,9 +369,13 @@ export class Core {
 			},
 			context,
 		);
-		core = new Core(harness, tree, options);
+		core = new Core(harness, tree, obs, options);
 		core.#deliver = deliver;
 		await core.#syncAgents();
+		await obs.event(
+			"start",
+			`modelo ${options.model.modelId} (${options.thinkingLevel ?? "medium"}), compactor ${options.compactorModel?.modelId ?? "-"}, gatilho ${triggerTokens(contextWindow())}, teto da view ${viewCap} bytes`,
+		);
 		return core;
 	}
 
@@ -540,6 +564,7 @@ export class Core {
 		try {
 			const settled = await submission.wait(this.#context);
 			if (settled.type === "input" && settled.entry !== undefined) await this.chatlog.setEntry(message.id, String(settled.entry));
+			await this.obs.answer(message, Date.now(), settled.status === "unanswered" ? (settled.reason ?? "unanswered") : settled.status);
 			if (settled.status !== "unanswered" || settled.reason === "aborted" || settled.reason === "reset") return;
 			const detail = JSON.stringify(settled.detail ?? "");
 			this.#report(`run for ${message.id} ended without an answer: ${settled.reason}`, detail);
@@ -566,6 +591,7 @@ export class Core {
 
 	async close(): Promise<void> {
 		this.#closing = true;
+		this.obs.close();
 		await this.harness.close(this.#context);
 	}
 }

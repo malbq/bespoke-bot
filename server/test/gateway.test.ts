@@ -221,6 +221,28 @@ describe("gateway", () => {
 		a.close();
 	});
 
+	it("tells the app how much of the plan is used, on change and on connect", async () => {
+		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		const limits = { plan: "plus", shortPercent: 3, shortMinutes: 300, shortResetAt: 1_200_000, longPercent: 9, longMinutes: 10080, longResetAt: 9_000_000 };
+		const windows = [
+			{ minutes: 300, percent: 3, resetAt: 1_200_000 },
+			{ minutes: 10080, percent: 9, resetAt: 9_000_000 },
+		];
+		await core.obs.limits(limits);
+		const live = await a.next((m) => m.type === "plan");
+		assert.equal(live.name, "plus");
+		assert.deepEqual(live.windows, windows);
+		// The same numbers again are not news.
+		await core.obs.limits({ ...limits, shortResetAt: 1_201_000 });
+		a.send({ type: "ping" });
+		await a.next((m) => m.type === "pong");
+		assert.ok(!a.inbox.some((m) => m.type === "plan"));
+		a.close();
+		const b = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		assert.deepEqual((await b.next((m) => m.type === "plan")).windows, windows);
+		b.close();
+	});
+
 	it("closes a revoked device", async () => {
 		const device = (await chatlog.devices()).find((x) => x.label === "iPhone da Bia")!;
 		await chatlog.revokeDevice(device.id);

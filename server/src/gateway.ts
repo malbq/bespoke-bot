@@ -7,7 +7,9 @@
 // with the transport keys:
 //   app → VM  send {id, chat?, text} · ack {seq} · sync {after} · ping · typing {chat?} · push {token}
 //   VM → app  ok {id, seq} · msg {seq, id, chat, author, text, ts} · synced {seq, more} · pong
-//             typing {chat, person} · chats {chats} · error {id?, error}
+//             typing {chat, person} · chats {chats} · plan {at, name, windows} · error {id?, error}
+// plan: the use of the ChatGPT plan, sent after the handshake and when it changes; windows: [{ minutes, percent,
+// resetAt }]. It is as of the bot's last request (`at`), and absent until there was one.
 // chats: [{ id, title, parent }], the chats the person reads, sent again whenever one is created or changed. A send
 // without `chat` goes to the first chat. The bot answers every message in every chat.
 // Messages can arrive twice (a sync racing a live message): the app keeps them by seq.
@@ -76,6 +78,7 @@ export class Gateway {
 	#heartbeat: NodeJS.Timeout;
 	#unsubscribe: () => void;
 	#unsubscribeChats: () => void;
+	#unsubscribePlan: () => void;
 
 	private constructor(options: GatewayOptions, wss: WebSocketServer) {
 		this.#options = options;
@@ -85,6 +88,7 @@ export class Gateway {
 		wss.on("connection", (ws, request) => this.#accept(ws, request));
 		this.#unsubscribe = options.core.onMessage((message) => this.#deliver(message));
 		this.#unsubscribeChats = options.core.onChats(() => void this.#announceChats());
+		this.#unsubscribePlan = options.core.obs.onLimits(() => void this.#sendPlan(this.#sessions));
 		this.#heartbeat = setInterval(() => void this.#tick(), this.#limits.heartbeatMs);
 		this.#heartbeat.unref();
 	}
@@ -114,6 +118,7 @@ export class Gateway {
 		clearInterval(this.#heartbeat);
 		this.#unsubscribe();
 		this.#unsubscribeChats();
+		this.#unsubscribePlan();
 		for (const session of this.#sessions) session.ws.close(1001, "server going away");
 		await new Promise<void>((resolve) => this.#wss.close(() => resolve()));
 	}
@@ -133,7 +138,10 @@ export class Gateway {
 					if (session === undefined) {
 						clearTimeout(timer);
 						session = await this.#handshake(ws, frame, remote);
-						if (session !== undefined) this.#sessions.add(session);
+						if (session !== undefined) {
+							this.#sessions.add(session);
+							await this.#sendPlan([session]);
+						}
 					} else {
 						await this.#frame(session, frame);
 					}
@@ -346,6 +354,20 @@ export class Gateway {
 			}
 		} catch (error) {
 			this.#report("gateway: chats", error);
+		}
+	}
+
+	async #sendPlan(sessions: Iterable<Session>) {
+		try {
+			const l = await this.#options.core.obs.lastLimits();
+			if (l === undefined) return;
+			const windows = [
+				{ minutes: l.short_minutes, percent: l.short_percent, resetAt: l.short_reset_at },
+				{ minutes: l.long_minutes, percent: l.long_percent, resetAt: l.long_reset_at },
+			];
+			for (const session of sessions) this.#send(session, { type: "plan", at: l.ts, name: l.plan, windows });
+		} catch (error) {
+			this.#report("gateway: plan", error);
 		}
 	}
 

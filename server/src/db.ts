@@ -1,4 +1,4 @@
-// One SQLite file, one connection: pi-durable's tables under the "pi_" prefix, ours under "chat_" and "mem_".
+// One SQLite file, one connection: pi-durable's tables under the "pi_" prefix, ours under "chat_", "mem_" and "obs_".
 // pi-durable and the host share the adapter's queue, so there is a single writer (see "Um escritor só" in the architecture skill).
 import { openNodeSqliteDatabase, type NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 
@@ -60,6 +60,77 @@ CREATE TABLE IF NOT EXISTS chat_reminders (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_pending ON chat_messages(submitted) WHERE submitted = 0;
+-- Measurements (obs.ts). Times in ms; tokens as the provider counts them; input excludes the cached part.
+CREATE TABLE IF NOT EXISTS obs_requests (
+	id INTEGER PRIMARY KEY,
+	ts INTEGER NOT NULL,
+	chat TEXT NOT NULL,
+	purpose TEXT NOT NULL,
+	model TEXT NOT NULL,
+	thinking TEXT,
+	input INTEGER NOT NULL,
+	cache_read INTEGER NOT NULL,
+	cache_write INTEGER NOT NULL,
+	output INTEGER NOT NULL,
+	reasoning INTEGER,
+	cost REAL NOT NULL,
+	duration_ms REAL,
+	stop TEXT NOT NULL,
+	tools INTEGER NOT NULL,
+	error TEXT
+);
+CREATE INDEX IF NOT EXISTS obs_requests_ts ON obs_requests(ts);
+CREATE INDEX IF NOT EXISTS obs_requests_chat ON obs_requests(chat, purpose, ts);
+CREATE TABLE IF NOT EXISTS obs_compactions (
+	id INTEGER PRIMARY KEY,
+	ts INTEGER NOT NULL,
+	chat TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	blocking INTEGER NOT NULL,
+	outcome TEXT NOT NULL,
+	duration_ms INTEGER NOT NULL,
+	context_tokens INTEGER,
+	entries INTEGER NOT NULL,
+	lines INTEGER NOT NULL,
+	condensed INTEGER NOT NULL,
+	merges INTEGER NOT NULL,
+	fallbacks INTEGER NOT NULL,
+	view_bytes_before INTEGER NOT NULL,
+	view_bytes_after INTEGER NOT NULL,
+	view_cap_bytes INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS obs_tools (
+	id INTEGER PRIMARY KEY,
+	ts INTEGER NOT NULL,
+	chat TEXT NOT NULL,
+	name TEXT NOT NULL,
+	failed INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS obs_answers (
+	id INTEGER PRIMARY KEY,
+	ts INTEGER NOT NULL,
+	chat TEXT NOT NULL,
+	message TEXT NOT NULL,
+	wait_ms INTEGER NOT NULL,
+	outcome TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS obs_events (
+	id INTEGER PRIMARY KEY,
+	ts INTEGER NOT NULL,
+	kind TEXT NOT NULL,
+	detail TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS obs_limits (
+	id INTEGER PRIMARY KEY,
+	ts INTEGER NOT NULL,
+	plan TEXT,
+	short_percent REAL NOT NULL,
+	short_minutes INTEGER NOT NULL,
+	short_reset_at INTEGER NOT NULL,
+	long_percent REAL NOT NULL,
+	long_minutes INTEGER NOT NULL,
+	long_reset_at INTEGER NOT NULL
+);
 `;
 
 export async function openDb(path: string): Promise<Db> {

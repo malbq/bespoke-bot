@@ -10,7 +10,7 @@ Código: `server/src/gateway.ts` (servidor), `server/src/noise.ts` (Noise). Test
 
 ## Transporte
 
-- WebSocket (`ws`) em `BOT_LISTEN` (padrão 127.0.0.1:8787). De fora, só pelo Cloudflare Tunnel (ainda não existe).
+- WebSocket (`ws`) em `BOT_LISTEN` (padrão 127.0.0.1:8787). De fora, só pelo Cloudflare Tunnel.
   O IP do cliente vem do header `cf-connecting-ip`.
 - Um frame binário = uma mensagem Noise. Frame de texto fecha com 4002. Frames são processados em ordem por conexão,
   inclusive os que chegam logo antes de um close.
@@ -58,6 +58,10 @@ VM → app:
 - `pong`
 - `typing { chat, person }`: o bot "digita" ao receber cada mensagem.
 - `chats { chats }`: a lista inteira, reenviada quando muda (chat novo, ramo, arquivamento).
+- `plan { at, name, windows: [{ minutes, percent, resetAt }] }`: uso da assinatura do ChatGPT, hoje numa janela de 5 h
+  e numa de 7 dias. Vem depois do handshake e quando muda. Vale para o instante `at`, o da última resposta do modelo;
+  não vem se ainda não houve nenhuma. Com `resetAt` no passado, a janela já renovou e o percentual não vale mais.
+  Tempos em ms.
 - `error { id?, error }`
 
 `seq` é global entre chats e só cresce; o app deduplica por `seq`. Toda pessoa pareada recebe todos os chats

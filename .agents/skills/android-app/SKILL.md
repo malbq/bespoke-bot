@@ -5,11 +5,15 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 
 # App Android
 
-O app ainda não existe. Ele é feito em outra máquina, não nesta VM: nada de Android SDK, Gradle ou emulador aqui.
+O app ainda não existe. Ele fica neste mesmo repositório, na pasta `app/`, ao lado de `server/`: o protocolo e os
+vetores de teste do Noise são os mesmos dos dois lados. Ele é feito em outra máquina, num clone do repositório, não
+nesta VM: nada de Android SDK, Gradle ou emulador aqui. O deploy da VM só publica `server/` e `deploy/`.
 
 Decisões de escopo:
 
 - O app é o único lugar de gestão de chats: criar, ramificar, renomear, arquivar e ajustar instruções.
+- O app mostra o uso da assinatura do ChatGPT (mensagem `plan`): percentual e hora de renovação de cada janela, e de
+  quando é a medida.
 - Sem Play Integrity.
 - Sem respostas parciais: a resposta aparece inteira quando fica pronta (o bot mostra que está digitando).
 

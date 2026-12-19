@@ -1,7 +1,8 @@
 # Bot (backend)
 
 Chat em grupo com um agente persistente (pi-durable) que responde a todos. Esta VM roda só o backend: núcleo
-pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android é feito em outra máquina.
+pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android vai ficar neste mesmo repositório, em
+`app/`, mas é feito em outra máquina.
 
 O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
 `README.md`; decisões e detalhes nas skills; o que está em aberto no `TODO.md`.
@@ -44,6 +45,8 @@ O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo vers
   - `src/core.ts`: núcleo pi-durable.
   - `src/gateway.ts` e `src/noise.ts`: protocolo do app.
   - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
+  - `src/obs.ts` e `src/stats.ts`: medidas (tabelas `obs_*`) e o `bot stats`.
+- `app/`: o app Android (ainda não existe). Usa o mesmo protocolo e os mesmos vetores de teste.
 - `deploy/`: unidade do systemd, comando `bot`, deploy e teste com o modelo real.
 - Versões fixadas em `server/package.json`: pi-durable, pi-ai, chord e pi-schema 1.10.0; ws 8.23.4. A documentação
   do pi-durable está em `server/node_modules/@earendil-works/pi-durable/README.md`.
@@ -62,8 +65,8 @@ real num banco temporário.
 ## Skills (`.agents/skills/`)
 
 - `app-protocol`: protocolo entre app e VM (Noise, handshake, mensagens, limites, pareamento).
-- `backend-core`: núcleo, chats e ramos, memória, entrega, lembretes, compactação, notas da API do pi-durable,
-  padrões de teste.
+- `backend-core`: núcleo, chats e ramos, memória, entrega, lembretes, compactação, observabilidade, notas da API
+  do pi-durable, padrões de teste.
 - `architecture`: arquitetura e o porquê das escolhas (backend, memória, infraestrutura), riscos e fontes.
 - `android-app`: decisões do app Android (Kotlin, distribuição, Keystore, noise-java, FCM).
 - `vm-ops`: a VM, acesso, deploy e produção, CLI `bot`, configuração, login do ChatGPT.

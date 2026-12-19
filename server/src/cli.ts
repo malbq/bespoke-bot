@@ -5,6 +5,7 @@ import { loadConfig } from "./config.ts";
 import { openDb } from "./db.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
+import { stats } from "./stats.ts";
 
 const USAGE = `uso: bot <comando>
   login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
@@ -12,6 +13,7 @@ const USAGE = `uso: bot <comando>
   pair <pessoa>      cria um código de pareamento de 10 minutos para um aparelho da pessoa
   devices            lista os aparelhos pareados
   revoke <id>        revoga um aparelho
+  stats [dias]       mostra uso, custo, cache, tempos, compactações e erros (padrão: 7 dias)
   key                mostra a chave pública da VM (vai no app)
   help               mostra esta ajuda`;
 
@@ -82,6 +84,17 @@ switch (command) {
 		if (!id) throw new Error("uso: bot revoke <id>");
 		const done = await withChatLog((chatlog) => chatlog.revokeDevice(id));
 		console.log(done ? "Revogado. A conexão aberta cai em até 30 s." : "Nenhum aparelho ativo com esse id.");
+		break;
+	}
+	case "stats": {
+		const days = Number(args[0] ?? 7);
+		if (!(days > 0)) throw new Error("uso: bot stats [dias]");
+		const db = await openDb(config.dbPath);
+		try {
+			console.log(await stats(db, days, config.timeZone));
+		} finally {
+			await db.close();
+		}
 		break;
 	}
 	case "key": {

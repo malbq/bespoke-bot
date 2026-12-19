@@ -27,6 +27,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   - `pair <pessoa>`: código de pareamento de 8 dígitos, válido por 10 min;
   - `devices`;
   - `revoke <id>`: o gateway derruba a conexão no próximo ping;
+  - `stats [dias]`: medidas dos últimos dias (padrão 7); ver "Observabilidade" na skill `backend-core`;
   - `key`: chave pública Noise da VM, para o app;
   - `help`.
 
@@ -81,6 +82,8 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
   banco temporário. Gasta um pouco da assinatura.
 - **Administrar:** `bot <comando>`, de qualquer pasta, age sobre a produção.
 - **Logs e estado:** `journalctl -u bot`, `systemctl status bot`.
+- **Medidas:** `bot stats [dias]`. Para outras perguntas, consulte as tabelas `obs_*` com o `sqlite3` em modo só
+  leitura: `sudo sqlite3 -readonly /var/lib/bot/bot.sqlite`.
 - **Mudar configuração:** editar `/etc/bot/bot.env` e `sudo systemctl restart bot`.
 - **Login do ChatGPT:** rode `bot login` em segundo plano e mande ao dono do projeto o endereço e o código que ele mostra.
 

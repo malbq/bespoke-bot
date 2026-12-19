@@ -1,4 +1,5 @@
-// The core with the real model on a temporary database: one message in, one answer out. See deploy/live-test.sh.
+// The core with the real model on a temporary database: one message in, one answer out, and what was measured. See deploy/live-test.sh.
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,16 +8,19 @@ import { loadConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
 import { subscriptionModels } from "../src/models.ts";
+import { stats } from "../src/stats.ts";
 
 const text = process.argv.slice(2).join(" ") || "Responda só com a palavra: funcionando";
 const config = loadConfig();
 const dir = await mkdtemp(join(tmpdir(), "bot-live-"));
 const db = await openDb(join(dir, "bot.sqlite"));
 const chatlog = new ChatLog(db);
-const core = await Core.open({
+let core: Core | undefined;
+const models = subscriptionModels(config.credentialsPath, (limits) => void core?.obs.limits(limits));
+core = await Core.open({
 	db,
 	chatlog,
-	models: subscriptionModels(config.credentialsPath),
+	models,
 	model: config.model,
 	compactorModel: config.compactorModel,
 	thinkingLevel: config.thinkingLevel,
@@ -36,6 +40,8 @@ try {
 	await core.receive(message);
 	const reply = await answer;
 	console.log(`${config.model.modelId}, ${((Date.now() - started) / 1000).toFixed(1)} s: ${reply.text}`);
+	await core.harness.waitForIdle(BACKGROUND_CONTEXT);
+	console.log(`\n${await stats(db, 1, config.timeZone)}`);
 	if (reply.id.startsWith("falha:")) process.exitCode = 1;
 } finally {
 	await core.close();

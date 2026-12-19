@@ -1,7 +1,8 @@
 // The memory extension: our summary in pi-durable's compaction, and the zoom tools.
-import { CompactionTask, defineExtension, defineTool, hook, section } from "@earendil-works/pi-durable";
+import { CompactionTask, defineExtension, defineTool, hook, LiveDoc, section } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { Compactor, Report } from "./compactor.ts";
+import type { Obs } from "../obs.ts";
+import type { Compactor, CompactorRun, Report } from "./compactor.ts";
 import { itemsOf } from "./items.ts";
 import { parseLocalTime } from "./text.ts";
 import type { MemoryTree } from "./tree.ts";
@@ -12,10 +13,13 @@ export type MemoryOptions = {
 	/** The view stays at or below this many bytes: half the compaction trigger, measured in bytes with margin. */
 	viewCapBytes: number;
 	report: Report;
+	obs: Obs;
+	/** The chat a conversation belongs to, as the measurements name it. */
+	chatOf: (conversation: string) => Promise<string>;
 };
 
 /** Adds the compacted entries to the tree, merges until the view fits, and renders it. Never throws. */
-export async function updateMemory(options: MemoryOptions, conversation: string, entries: readonly Parameters<typeof itemsOf>[0][], now: number) {
+export async function updateMemory(options: MemoryOptions, conversation: string, entries: readonly Parameters<typeof itemsOf>[0][], now: number, run: CompactorRun) {
 	const { tree, compactor, viewCapBytes } = options;
 	let fallbackTs = now;
 	const items = entries.flatMap((entry) => {
@@ -25,13 +29,14 @@ export async function updateMemory(options: MemoryOptions, conversation: string,
 	});
 	const fresh = await tree.newItems(conversation, items);
 	const long = fresh.filter((item) => compactor.verbatim(item) === undefined);
-	const condensed = await compactor.lines(long);
+	const condensed = await compactor.lines(long, run);
 	await tree.addLeaves(
 		conversation,
 		fresh.map((item) => ({ item, line: compactor.verbatim(item) ?? condensed[long.indexOf(item)] })),
 	);
 
 	let view = await tree.view(conversation);
+	let merges = 0;
 	let guard = 10_000;
 	while (tree.viewBytes(view) > viewCapBytes && guard-- > 0) {
 		const pair = tree.pickPair(view);
@@ -39,11 +44,11 @@ export async function updateMemory(options: MemoryOptions, conversation: string,
 			options.report(`memory: view of ${conversation} is over the cap and nothing can merge`);
 			break;
 		}
-		const text = await compactor.merge(pair[0], pair[1]);
-		await tree.merge(conversation, pair[0], pair[1], text);
+		const text = await compactor.merge(pair[0], pair[1], run);
+		if (await tree.merge(conversation, pair[0], pair[1], text)) merges++;
 		view = await tree.view(conversation);
 	}
-	return tree.render(view);
+	return { summary: tree.render(view), lines: fresh.length, condensed: long.length, merges, viewBytes: tree.viewBytes(view) };
 }
 
 export function createMemoryExtension(options: MemoryOptions) {
@@ -95,14 +100,44 @@ export function createMemoryExtension(options: MemoryOptions) {
 		],
 		hooks: [
 			hook(CompactionTask, {
-				beforeCompact: async (compaction, api) => {
+				beforeCompact: async (compaction, api, ctx) => {
+					const conversation = String(api.conversationId);
+					const ts = Date.now();
+					let result: Awaited<ReturnType<typeof updateMemory>> | undefined;
+					let before = { chat: conversation, blocking: false, context_tokens: null as number | null, view_bytes_before: 0 };
+					const run: CompactorRun = { fallbacks: 0, onRequest: (purpose, message) => options.obs.request(before.chat, purpose, message, undefined) };
 					try {
-						const summary = await updateMemory(options, String(api.conversationId), compaction.entries, api.now());
-						return { kind: "summary", summary };
+						const chat = await options.chatOf(conversation);
+						const view = await tree.view(conversation);
+						const live = await api.snapshot(LiveDoc, api.conversationId, ctx);
+						before = {
+							chat,
+							blocking: live?.compactions?.some((c) => c.taskId === api.taskId && c.blocking) ?? false,
+							context_tokens: await options.obs.contextTokens(chat),
+							// No memory yet is 0, not the size of the block's frame.
+							view_bytes_before: view.length === 0 ? 0 : tree.viewBytes(view),
+						};
+						result = await updateMemory(options, conversation, compaction.entries, api.now(), run);
+						return { kind: "summary", summary: result.summary };
 					} catch (error) {
 						// Leaving the hook would let pi-durable write its own summary over our view; decline instead.
 						options.report("memory: compaction hook failed", error);
 						return { kind: "decline" };
+					} finally {
+						await options.obs.compaction({
+							ts,
+							...before,
+							reason: compaction.reason,
+							outcome: result ? "summary" : "failed",
+							duration_ms: Date.now() - ts,
+							entries: compaction.entries.length,
+							lines: result?.lines ?? 0,
+							condensed: result?.condensed ?? 0,
+							merges: result?.merges ?? 0,
+							fallbacks: run.fallbacks,
+							view_bytes_after: result?.viewBytes ?? before.view_bytes_before,
+							view_cap_bytes: options.viewCapBytes,
+						});
 					}
 				},
 			}),

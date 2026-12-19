@@ -1,6 +1,6 @@
 ---
 name: backend-core
-description: Como o núcleo do bot funciona (pi-durable, chats especializados e ramos, entrada e entrega de mensagens, lembretes, memória UniiChat, compactação, banco SQLite), notas da API do pi-durable 1.10.0 e padrões de teste com o provider faux. Use ao mexer em server/src/core.ts, chatlog.ts, db.ts, memory/ ou nos testes do núcleo.
+description: Como o núcleo do bot funciona (pi-durable, chats especializados e ramos, entrada e entrega de mensagens, lembretes, memória UniiChat, compactação, observabilidade, banco SQLite), notas da API do pi-durable 1.10.0 e padrões de teste com o provider faux. Use ao mexer em server/src/core.ts, chatlog.ts, db.ts, obs.ts, stats.ts, memory/ ou nos testes do núcleo.
 ---
 
 # Núcleo do backend
@@ -10,9 +10,9 @@ description: Como o núcleo do bot funciona (pi-durable, chats especializados e 
 `src/db.ts`: um arquivo SQLite (`BOT_DB`) e uma conexão (`openNodeSqliteDatabase`, com WAL e busy_timeout).
 
 - O pi-durable entra com `SqliteStorage.open(db, { prefix: "pi_" })`.
-- As tabelas do host são `chat_*` (log, chats, pessoas, aparelhos, pareamento, lembretes) e `mem_*` (memória).
+- As tabelas do host são `chat_*` (log, chats, pessoas, aparelhos, pareamento, lembretes), `mem_*` (memória) e `obs_*` (medidas).
 - `harness.close()` fecha o banco junto. Nos testes, reabra o banco pelo caminho depois de `core.close()`.
-- Só o serviço abre o Harness (um escritor). O CLI abre o mesmo SQLite só para `chat_*`.
+- Só o serviço abre o Harness (um escritor). O CLI abre o mesmo SQLite só para `chat_*` e para ler `obs_*`.
 
 ## Log (`src/chatlog.ts`)
 
@@ -90,6 +90,28 @@ Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
 - Teto da view: metade do gatilho da compactação, em bytes a 3 por token (`viewCapBytes(triggerTokens(window))` em
   `core.ts`).
 
+## Observabilidade (`src/obs.ts`, `src/stats.ts`)
+
+Medidas em tabelas `obs_*` do mesmo banco. Só números e ids, nunca o texto das pessoas. Uma gravação que falha é
+relatada e esquecida: medir não pode derrubar uma resposta.
+
+| Tabela | Uma linha por | Vem de |
+| --- | --- | --- |
+| `obs_requests` | chamada ao modelo, com falhas: `answer` (resposta), `lines` e `merge` (compactor) | hook `afterResponse` e o compactor |
+| `obs_compactions` | compactação: motivo, se segurou uma resposta, contexto, linhas, fusões, textos cortados, view | hook `beforeCompact` |
+| `obs_tools` | uso de ferramenta | hook `afterTool` |
+| `obs_answers` | mensagem de pessoa: espera e desfecho | o fim da entrega em `core.ts` |
+| `obs_events` | partida (com modelos e limites em uso), lembrete (com atraso) e erro | `core.ts`, `main.ts` |
+| `obs_limits` | mudança no uso da assinatura | cabeçalhos `x-codex-*` |
+
+- O `input` do pi-ai não inclui o cache. O prompt inteiro é `input + cache_read + cache_write`.
+- O custo é o equivalente pela tabela da API. A assinatura não cobra por token; o limite real é o `obs_limits`.
+- O uso da assinatura só vem nos cabeçalhos HTTP. Por isso o serviço usa `transport: "sse"`; o padrão do provider é
+  WebSocket, sem cabeçalhos.
+- `fallbacks` em `obs_compactions` são textos cortados porque o compactor falhou: memória pior, que não se refaz.
+- Para comparar modelos ou limites, mude `bot.env` e compare os períodos: cada partida grava a configuração.
+- `core.obs.onLimits` e `lastLimits` alimentam a mensagem `plan` do gateway.
+
 ## Notas da API do pi-durable 1.10.0
 
 - `HookApi` não tem `commit`, por isso a árvore fica em tabela própria. Tem `models`, `entries`, `entry`, `memo`,
@@ -104,7 +126,7 @@ Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
   `entry`.
 - Tarefas: `defineTask` com fases, `runtime.commit` devolve o desfecho, `api.createTask(…, { background: true, key })`.
 
-## Testes (`test/core.test.ts`)
+## Testes (`test/core.test.ts`, `test/obs.test.ts`)
 
 Os testes usam o provider `faux` do pi-ai (`fauxProvider`, `fauxAssistantMessage`, `fauxToolCall`, `fauxText`).
 As fábricas de resposta recebem `(context, options)`.
@@ -122,6 +144,9 @@ Casos cobertos:
 - ramo numa mensagem;
 - memória copiada para o ramo;
 - aviso de falha;
-- compactação na memória.
+- compactação na memória;
+- medidas de respostas, ferramentas, falhas e compactações, e o texto do `bot stats`.
+
+O `faux` conta o primeiro prompt como escrita de cache, com `input` 0.
 
 Para forçar a compactação, passe um `keepRecentTokens` pequeno pelas opções de teste.

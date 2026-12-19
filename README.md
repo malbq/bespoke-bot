@@ -73,6 +73,12 @@ flowchart LR
 A view só muda quando o contexto passa do gatilho de compactação. Por isso, o cache do prompt continua valendo de uma
 compactação até a próxima.
 
+### Medidas
+
+O servidor mede a si mesmo no próprio banco: tokens, cache, custo equivalente e duração de cada chamada ao modelo,
+tempo de espera por resposta, compactações da memória, ferramentas, erros e o uso da assinatura. São só números e
+identificadores, nunca o texto das mensagens. `bot stats` mostra o resumo.
+
 ### Chats
 
 Há vários chats, e todos são em grupo; não existe chat privado. Cada chat tem memória própria, e toda pessoa pareada
@@ -118,6 +124,7 @@ Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas vari�
 | `bot login` / `bot logout` | Entra ou sai da conta do ChatGPT (código de aparelho) |
 | `bot pair <pessoa>` | Gera um código de pareamento de uso único para um aparelho novo |
 | `bot devices` / `bot revoke <id>` | Lista ou revoga aparelhos |
+| `bot stats [dias]` | Uso e qualidade nos últimos dias (padrão: 7) |
 | `bot key` | Mostra a chave pública do servidor, que o app precisa conhecer |
 
 Enquanto o app não existe, dá para conversar pelo terminal, com o serviço rodando: gere um código com `bot pair ana`
@@ -133,9 +140,11 @@ server/
   src/memory/        memória em árvore de resumos
   src/gateway.ts     WebSocket + Noise, sync, push
   src/noise.ts       Noise_IK_25519_ChaChaPoly_SHA256 com node:crypto
+  src/obs.ts         medidas; src/stats.ts monta o resumo do bot stats
   src/chatlog.ts     log, pessoas, aparelhos, pareamento
   scripts/chat.ts    cliente de chat no terminal, para testes
   test/              testes (node --test)
+app/                 app Android (ainda não existe)
 deploy/              serviço systemd, deploy com testes e volta automática
 AGENTS.md            regras e contexto para agentes de código
 .agents/skills/      documentação detalhada: protocolo, núcleo, arquitetura, app, operação

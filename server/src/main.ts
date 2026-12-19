@@ -11,7 +11,8 @@ const config = loadConfig();
 const log = (message: string, error?: unknown) => console.error(message, error ?? "");
 
 const key = loadKey(config.keyPath, true);
-const models = subscriptionModels(config.credentialsPath);
+let core: Core | undefined;
+const models = subscriptionModels(config.credentialsPath, (limits) => void core?.obs.limits(limits));
 for (const ref of [config.model, config.compactorModel]) {
 	if (models.getModel(ref.provider, ref.modelId) === undefined) throw new Error(`unknown model ${ref.provider}/${ref.modelId}`);
 }
@@ -21,7 +22,7 @@ if ((await models.getAuth(PROVIDER).catch(() => undefined)) === undefined) {
 
 const db = await openDb(config.dbPath);
 const chatlog = new ChatLog(db);
-const core = await Core.open({
+core = await Core.open({
 	db,
 	chatlog,
 	models,
@@ -38,7 +39,10 @@ const gateway = await Gateway.start({
 	key,
 	host: config.listen.host,
 	port: config.listen.port,
-	report: log,
+	report: (message, error) => {
+		log(message, error);
+		void core?.obs.event("error", `${message} ${error instanceof Error ? error.message : (error ?? "")}`.trim());
+	},
 });
 await core.recover();
 log(`bot up on ${config.listen.host}:${gateway.port}, model ${config.model.provider}/${config.model.modelId}`);
@@ -50,7 +54,7 @@ async function stop(code: number) {
 	const force = setTimeout(() => process.exit(code), 10_000);
 	force.unref();
 	await gateway.close().catch((error) => log("gateway close", error));
-	await core.close().catch((error) => log("core close", error));
+	await core?.close().catch((error) => log("core close", error));
 	process.exit(code);
 }
 process.on("SIGTERM", () => void stop(0));
