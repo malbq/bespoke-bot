@@ -18,12 +18,9 @@ Ele fica fora do git, e nada dele vai para arquivo versionado nem para mensagem 
 - Não terminar respostas perguntando o que foi decidido.
 - Pedir logins e chaves (Cloudflare, Firebase) em vez de inventar. Nunca pedir token no chat: o token só
   existe no arquivo de credenciais (0600).
-- Sem chave de API e sem Anthropic/Claude no bot: o modelo roda pela assinatura do ChatGPT
-  (provider `openai-codex`).
 - Na fase de testes, usar só o gpt-6-luna em tudo, para limitar o gasto da assinatura. O modelo de produção será
   escolhido com os dados da observabilidade e do monitoramento.
-- O código é aberto: escreva cada commit como público. Todo commit vai para o GitHub (`git push`; o deploy também
-  envia).
+- O código é aberto: escreva cada commit como público. Todo commit vai para o GitHub (o deploy envia).
 - Perguntar antes de gastar dinheiro ou expor algo para fora (hostname público, Tunnel, regra de WAF).
 - Nada de chat privado. Hoje há um chat (`geral`), mas o sistema fica pronto para vários: chats especializados
   (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos
@@ -37,8 +34,6 @@ Ele fica fora do git, e nada dele vai para arquivo versionado nem para mensagem 
 - Chats são criados, ramificados e arquivados só pelo app (mensagens de administração no gateway), nunca pelo CLI.
 - O sistema deve ser observável: toda mudança relevante no núcleo ou na memória registra o que for preciso para
   avaliar custo, qualidade, cache e compactação.
-- Documentação do projeto: `README.md` (para humanos, com os diagramas Mermaid), este arquivo, as skills e o
-  `TODO.md`. Sem CLAUDE.md, sem memória do Claude, sem arquivos de passagem.
 
 ## Onde está cada coisa
 
@@ -51,19 +46,34 @@ Ele fica fora do git, e nada dele vai para arquivo versionado nem para mensagem 
   - `src/obs.ts` e `src/stats.ts`: medidas (tabelas `obs_*`) e o `bot stats`.
 - `app/`: o app Android (ainda não existe). Usa o mesmo protocolo e os mesmos vetores de teste.
 - `deploy/`: unidade do systemd, comando `bot`, deploy e teste com o modelo real.
-- Versões fixadas em `server/package.json`: pi-durable, pi-ai, chord e pi-schema 1.10.0; ws 8.23.4. A documentação
-  do pi-durable está em `server/node_modules/@earendil-works/pi-durable/README.md`.
+- Documentação do pi-durable: `server/node_modules/@earendil-works/pi-durable/README.md`.
 
-## Antes de commitar
+## Como trabalhar
+
+O que uma ferramenta pode conferir não fica em texto. Ao corrigir um erro ou receber uma correção, impeça que ele
+volte com o primeiro destes que servir:
+
+1. **Forma do código:** um tipo ou uma API em que o erro não compila. Exemplo: as mensagens em `src/protocol.ts`.
+2. **Análise estática:** regra do compilador, do Biome ou de `test/architecture.test.ts` (dependências entre módulos,
+   código morto, documentação completa). A mensagem da falha diz o que fazer.
+3. **Teste:** de ponta a ponta, com o provider `faux`. Para o que deve valer sempre, uma propriedade com casos
+   aleatórios (`test/memory.test.ts`). Comece pelo teste que falha.
+4. **Em produção:** uma medida em `obs_*` ou um erro relatado.
+5. **Texto** aqui ou numa skill, só para o que exige julgamento. Se uma regra escrita passar a ser conferida, apague-a.
+
+Apague código morto e padrões velhos em vez de explicá-los: o próximo agente copia o que encontrar.
 
 ```sh
-cd server && npm run typecheck && npm test
+cd server && npm run fix     # formata e corrige o que dá
+cd server && npm run check   # lint, tipos e testes
 ```
 
-Os testes usam o provider `faux` do pi-ai; nada chama modelo de verdade.
+Ao terminar, mostre a prova: o resultado do comando, do teste ou do `bot stats`, não só a descrição da mudança.
 
-Depois do commit, `deploy/deploy.sh` testa de novo numa cópia limpa e publica. `deploy/live-test.sh` confere o modelo
-real num banco temporário.
+`deploy/deploy.sh` repete tudo numa cópia limpa do commit, procura dados pessoais e publica. `deploy/live-test.sh`
+confere o modelo real num banco temporário. O `deploy/check-private.sh` também roda antes de cada `git push`; num clone
+novo, ligue com `git config core.hooksPath .githooks` e crie o `.private-terms` (uma expressão regular por linha, com os
+nomes, máquinas e endereços que não podem sair; fica fora do git).
 
 ## Skills (`.agents/skills/`)
 

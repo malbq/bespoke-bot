@@ -70,7 +70,8 @@ O `dev` não lê os dados do `botd` sem `sudo`, então um teste com os padrões 
 produção. A unidade `bot.service` dá prioridade de CPU e memória à produção.
 
 - **Publicar:** `deploy/deploy.sh`, com tudo commitado. Também instala do zero. Em ordem:
-  1. extrai o commit numa pasta limpa, roda typecheck e testes (se falhar, para aqui);
+  1. procura segredos e dados pessoais (`deploy/check-private.sh`), extrai o commit numa pasta limpa e roda lint,
+     tipos e testes (se algo falhar, para aqui);
   2. copia o banco para `/var/lib/bot/backups`;
   3. troca o link, reinicia e espera o `bot up`;
   4. se não subir, volta o código para a versão anterior. O banco não volta sozinho.

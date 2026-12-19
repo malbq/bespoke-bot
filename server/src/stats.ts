@@ -4,7 +4,8 @@ import { formatTime } from "./memory/text.ts";
 import { lastLimits } from "./obs.ts";
 
 const int = (n: number) => Math.round(n).toLocaleString("pt-BR");
-const seconds = (ms: number | null | undefined) => (ms == null ? "-" : `${(ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`);
+const seconds = (ms: number | null | undefined) =>
+	ms == null ? "-" : `${(ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
 const percent = (part: number, whole: number) => (whole === 0 ? "-" : `${Math.round((100 * part) / whole)}%`);
 const kib = (bytes: number) => `${int(bytes / 1024)} KiB`;
 /** Nearest rank, over values in any order. */
@@ -14,11 +15,39 @@ export function quantile(values: number[], q: number): number | undefined {
 }
 function table(head: string[], rows: string[][]): string {
 	const width = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
-	return [head, ...rows].map((r) => `  ${r.map((c, i) => (i === 0 ? c.padEnd(width[i]) : c.padStart(width[i]))).join("  ")}`.trimEnd()).join("\n");
+	return [head, ...rows]
+		.map((r) => `  ${r.map((c, i) => (i === 0 ? c.padEnd(width[i]) : c.padStart(width[i]))).join("  ")}`.trimEnd())
+		.join("\n");
 }
 
-type Request = { model: string; thinking: string | null; purpose: string; input: number; cache_read: number; cache_write: number; output: number; cost: number; duration_ms: number | null; stop: string };
-type Compaction = { ts: number; chat: string; reason: string; blocking: number; outcome: string; duration_ms: number; context_tokens: number | null; context_after: number | null; lines: number; condensed: number; merges: number; fallbacks: number; view_bytes_after: number; view_cap_bytes: number };
+type Request = {
+	model: string;
+	thinking: string | null;
+	purpose: string;
+	input: number;
+	cache_read: number;
+	cache_write: number;
+	output: number;
+	cost: number;
+	duration_ms: number | null;
+	stop: string;
+};
+type Compaction = {
+	ts: number;
+	chat: string;
+	reason: string;
+	blocking: number;
+	outcome: string;
+	duration_ms: number;
+	context_tokens: number | null;
+	context_after: number | null;
+	lines: number;
+	condensed: number;
+	merges: number;
+	fallbacks: number;
+	view_bytes_after: number;
+	view_cap_bytes: number;
+};
 
 export async function stats(db: Db, days: number, timeZone: string, now = Date.now()): Promise<string> {
 	const since = now - days * 86_400_000;
@@ -48,20 +77,25 @@ export async function stats(db: Db, days: number, timeZone: string, now = Date.n
 			? "  nenhuma"
 			: table(
 					["modelo · uso", "chamadas", "falhas", "entrada", "do cache", "saída", "custo US$", "mediana", "p95"],
-					[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([key, rows]) => {
-						const times = rows.flatMap((r) => (r.duration_ms === null ? [] : [r.duration_ms]));
-						return [
-							key,
-							int(rows.length),
-							int(rows.filter((r) => r.stop === "error").length),
-							int(sum(rows, prompt)),
-							percent(sum(rows, (r) => r.cache_read), sum(rows, prompt)),
-							int(sum(rows, (r) => r.output)),
-							sum(rows, (r) => r.cost).toFixed(4),
-							seconds(quantile(times, 0.5)),
-							seconds(quantile(times, 0.95)),
-						];
-					}),
+					[...groups]
+						.sort(([a], [b]) => a.localeCompare(b))
+						.map(([key, rows]) => {
+							const times = rows.flatMap((r) => (r.duration_ms === null ? [] : [r.duration_ms]));
+							return [
+								key,
+								int(rows.length),
+								int(rows.filter((r) => r.stop === "error").length),
+								int(sum(rows, prompt)),
+								percent(
+									sum(rows, (r) => r.cache_read),
+									sum(rows, prompt),
+								),
+								int(sum(rows, (r) => r.output)),
+								sum(rows, (r) => r.cost).toFixed(4),
+								seconds(quantile(times, 0.5)),
+								seconds(quantile(times, 0.95)),
+							];
+						}),
 				),
 	);
 
@@ -100,7 +134,15 @@ export async function stats(db: Db, days: number, timeZone: string, now = Date.n
 		"SELECT name, COUNT(*) AS n, SUM(failed) AS failed FROM obs_tools WHERE ts >= ? GROUP BY name ORDER BY n DESC",
 		since,
 	);
-	section("Ferramentas", tools.length === 0 ? "  nenhuma" : table(["nome", "usos", "erros"], tools.map((t) => [t.name, int(t.n), int(t.failed)])));
+	section(
+		"Ferramentas",
+		tools.length === 0
+			? "  nenhuma"
+			: table(
+					["nome", "usos", "erros"],
+					tools.map((t) => [t.name, int(t.n), int(t.failed)]),
+				),
+	);
 
 	const limits = await lastLimits(db);
 	if (limits !== undefined) {
@@ -116,9 +158,18 @@ export async function stats(db: Db, days: number, timeZone: string, now = Date.n
 		"SELECT ts, kind, detail FROM obs_events WHERE ts >= ? AND kind IN ('start', 'error') ORDER BY id DESC",
 		since,
 	);
-	for (const [kind, title] of [["error", "Erros"], ["start", "Partidas do serviço"]] as const) {
+	for (const [kind, title] of [
+		["error", "Erros"],
+		["start", "Partidas do serviço"],
+	] as const) {
 		const rows = events.filter((e) => e.kind === kind);
-		section(`${title}: ${rows.length}`, rows.slice(0, 5).map((e) => `  ${formatTime(e.ts, timeZone)}  ${e.detail}`).join("\n"));
+		section(
+			`${title}: ${rows.length}`,
+			rows
+				.slice(0, 5)
+				.map((e) => `  ${formatTime(e.ts, timeZone)}  ${e.detail}`)
+				.join("\n"),
+		);
 	}
 	return out.join("\n").trimEnd();
 }

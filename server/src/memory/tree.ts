@@ -45,7 +45,7 @@ export type MemNode = {
 	merged: number;
 };
 
-export const nodeSize = (n: Pick<MemNode, "level">) => 2 ** n.level;
+const nodeSize = (n: Pick<MemNode, "level">) => 2 ** n.level;
 
 export class MemoryTree {
 	readonly db: Db;
@@ -71,10 +71,7 @@ export class MemoryTree {
 	/** Appends leaves, in order, after the newest one. */
 	async addLeaves(conversation: string, leaves: { item: MemoryItem; line: string }[]) {
 		await this.db.transaction(async (tx) => {
-			const last = await tx.get<{ ord: number | null }>(
-				"SELECT MAX(last_ord) AS ord FROM mem_nodes WHERE conversation = ?",
-				conversation,
-			);
+			const last = await tx.get<{ ord: number | null }>("SELECT MAX(last_ord) AS ord FROM mem_nodes WHERE conversation = ?", conversation);
 			let ord = (last?.ord ?? -1) + 1;
 			for (const { item, line } of leaves) {
 				const exists = await tx.get("SELECT 1 AS x FROM mem_nodes WHERE conversation = ? AND item_key = ?", conversation, item.key);
@@ -211,7 +208,10 @@ export class MemoryTree {
 
 	renderNode(n: MemNode) {
 		const count = n.last_ord - n.first_ord + 1;
-		const meta = count === 1 ? formatRange(n.first_ts, n.last_ts, this.timeZone) : `${formatRange(n.first_ts, n.last_ts, this.timeZone)} · ${count} msgs`;
+		const meta =
+			count === 1
+				? formatRange(n.first_ts, n.last_ts, this.timeZone)
+				: `${formatRange(n.first_ts, n.last_ts, this.timeZone)} · ${count} msgs`;
 		return `#${n.id} [${meta}] ${n.text}`;
 	}
 

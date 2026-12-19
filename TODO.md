@@ -21,9 +21,12 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Próximos passos
 
-1. **Avaliar a qualidade das respostas.** As medidas já mostram custo, cache, espera, compactações e falhas
-   (`bot stats`). Falta um jeito de comparar a qualidade entre modelos e depois de uma compactação, por exemplo um
-   conjunto fixo de perguntas sobre uma conversa longa de teste. Gasta a assinatura; definir o tamanho antes.
+1. **Avaliações (evals).** As medidas já mostram custo, cache, espera, compactações e falhas (`bot stats`). Falta
+   comparar a qualidade, com um conjunto fixo de casos e uma nota automática, rodado algumas vezes por variante:
+   - respostas do bot entre modelos e depois de uma compactação, e os prompts da persona e do compactor;
+   - `AGENTS.md` e skills: o que não melhora o resultado de um agente de código, sai.
+
+   Gasta a assinatura; definir o tamanho antes.
 2. Gestão de chats pelo app: mensagens de administração no protocolo do gateway para criar, ramificar, renomear,
    arquivar e ajustar instruções. Não haverá gestão pelo CLI.
 3. App Android mínimo, em `app/`, feito em outra máquina: uso da assinatura na tela, pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
@@ -33,8 +36,7 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Antes de abrir o repositório
 
-- [ ] Repetir a busca por segredos e dados pessoais, histórico incluído: `betterleaks git .` e uma lista de nomes,
-  máquinas e endereços (o Betterleaks só acha segredos).
+- [ ] Conferir se a lista `.private-terms` está completa; a busca por segredos e dados pessoais já roda a cada envio.
 - [ ] Publicar num repositório novo: no atual, commits antigos podem continuar acessíveis pelo hash.
 - [ ] Escolher a licença e adicionar `LICENSE`.
 - [ ] Decidir o idioma do README (português ou inglês).
@@ -42,6 +44,9 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Ideias menores
 
+- CI no GitHub quando o app começar a enviar commits de outra máquina: hoje a barreira é o deploy da VM.
+- Vetores de teste do protocolo (JSON de cada mensagem) usados pelo servidor e pelo app.
+- `noUncheckedIndexedAccess` no TypeScript (umas 90 correções).
 - Indicador de digitação do bot ligado ao estado real do run (hoje só no recebimento).
 - Aviso quando algo vai mal (erros seguidos, login vencido, assinatura perto do limite), em vez de só no `bot stats`.
 - Aparelhos conectados e entregas nas medidas.

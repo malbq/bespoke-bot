@@ -9,7 +9,6 @@ import {
 	createPublicKey,
 	diffieHellman,
 	generateKeyPairSync,
-	timingSafeEqual,
 } from "node:crypto";
 
 export const PROTOCOL_NAME = "Noise_IK_25519_ChaChaPoly_SHA256";
@@ -66,7 +65,7 @@ function nonceBytes(n: bigint): Buffer {
 	return nonce;
 }
 
-export class CipherState {
+class CipherState {
 	#k: Buffer | undefined;
 	#n = 0n;
 	constructor(k?: Buffer) {
@@ -226,8 +225,4 @@ export class Responder {
 		const [c1, c2] = ss.split();
 		return { message, transport: { send: c2, receive: c1, handshakeHash: ss.h, remoteStatic: this.#rs } };
 	}
-}
-
-export function equalKeys(a: Buffer, b: Buffer) {
-	return a.length === b.length && timingSafeEqual(a, b);
 }

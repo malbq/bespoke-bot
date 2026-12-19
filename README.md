@@ -99,7 +99,7 @@ lê todos eles.
 ```sh
 cd server
 npm install
-npm test               # testes de ponta a ponta com um modelo falso
+npm run check          # lint, tipos e testes (de ponta a ponta, com um modelo falso)
 BOT_DB=./bot.sqlite BOT_CREDENTIALS=./credentials.json BOT_KEY=./noise.key npm start
 ```
 
@@ -139,6 +139,7 @@ server/
   src/core.ts        núcleo pi-durable: chats, entrega, lembretes
   src/memory/        memória em árvore de resumos
   src/gateway.ts     WebSocket + Noise, sync, push
+  src/protocol.ts    mensagens entre app e servidor
   src/noise.ts       Noise_IK_25519_ChaChaPoly_SHA256 com node:crypto
   src/obs.ts         medidas; src/stats.ts monta o resumo do bot stats
   src/chatlog.ts     log, pessoas, aparelhos, pareamento

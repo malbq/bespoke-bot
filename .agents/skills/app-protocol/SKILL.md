@@ -5,7 +5,8 @@ description: Protocolo entre o app e o gateway da VM (Noise IK sobre WebSocket, 
 
 # Protocolo app ↔ VM
 
-Código: `server/src/gateway.ts` (servidor), `server/src/noise.ts` (Noise). Testes com cliente Noise real em
+Os tipos das mensagens estão em `server/src/protocol.ts`, a definição que vale; um teste confere que esta lista está
+completa. Código: `server/src/gateway.ts` (servidor), `server/src/noise.ts` (Noise). Testes com cliente Noise real em
 `server/test/gateway.test.ts`.
 
 ## Transporte
@@ -53,7 +54,7 @@ VM → app:
 
 - `ok { id, seq }`: o `send` foi gravado com esse `seq`.
 - `msg { seq, id, chat, author, text, ts }`: o autor `bot` é o agente. Ids do bot: `bot:<entryId>` (resposta),
-  `lembrete:<taskId>` e `falha:<msgId>` (aviso de falha).
+  `lembrete:<taskId>` e `falha:<msgId>` (aviso de falha). Com `cut: true`, o texto não coube no frame e foi cortado.
 - `synced { seq, more }`: fim de uma página de sync; com `more`, pedir de novo.
 - `pong`
 - `typing { chat, person }`: o bot "digita" ao receber cada mensagem.
@@ -62,7 +63,10 @@ VM → app:
   e numa de 7 dias. Vem depois do handshake e quando muda. Vale para o instante `at`, o da última resposta do modelo;
   não vem se ainda não houve nenhuma. Com `resetAt` no passado, a janela já renovou e o percentual não vale mais.
   Tempos em ms.
-- `error { id?, error }`
+- `error { id?, error }`, com `error` igual a:
+  - `json`: o frame não é um objeto JSON; `type`: tipo desconhecido;
+  - `id`: sem id, ou id já usado por outra pessoa ou em outro chat;
+  - `chat`: o chat não existe ou a pessoa não o lê; `text`: vazio ou longo demais.
 
 `seq` é global entre chats e só cresce; o app deduplica por `seq`. Toda pessoa pareada recebe todos os chats
 abertos (`ChatLog.canRead` é o único lugar com essa regra).

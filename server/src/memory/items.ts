@@ -52,7 +52,8 @@ export function itemsOf(entry: EntryRecord, fallbackTs: number): MemoryItem[] {
 			}
 			break;
 		case "pi.tool-result":
-			if (message) push("ferramenta", `${message.toolName}${message.isError ? " (erro)" : ""}: ${textOf(message.content)}`, message.timestamp);
+			if (message)
+				push("ferramenta", `${message.toolName}${message.isError ? " (erro)" : ""}: ${textOf(message.content)}`, message.timestamp);
 			break;
 		// pi.compaction is our own view, pi.system the prompt, pi.reset a marker: none of them is a message.
 	}

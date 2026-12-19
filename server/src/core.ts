@@ -17,6 +17,7 @@ import type { Models } from "@earendil-works/pi-ai/models";
 import {
 	type Conversation,
 	createRegistry,
+	type Report as DurableReport,
 	defineExtension,
 	defineTask,
 	defineTool,
@@ -27,9 +28,8 @@ import {
 	hook,
 	hookTask,
 	type ModelRef,
-	type Report as DurableReport,
-	section,
 	type Submission,
+	section,
 	type TaskId,
 	ToolTask,
 } from "@earendil-works/pi-durable";
@@ -39,12 +39,12 @@ import { BOT, type Chat, type ChatLog, type ChatMessage, DEFAULT_CHAT } from "./
 import type { Db } from "./db.ts";
 import { Compactor, type Report } from "./memory/compactor.ts";
 import { createMemoryExtension } from "./memory/extension.ts";
-import { Obs } from "./obs.ts";
 import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
 import { formatTime, parseLocalTime } from "./memory/text.ts";
 import { MemoryTree } from "./memory/tree.ts";
+import { Obs } from "./obs.ts";
 
-export type CoreOptions = {
+type CoreOptions = {
 	db: Db;
 	chatlog: ChatLog;
 	models: Models | (() => Models);
@@ -66,13 +66,13 @@ export type CoreOptions = {
 };
 
 /** Compaction: compact at 360K tokens (or 80% of a smaller window), keep 40K recent, start 30K early. */
-export const TRIGGER_TOKENS = 360_000;
+const TRIGGER_TOKENS = 360_000;
 const KEEP_RECENT_TOKENS = 40_000;
 const BACKGROUND_TOKENS = 30_000;
 /** The memory view takes half the tokens at which compaction triggers, whatever the model. */
-export const VIEW_SHARE = 0.5;
+const VIEW_SHARE = 0.5;
 /** The view is measured in bytes; at 3 bytes a token the count errs high, since text runs 3 to 4 bytes a token. */
-export const BYTES_PER_TOKEN = 3;
+const BYTES_PER_TOKEN = 3;
 const DEFAULT_WINDOW = 272_000;
 
 /** Tokens at which compaction triggers, for a context window in tokens. */
@@ -330,8 +330,7 @@ export class Core {
 
 		const registry = createRegistry();
 		registry.install(Persona);
-		const contextWindow = () =>
-			models().getModel(options.model.provider, options.model.modelId)?.contextWindow ?? DEFAULT_WINDOW;
+		const contextWindow = () => models().getModel(options.model.provider, options.model.modelId)?.contextWindow ?? DEFAULT_WINDOW;
 		const viewCap = options.viewCapBytes ?? viewCapBytes(triggerTokens(contextWindow()));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs, chatOf: chatName }));
 
@@ -467,13 +466,19 @@ export class Core {
 		return work.finally(() => this.#creating.delete(chatId));
 	}
 
+	async #existing(id: string): Promise<Chat> {
+		const chat = await this.chatlog.chat(id);
+		if (chat === undefined) throw new Error(`chat ${id} is gone`);
+		return chat;
+	}
+
 	/** A new chat with its own conversation and memory; `instructions` make it a specialized one. */
 	async createChat(chat: { id: string; title: string; instructions?: string }): Promise<Chat> {
 		if ((await this.chatlog.chat(chat.id)) !== undefined) throw new Error(`chat ${chat.id} already exists`);
 		await this.chatlog.addChat(chat);
 		await this.conversationFor(chat.id);
 		this.#chatsChanged();
-		return (await this.chatlog.chat(chat.id))!;
+		return this.#existing(chat.id);
 	}
 
 	/**
@@ -494,12 +499,12 @@ export class Core {
 			parent: parent.id,
 			parentMessage: branch.atMessage ?? null,
 		});
-		const chat = (await this.chatlog.chat(branch.id))!;
+		const chat = await this.#existing(branch.id);
 		const fork = await source.fork(at, { ownership: { kind: "ownerless" }, agent: this.#agent(chat) }, this.#context);
 		await this.tree.copyUntil(String(source.id), String(fork.id), Number(at));
 		await this.chatlog.setConversation(chat.id, String(fork.id));
 		this.#chatsChanged();
-		return (await this.chatlog.chat(branch.id))!;
+		return this.#existing(branch.id);
 	}
 
 	/** Changes what a specialized chat is about; applies from its next request. */
@@ -522,9 +527,7 @@ export class Core {
 		let cursor: Parameters<Conversation["entries"]>[2];
 		for (let pages = 0; pages < 50; pages++) {
 			const page = await conversation.entries({}, 200, cursor, this.#context);
-			const found = page.items.find(
-				(e) => e.kind === CHAT_ENTRY && (e.data as ChatEntryData | undefined)?.messageId === messageId,
-			);
+			const found = page.items.find((e) => e.kind === CHAT_ENTRY && (e.data as ChatEntryData | undefined)?.messageId === messageId);
 			if (found !== undefined) {
 				await this.chatlog.setEntry(messageId, String(found.id));
 				return found.id;

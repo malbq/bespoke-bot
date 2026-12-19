@@ -1,26 +1,14 @@
 // The app's door: WebSocket on 127.0.0.1 (cloudflared points here), every binary frame one Noise message.
-//
-// Handshake (Noise IK, the app knows the VM's static key):
-//   msg1  app → VM  payload JSON { v: 1, pair?: "1234-5678", label?: "Pixel da Ana", after?: seq }
-//   msg2  VM → app  payload JSON { ok: true, person, device, lastSeq, chats } or { ok: false, error }
-// A known key enters; an unknown one only with a valid pairing code. After msg2, each frame is a JSON object encrypted
-// with the transport keys:
-//   app → VM  send {id, chat?, text} · ack {seq} · sync {after} · ping · typing {chat?} · push {token}
-//   VM → app  ok {id, seq} · msg {seq, id, chat, author, text, ts} · synced {seq, more} · pong
-//             typing {chat, person} · chats {chats} · plan {at, name, windows} · error {id?, error}
-// plan: the use of the ChatGPT plan, sent after the handshake and when it changes; windows: [{ minutes, percent,
-// resetAt }]. It is as of the bot's last request (`at`), and absent until there was one.
-// chats: [{ id, title, parent }], the chats the person reads, sent again whenever one is created or changed. A send
-// without `chat` goes to the first chat. The bot answers every message in every chat.
-// Messages can arrive twice (a sync racing a live message): the app keeps them by seq.
+// The messages are in protocol.ts. A known key enters; an unknown one only with a valid pairing code.
 import type { IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { BOT, type Chat, type ChatLog, type ChatMessage, DEFAULT_CHAT, type Device } from "./chatlog.ts";
 import type { Core } from "./core.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, MAX_MESSAGE, NoiseError, Responder, type Transport } from "./noise.ts";
+import type { ChatInfo, ClientMessage, Hello, ServerMessage, Welcome } from "./protocol.ts";
 
-export type GatewayOptions = {
+type GatewayOptions = {
 	core: Core;
 	chatlog: ChatLog;
 	key: KeyPair;
@@ -64,6 +52,9 @@ type Session = {
 	refilledAt: number;
 	alive: boolean;
 };
+
+/** What came over the wire claims to be a `T`; every field is checked before use. */
+type Untrusted<T> = { [K in T extends unknown ? keyof T : never]?: unknown };
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
 const seqOf = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : undefined);
@@ -168,14 +159,15 @@ export class Gateway {
 		const { chatlog } = this.#options;
 		const responder = new Responder(this.#options.key);
 		const { payload, remoteStatic } = responder.readMessage1(frame);
-		let hello: { v?: unknown; pair?: unknown; label?: unknown; after?: unknown };
+		let hello: Untrusted<Hello>;
 		try {
-			hello = JSON.parse(payload.toString("utf8"));
+			hello = JSON.parse(payload.toString("utf8")) ?? {};
 		} catch {
 			hello = {};
 		}
-		const refuse = (error: string) => {
-			ws.send(responder.writeMessage2(Buffer.from(JSON.stringify({ ok: false, error }))).message);
+		const answer = (welcome: Welcome) => responder.writeMessage2(Buffer.from(JSON.stringify(welcome)));
+		const refuse = (error: Extract<Welcome, { ok: false }>["error"]) => {
+			ws.send(answer({ ok: false, error }).message);
 			ws.close(4001, error);
 			return undefined;
 		};
@@ -196,17 +188,13 @@ export class Gateway {
 			}
 		}
 		await chatlog.touchDevice(device.id);
-		const { message, transport } = responder.writeMessage2(
-			Buffer.from(
-				JSON.stringify({
-					ok: true,
-					person: device.person,
-					device: device.id,
-					lastSeq: await chatlog.lastSeq(),
-					chats: await this.#chatsFor(device.person),
-				}),
-			),
-		);
+		const { message, transport } = answer({
+			ok: true,
+			person: device.person,
+			device: device.id,
+			lastSeq: await chatlog.lastSeq(),
+			chats: await this.#chatsFor(device.person),
+		});
 		ws.send(message);
 		const session: Session = {
 			ws,
@@ -221,13 +209,12 @@ export class Gateway {
 		return session;
 	}
 
-	#send(session: Session, value: object) {
+	#send(session: Session, value: ServerMessage) {
 		if (session.ws.readyState !== WebSocket.OPEN) return;
 		let json = JSON.stringify(value);
-		if (Buffer.byteLength(json) > FRAME_PAYLOAD && "text" in value) {
+		if (Buffer.byteLength(json) > FRAME_PAYLOAD && value.type === "msg") {
 			// Only a giant answer gets here; cut it rather than lose it.
-			const text = String((value as { text: string }).text);
-			json = JSON.stringify({ ...value, text: text.slice(0, 15_000), cut: true });
+			json = JSON.stringify({ ...value, text: value.text.slice(0, 15_000), cut: true } satisfies ServerMessage);
 		}
 		session.ws.send(session.transport.send.encrypt(EMPTY, Buffer.from(json)));
 	}
@@ -244,9 +231,10 @@ export class Gateway {
 	async #frame(session: Session, frame: Buffer) {
 		const plain = session.transport.receive.decrypt(EMPTY, frame);
 		if (!this.#allow(session)) return session.ws.close(4008, "rate limit");
-		let msg: Record<string, unknown>;
+		let msg: Untrusted<ClientMessage>;
 		try {
 			msg = JSON.parse(plain.toString("utf8"));
+			if (typeof msg !== "object" || msg === null) throw new Error("not an object");
 		} catch {
 			return this.#send(session, { type: "error", error: "json" });
 		}
@@ -331,16 +319,19 @@ export class Gateway {
 	}
 
 	#typing(chatId: string, person: string, from: Session | undefined) {
-		void this.#options.chatlog.chat(chatId).then((chat) => {
-			for (const session of this.#sessions) {
-				if (session !== from && this.#options.chatlog.canRead(session.device.person, chat)) {
-					this.#send(session, { type: "typing", chat: chatId, person });
+		this.#options.chatlog
+			.chat(chatId)
+			.then((chat) => {
+				for (const session of this.#sessions) {
+					if (session !== from && this.#options.chatlog.canRead(session.device.person, chat)) {
+						this.#send(session, { type: "typing", chat: chatId, person });
+					}
 				}
-			}
-		});
+			})
+			.catch((error) => this.#report("gateway: typing", error));
 	}
 
-	async #chatsFor(person: string) {
+	async #chatsFor(person: string): Promise<ChatInfo[]> {
 		const { chatlog } = this.#options;
 		return (await chatlog.chats())
 			.filter((chat) => chatlog.canRead(person, chat))
@@ -389,5 +380,12 @@ export class Gateway {
 	}
 }
 
-const wire = (m: ChatMessage) => ({ type: "msg", seq: m.seq, id: m.id, chat: m.chat, author: m.author, text: m.text, ts: m.ts });
-
+const wire = (m: ChatMessage): ServerMessage => ({
+	type: "msg",
+	seq: m.seq,
+	id: m.id,
+	chat: m.chat,
+	author: m.author,
+	text: m.text,
+	ts: m.ts,
+});

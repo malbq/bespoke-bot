@@ -5,7 +5,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Db } from "./db.ts";
 
 /** `answer`: the chat's own requests; `lines` and `merge`: the compactor's. */
-export type Purpose = "answer" | "lines" | "merge";
+type Purpose = "answer" | "lines" | "merge";
 
 /** The plan's use as the provider reports it, in percent of each window. */
 export type PlanLimits = {
@@ -18,7 +18,7 @@ export type PlanLimits = {
 	longResetAt: number;
 };
 
-export type CompactionRow = {
+type CompactionRow = {
 	ts: number;
 	chat: string;
 	reason: string;
@@ -40,7 +40,7 @@ export type CompactionRow = {
 	view_cap_bytes: number;
 };
 
-export type LimitsRow = {
+type LimitsRow = {
 	ts: number;
 	plan: string | null;
 	short_percent: number;

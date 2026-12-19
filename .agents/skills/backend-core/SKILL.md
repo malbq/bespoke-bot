@@ -128,6 +128,10 @@ relatada e esquecida: medir não pode derrubar uma resposta.
 
 ## Testes (`test/core.test.ts`, `test/obs.test.ts`)
 
+As regras do projeto que dá para conferir estão em `test/architecture.test.ts`. O que deve valer para qualquer conversa
+(nenhuma mensagem perdida, autor certo, teto da view, ramos) está em `test/memory.test.ts`, com casos aleatórios; a
+falha mostra o menor caso e a semente. O knip não roda nesta VM (reserva memória demais).
+
 Os testes usam o provider `faux` do pi-ai (`fauxProvider`, `fauxAssistantMessage`, `fauxToolCall`, `fauxText`).
 As fábricas de resposta recebem `(context, options)`.
 

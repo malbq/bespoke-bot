@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 die() { echo "deploy: $*" >&2; exit 1; }
 
 [ -z "$(git status --porcelain)" ] || die "há mudanças sem commit"
+git config core.hooksPath .githooks
+deploy/check-private.sh || die "nada foi publicado"
 release="$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short HEAD)"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
@@ -17,6 +19,7 @@ git archive HEAD | tar -x -C "$build"
 	cd "$build/server"
 	renice -n 10 "$BASHPID" >/dev/null
 	npm ci --no-audit --no-fund --loglevel=error
+	npm run -s lint
 	npm run -s typecheck
 	npm test >"$build/test.log" 2>&1 || { tail -n 60 "$build/test.log"; exit 1; }
 	grep -E '^ℹ (pass|fail)' "$build/test.log"

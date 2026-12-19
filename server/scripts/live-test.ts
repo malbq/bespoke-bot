@@ -1,8 +1,9 @@
 // The core with the real model on a temporary database: one message in, one answer out, and what was measured. See deploy/live-test.sh.
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { BOT, ChatLog, type ChatMessage, DEFAULT_CHAT } from "../src/chatlog.ts";
 import { loadConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";

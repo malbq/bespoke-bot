@@ -7,10 +7,10 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import {
-	fauxAssistantMessage,
 	type FauxProviderHandle,
-	fauxProvider,
 	type FauxResponseStep,
+	fauxAssistantMessage,
+	fauxProvider,
 	fauxText,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
@@ -170,10 +170,7 @@ describe("core", () => {
 		const second = contexts[1].join("\n");
 		assert.match(second, /\[ana · .*\] jantar sábado às 20h\?/);
 		assert.match(second, /\[bia · .*\] que horas é o jantar\?/);
-		assert.deepEqual(
-			(await botMessages(r)).map((m) => m.text).at(-1),
-			"Sábado às 20h, Bia.",
-		);
+		assert.deepEqual((await botMessages(r)).map((m) => m.text).at(-1), "Sábado às 20h, Bia.");
 		await r.core.close();
 	});
 
@@ -268,11 +265,13 @@ describe("core", () => {
 		await r.chatlog.addPerson("ana");
 		const contexts: string[][] = [];
 		const prompts: string[] = [];
-		const capture = (answer: string): FauxResponseStep => (context) => {
-			prompts.push(JSON.stringify(context));
-			contexts.push(context.messages.map((m) => textOf(m.content)));
-			return fauxAssistantMessage(answer);
-		};
+		const capture =
+			(answer: string): FauxResponseStep =>
+			(context) => {
+				prompts.push(JSON.stringify(context));
+				contexts.push(context.messages.map((m) => textOf(m.content)));
+				return fauxAssistantMessage(answer);
+			};
 		r.faux.setResponses([capture("Anotado."), capture("Receita de bolo.")]);
 		await r.core.receive(await say(r, "ana", "a senha do wifi é 1234"));
 		await firstBotMessages(r);
@@ -355,11 +354,17 @@ describe("core", () => {
 		// Branch at the last message: the branch includes it, not the answer that came after.
 		const branch = await r.core.branchChat({ id: "ramo", title: "Ramo", from: DEFAULT_CHAT, atMessage: sent[3].id });
 		const branchView = (await r.core.tree.view(branch.conversation_id!)).map((n) => n.text);
-		assert.deepEqual(branchView, parentView.filter((t) => !/resposta 3/.test(t)));
+		assert.deepEqual(
+			branchView,
+			parentView.filter((t) => !/resposta 3/.test(t)),
+		);
 		// Branch at the first message: only that message.
 		const early = await r.core.branchChat({ id: "cedo", title: "Cedo", from: DEFAULT_CHAT, atMessage: sent[0].id });
 		const earlyView = (await r.core.tree.view(early.conversation_id!)).map((n) => n.text);
-		assert.ok(earlyView.every((t) => /mensagem 0/.test(t)), JSON.stringify(earlyView));
+		assert.ok(
+			earlyView.every((t) => /mensagem 0/.test(t)),
+			JSON.stringify(earlyView),
+		);
 		await r.core.close();
 	});
 

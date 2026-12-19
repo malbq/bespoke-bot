@@ -1,0 +1,9 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"files": { "includes": ["src/**", "test/**", "scripts/**", "!test/fixtures"] },
+	"formatter": { "indentStyle": "tab", "lineWidth": 140 },
+	"linter": {
+		"rules": { "preset": "recommended", "nursery": { "noFloatingPromises": "error" } }
+	},
+	"overrides": [{ "includes": ["test/**"], "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } } }]
+}

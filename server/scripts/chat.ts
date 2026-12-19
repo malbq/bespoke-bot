@@ -7,6 +7,7 @@ import { DEFAULT_CHAT } from "../src/chatlog.ts";
 import { loadConfig } from "../src/config.ts";
 import { loadKey } from "../src/keys.ts";
 import { Initiator, type Transport } from "../src/noise.ts";
+import type { ChatInfo, ClientMessage, Hello, ServerMessage, Welcome } from "../src/protocol.ts";
 
 const EMPTY = Buffer.alloc(0);
 const [person, pair] = process.argv.slice(2);
@@ -29,8 +30,7 @@ let me = person;
 let closing = false;
 const sent = new Set<string>();
 
-type Message = { type: string; [key: string]: unknown };
-const send = (value: Message) => {
+const send = (value: ClientMessage) => {
 	if (transport) ws.send(transport.send.encrypt(EMPTY, Buffer.from(JSON.stringify(value))));
 };
 function print(line: string) {
@@ -38,18 +38,17 @@ function print(line: string) {
 	console.log(line);
 	if (!closing) input.prompt(true);
 }
-const listChats = (chats: unknown) =>
-	print(`chats: ${(chats as { id: string; title: string }[]).map((c) => `${c.id} (${c.title})`).join(", ")}`);
+const listChats = (chats: ChatInfo[]) => print(`chats: ${chats.map((c) => `${c.id} (${c.title})`).join(", ")}`);
 
 ws.on("open", () => {
-	const hello = { v: 1, label: "terminal", ...(pair ? { pair } : {}) };
+	const hello: Hello = { v: 1, label: "terminal", ...(pair ? { pair } : {}) };
 	ws.send(initiator.writeMessage1(Buffer.from(JSON.stringify(hello))));
 });
 ws.on("message", (data) => {
 	const frame = data as Buffer;
 	if (!transport) {
 		const second = initiator.readMessage2(frame);
-		const hello = JSON.parse(second.payload.toString());
+		const hello = JSON.parse(second.payload.toString()) as Welcome;
 		if (!hello.ok) {
 			const hint = hello.error === "unknown_device" ? ` (rode "bot pair ${person}" e passe o código)` : "";
 			console.error(`recusado: ${hello.error}${hint}`);
@@ -63,11 +62,11 @@ ws.on("message", (data) => {
 		send({ type: "sync", after: Math.max(0, hello.lastSeq - 20) });
 		return;
 	}
-	const m = JSON.parse(transport.receive.decrypt(EMPTY, frame).toString()) as Message;
+	const m = JSON.parse(transport.receive.decrypt(EMPTY, frame).toString()) as ServerMessage;
 	if (m.type === "msg") {
 		// What was typed here is already on the screen.
-		if (!sent.has(m.id as string)) {
-			const time = new Date(m.ts as number).toLocaleTimeString("pt-BR", { timeZone: config.timeZone, timeStyle: "short" });
+		if (!sent.has(m.id)) {
+			const time = new Date(m.ts).toLocaleTimeString("pt-BR", { timeZone: config.timeZone, timeStyle: "short" });
 			print(`[${m.chat} ${time}] ${m.author}: ${m.text}`);
 		}
 		send({ type: "ack", seq: m.seq });

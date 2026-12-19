@@ -7,7 +7,7 @@ import { itemsOf } from "./items.ts";
 import { parseLocalTime } from "./text.ts";
 import type { MemoryTree } from "./tree.ts";
 
-export type MemoryOptions = {
+type MemoryOptions = {
 	tree: MemoryTree;
 	compactor: Compactor;
 	/** The view stays at or below this many bytes: half the compaction trigger, measured in bytes with margin. */
@@ -19,7 +19,13 @@ export type MemoryOptions = {
 };
 
 /** Adds the compacted entries to the tree, merges until the view fits, and renders it. Never throws. */
-export async function updateMemory(options: MemoryOptions, conversation: string, entries: readonly Parameters<typeof itemsOf>[0][], now: number, run: CompactorRun) {
+export async function updateMemory(
+	options: Pick<MemoryOptions, "tree" | "compactor" | "viewCapBytes" | "report">,
+	conversation: string,
+	entries: readonly Parameters<typeof itemsOf>[0][],
+	now: number,
+	run: CompactorRun,
+) {
 	const { tree, compactor, viewCapBytes } = options;
 	let fallbackTs = now;
 	const items = entries.flatMap((entry) => {
@@ -62,7 +68,8 @@ export function createMemoryExtension(options: MemoryOptions) {
 		execute: async (args, api) => {
 			const node = await tree.node(String(api.conversationId), args.id.replace(/^#/, ""));
 			if (node === undefined) return { output: [{ type: "text", text: `Não há linha ${args.id} nesta conversa.` }], isError: true };
-			if (node.level === 0) return { output: [{ type: "text", text: `${tree.renderNode(node)}\n\nOriginal:\n${node.full_text ?? node.text}` }] };
+			if (node.level === 0)
+				return { output: [{ type: "text", text: `${tree.renderNode(node)}\n\nOriginal:\n${node.full_text ?? node.text}` }] };
 			const children = await tree.children(String(api.conversationId), node);
 			return { output: [{ type: "text", text: children.map((c) => tree.renderNode(c)).join("\n") }] };
 		},
@@ -80,7 +87,8 @@ export function createMemoryExtension(options: MemoryOptions) {
 		execute: async (args, api) => {
 			const from = parseLocalTime(args.de, tree.timeZone);
 			const to = args.ate ? parseLocalTime(args.ate.length === 10 ? `${args.ate}T23:59:59` : args.ate, tree.timeZone) : api.now();
-			if (Number.isNaN(from) || Number.isNaN(to)) return { output: [{ type: "text", text: "Data inválida; use ISO 8601." }], isError: true };
+			if (Number.isNaN(from) || Number.isNaN(to))
+				return { output: [{ type: "text", text: "Data inválida; use ISO 8601." }], isError: true };
 			const found = await tree.search(String(api.conversationId), from, to, args.texto, args.limite ?? 40);
 			const text = found.length === 0 ? "Nada encontrado." : found.map((n) => `${tree.renderNode(n)}\n  ${n.full_text ?? ""}`).join("\n");
 			return { output: [{ type: "text", text }] };
@@ -105,7 +113,10 @@ export function createMemoryExtension(options: MemoryOptions) {
 					const ts = Date.now();
 					let result: Awaited<ReturnType<typeof updateMemory>> | undefined;
 					let before = { chat: conversation, blocking: false, context_tokens: null as number | null, view_bytes_before: 0 };
-					const run: CompactorRun = { fallbacks: 0, onRequest: (purpose, message) => options.obs.request(before.chat, purpose, message, undefined) };
+					const run: CompactorRun = {
+						fallbacks: 0,
+						onRequest: (purpose, message) => options.obs.request(before.chat, purpose, message, undefined),
+					};
 					try {
 						const chat = await options.chatOf(conversation);
 						const view = await tree.view(conversation);

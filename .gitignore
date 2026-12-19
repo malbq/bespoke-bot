@@ -1,3 +1,4 @@
 node_modules/
 *.sqlite*
 AGENTS.local.md
+.private-terms

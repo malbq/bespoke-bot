@@ -2,7 +2,7 @@
 // credentials file, written by `bot login`.
 import type { ModelRef } from "@earendil-works/pi-durable";
 
-export type Config = {
+type Config = {
 	botName: string;
 	timeZone: string;
 	dbPath: string;

@@ -7,6 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import * as fc from "fast-check";
 import { WebSocket } from "ws";
 import { ChatLog } from "../src/chatlog.ts";
 import { Core } from "../src/core.ts";
@@ -223,7 +224,15 @@ describe("gateway", () => {
 
 	it("tells the app how much of the plan is used, on change and on connect", async () => {
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
-		const limits = { plan: "plus", shortPercent: 3, shortMinutes: 300, shortResetAt: 1_200_000, longPercent: 9, longMinutes: 10080, longResetAt: 9_000_000 };
+		const limits = {
+			plan: "plus",
+			shortPercent: 3,
+			shortMinutes: 300,
+			shortResetAt: 1_200_000,
+			longPercent: 9,
+			longMinutes: 10080,
+			longResetAt: 9_000_000,
+		};
 		const windows = [
 			{ minutes: 300, percent: 3, resetAt: 1_200_000 },
 			{ minutes: 10080, percent: 9, resetAt: 9_000_000 },
@@ -241,6 +250,33 @@ describe("gateway", () => {
 		const b = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
 		assert.deepEqual((await b.next((m) => m.type === "plan")).windows, windows);
 		b.close();
+	});
+
+	it("survives any message a paired device can send", async () => {
+		const open = await Gateway.start({ core, chatlog, key: server, port: 0, limits: { burst: 100_000 }, report: () => {} });
+		const c = await Client.connect(open.port, ana, server.publicKey, { v: 1 });
+		const type = fc.constantFrom("ack", "sync", "ping", "typing", "push", "send", "?", "__proto__");
+		const field = fc.oneof(fc.jsonValue(), fc.constantFrom("geral", "", -1, 2 ** 53));
+		// No valid `send` here: it would ask the bot for an answer.
+		const message = fc
+			.record(
+				{ type, id: field, chat: field, seq: field, after: field, token: field, text: fc.constantFrom("", " ", null, 7) },
+				{ requiredKeys: [] },
+			)
+			.filter((m) => m.type !== "ping");
+		try {
+			await fc.assert(
+				fc.asyncProperty(fc.oneof(message, fc.jsonValue()), async (value) => {
+					c.ws.send(c.transport.send.encrypt(EMPTY, Buffer.from(JSON.stringify(value))));
+					c.send({ type: "ping" });
+					await c.next((m) => m.type === "pong", 2_000);
+				}),
+				{ numRuns: 200 },
+			);
+		} finally {
+			c.close();
+			await open.close();
+		}
 	});
 
 	it("closes a revoked device", async () => {

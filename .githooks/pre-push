@@ -1,0 +1,3 @@
+#!/bin/sh
+# Enabled by `git config core.hooksPath .githooks` (the deploy does it).
+exec deploy/check-private.sh

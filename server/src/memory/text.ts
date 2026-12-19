@@ -12,8 +12,6 @@ export function truncateBytes(text: string, max: number): string {
 
 export const byteLength = (text: string) => Buffer.byteLength(text);
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 /** Local time, as the people in the chat read it. */
 export function formatTime(ts: number, timeZone: string): string {
 	const parts = new Intl.DateTimeFormat("en-CA", {
@@ -35,8 +33,6 @@ export function formatRange(first: number, last: number, timeZone: string): stri
 	if (a === b) return a;
 	return a.slice(0, 10) === b.slice(0, 10) ? `${a}–${b.slice(11)}` : `${a} → ${b}`;
 }
-
-export { pad };
 
 /** Milliseconds `timeZone` is ahead of UTC at `ts`. */
 function zoneOffset(ts: number, timeZone: string): number {

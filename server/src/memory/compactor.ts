@@ -4,15 +4,15 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
 import type { MemoryItem } from "./items.ts";
-import { LINE_BYTES, type MemNode } from "./tree.ts";
 import { byteLength, formatRange, formatTime, truncateBytes } from "./text.ts";
+import { LINE_BYTES, type MemNode } from "./tree.ts";
 
-export type CompactorModel = { provider: string; modelId: string };
+type CompactorModel = { provider: string; modelId: string };
 export type Report = (message: string, error?: unknown) => void;
 /** One compaction's use of the compactor: what to measure, and how many texts had to be cut instead. */
 export type CompactorRun = { onRequest: (purpose: "lines" | "merge", message: AssistantMessage) => Promise<void>; fallbacks: number };
 
-const LINE_RULES = `Você resume mensagens de um chat entre duas pessoas e um bot, para a memória do bot.
+const LINE_RULES = `Você resume mensagens de um chat em grupo com um bot, para a memória do bot.
 Regras:
 - Cada resumo diz sempre quem falou, pelo nome. Nunca troque o autor e nunca junte duas pessoas num “nós”: “Ana prefere X” não vira “preferimos X”.
 - Preserve, nesta ordem: as palavras de cada pessoa (pedidos, decisões, datas, preferências); efeitos que duram e falhas (lembrete marcado, compra feita, algo que deu errado); o que foi descoberto e o que ficou em aberto; por último, os passos de ferramenta.

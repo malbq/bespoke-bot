@@ -50,7 +50,14 @@ async function rig(name: string, options: { viewCapBytes?: number; compactor?: b
 	});
 	let n = 0;
 	const say = async (text: string) => {
-		const { message } = await chatlog.append({ id: `${name}-${++n}`, chat: DEFAULT_CHAT, entry_id: null, author: "ana", text, ts: Date.now() });
+		const { message } = await chatlog.append({
+			id: `${name}-${++n}`,
+			chat: DEFAULT_CHAT,
+			entry_id: null,
+			author: "ana",
+			text,
+			ts: Date.now(),
+		});
 		await core.receive(message);
 		await core.harness.waitForIdle(BG);
 	};
@@ -69,25 +76,47 @@ describe("observability", () => {
 	it("records requests, tools, answers and failures, without their text", async () => {
 		const r = await rig("basic");
 		const failure: FauxResponseStep = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "400 bad request" });
-		r.faux.setResponses([fauxAssistantMessage([fauxToolCall("lembretes", {})], { stopReason: "toolUse" }), fauxAssistantMessage("Nenhum segredo.")]);
+		r.faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("lembretes", {})], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Nenhum segredo."),
+		]);
 		await r.say("segredo: quais lembretes?");
 		r.faux.setResponses([failure, failure, failure, failure]);
 		await r.say("e agora?");
 		await until(async () => (await r.db.all("SELECT 1 FROM obs_answers")).length === 2);
 
-		const requests = await r.db.all<{ chat: string; purpose: string; stop: string; tools: number; input: number; cache_read: number; cache_write: number; thinking: string; error: string | null }>("SELECT * FROM obs_requests ORDER BY id");
-		assert.deepEqual(requests.slice(0, 2).map((q) => [q.chat, q.purpose, q.stop, q.tools]), [
-			["geral", "answer", "toolUse", 1],
-			["geral", "answer", "stop", 0],
-		]);
+		const requests = await r.db.all<{
+			chat: string;
+			purpose: string;
+			stop: string;
+			tools: number;
+			input: number;
+			cache_read: number;
+			cache_write: number;
+			thinking: string;
+			error: string | null;
+		}>("SELECT * FROM obs_requests ORDER BY id");
+		assert.deepEqual(
+			requests.slice(0, 2).map((q) => [q.chat, q.purpose, q.stop, q.tools]),
+			[
+				["geral", "answer", "toolUse", 1],
+				["geral", "answer", "stop", 0],
+			],
+		);
 		// The faux provider counts a first prompt as written to the cache.
 		assert.ok(requests[0].input + requests[0].cache_read + requests[0].cache_write > 0);
 		assert.equal(requests[0].thinking, "medium");
 		assert.equal(requests[2].stop, "error");
 		assert.match(requests[2].error!, /400/);
-		assert.deepEqual((await r.db.all<{ name: string; failed: number }>("SELECT name, failed FROM obs_tools")).map((t) => ({ ...t })), [{ name: "lembretes", failed: 0 }]);
+		assert.deepEqual(
+			(await r.db.all<{ name: string; failed: number }>("SELECT name, failed FROM obs_tools")).map((t) => ({ ...t })),
+			[{ name: "lembretes", failed: 0 }],
+		);
 		const answers = await r.db.all<{ outcome: string; wait_ms: number }>("SELECT outcome, wait_ms FROM obs_answers ORDER BY id");
-		assert.deepEqual(answers.map((a) => a.outcome), ["done", "model_error"]);
+		assert.deepEqual(
+			answers.map((a) => a.outcome),
+			["done", "model_error"],
+		);
 		assert.ok(answers.every((a) => a.wait_ms >= 0 && a.wait_ms < 60_000));
 
 		for (const table of ["obs_requests", "obs_tools", "obs_answers", "obs_events", "obs_compactions"]) {
@@ -128,7 +157,9 @@ describe("observability", () => {
 		assert.ok((c.context_tokens as number) > 0);
 		assert.equal(c.view_bytes_before, 0);
 		assert.ok((c.view_bytes_after as number) > 0);
-		const asked = await r.db.all<{ purpose: string; stop: string }>("SELECT purpose, stop FROM obs_requests WHERE purpose != 'answer' ORDER BY id");
+		const asked = await r.db.all<{ purpose: string; stop: string }>(
+			"SELECT purpose, stop FROM obs_requests WHERE purpose != 'answer' ORDER BY id",
+		);
 		assert.equal(asked[0].purpose, "lines");
 		assert.equal(asked.filter((a) => a.purpose === "merge").length, c.merges);
 		// Cut: the garbage line and every merge after the good one.
@@ -147,7 +178,10 @@ describe("observability", () => {
 		await r.say("dois");
 		await r.say("três");
 		const rows = await r.db.all<{ reason: string; blocking: number }>("SELECT reason, blocking FROM obs_compactions");
-		assert.ok(rows.some((c) => c.reason === "threshold" && c.blocking === 1), JSON.stringify(rows));
+		assert.ok(
+			rows.some((c) => c.reason === "threshold" && c.blocking === 1),
+			JSON.stringify(rows),
+		);
 		await r.core.close();
 	});
 

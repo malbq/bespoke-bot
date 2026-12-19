@@ -34,7 +34,7 @@ export type Chat = {
 	parent_message: string | null;
 	archived_at: number | null;
 };
-export const CHAT_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const CHAT_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const CHAT_COLUMNS = "id, title, instructions, conversation_id, parent, parent_message, archived_at";
 
 const hashCode = (code: string) => createHash("sha256").update(code.replace(/\D/g, "")).digest("hex");
@@ -119,12 +119,7 @@ export class ChatLog {
 			const existing = await tx.get<Device>("SELECT * FROM chat_devices WHERE public_key = ?", publicKey);
 			if (existing !== undefined) {
 				// Re-pairing a revoked key gives it back to the person who holds the new code.
-				await tx.run(
-					"UPDATE chat_devices SET person = ?, label = ?, revoked_at = NULL WHERE id = ?",
-					row.person,
-					label,
-					existing.id,
-				);
+				await tx.run("UPDATE chat_devices SET person = ?, label = ?, revoked_at = NULL WHERE id = ?", row.person, label, existing.id);
 				return { ...existing, person: row.person, label, revoked_at: null };
 			}
 			const device = {
@@ -180,7 +175,8 @@ export class ChatLog {
 				message.text,
 				message.ts,
 			);
-			const stored = (await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id))!;
+			const stored = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
+			if (stored === undefined) throw new Error(`message ${message.id} was not stored`);
 			return { message: stored, created: true };
 		});
 	}
