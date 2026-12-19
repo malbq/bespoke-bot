@@ -67,7 +67,18 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 - Depois disso, `bot login`.
 - Cloudflare Tunnel só com a conta, o hostname e o ok do dono do projeto.
 
-## Teste rápido local
+## Teste sem o app e sem systemd
 
-Rode o serviço com `BOT_DB`, `BOT_CREDENTIALS`, `BOT_KEY` e `BOT_LISTEN` apontando para o scratchpad (porta livre)
-e o CLI com o mesmo env. Pare só o processo que você subiu, pelo PID.
+`server/scripts/chat.ts` é um cliente de terminal que fala o protocolo do app, com uma chave por pessoa ao lado do
+banco. O ambiente de teste da VM fica em `~/bot-data` (fora do repositório). Em cada terminal, dentro de `server/`:
+
+```sh
+source ~/bot-data/bot.env
+npm run cli -- login            # uma vez
+npm start                       # terminal 1: o serviço
+npm run cli -- pair ana         # terminal 2: gera o código, uma vez por pessoa
+npm run chat -- ana <código>    # nas próximas vezes, sem o código
+```
+
+Para testes automáticos, use uma pasta e uma porta (`BOT_LISTEN`) temporárias e pare só o processo que você subiu,
+pelo PID.

@@ -120,6 +120,9 @@ Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas vari�
 | `bot devices` / `bot revoke <id>` | Lista ou revoga aparelhos |
 | `bot key` | Mostra a chave pública do servidor, que o app precisa conhecer |
 
+Enquanto o app não existe, dá para conversar pelo terminal, com o serviço rodando: gere um código com `bot pair ana`
+e rode `npm run chat -- ana <código>` (nas próximas vezes, sem o código).
+
 ## Estrutura
 
 ```
@@ -131,6 +134,7 @@ server/
   src/gateway.ts     WebSocket + Noise, sync, push
   src/noise.ts       Noise_IK_25519_ChaChaPoly_SHA256 com node:crypto
   src/chatlog.ts     log, pessoas, aparelhos, pareamento
+  scripts/chat.ts    cliente de chat no terminal, para testes
   test/              testes (node --test)
 AGENTS.md            regras e contexto para agentes de código
 .agents/skills/      documentação detalhada: protocolo, núcleo, arquitetura, app, operação
