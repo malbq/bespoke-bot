@@ -18,6 +18,8 @@ O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo vers
   (provider `openai-codex`).
 - Na fase de testes, usar só o gpt-6-luna em tudo, para limitar o gasto da assinatura. O modelo de produção será
   escolhido com os dados da observabilidade e do monitoramento.
+- O código é aberto: escreva cada commit como público. Todo commit vai para o GitHub (`git push`; o deploy também
+  envia).
 - Perguntar antes de gastar dinheiro ou expor algo para fora (hostname público, Tunnel, regra de WAF).
 - Nada de chat privado. Hoje há um chat (`geral`), mas o sistema fica pronto para vários: chats especializados
   (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos

@@ -67,3 +67,6 @@ fi
 ls -1d /srv/bot/releases/* | head -n -3 | xargs -r sudo rm -rf --
 sudo find /var/lib/bot/backups -name '*.sqlite' | sort | head -n -5 | xargs -r sudo rm -f --
 echo "== no ar: $release"
+
+# GitHub holds the copy outside this machine.
+branch=$(git symbolic-ref -q --short HEAD) && git push -q origin "$branch" || echo "aviso: o GitHub não foi atualizado" >&2

@@ -75,6 +75,8 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
   4. se não subir, volta o código para a versão anterior. O banco não volta sozinho.
 
   A interrupção é só a do reinício; mensagens no meio são retomadas. Ficam 3 versões e 5 cópias do banco.
+- **GitHub:** o deploy envia o commit para `origin`. O `gh` e a chave SSH podem alcançar outros repositórios da
+  conta: use-os só neste. Os commits usam o e-mail anônimo do GitHub.
 - **Testar com o modelo real:** `deploy/live-test.sh ["pergunta"]`. Usa a versão publicada e o login da produção, num
   banco temporário. Gasta um pouco da assinatura.
 - **Administrar:** `bot <comando>`, de qualquer pasta, age sobre a produção.
