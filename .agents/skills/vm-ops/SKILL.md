@@ -40,7 +40,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | `BOT_CREDENTIALS` | /var/lib/bot/credentials.json |
 | `BOT_KEY` | /var/lib/bot/noise.key |
 | `BOT_LISTEN` | 127.0.0.1:8787 |
-| `BOT_MODEL` | openai-codex/gpt-6.2-sol |
+| `BOT_MODEL` | openai-codex/gpt-6-luna (fase de testes) |
 | `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6-luna |
 | `BOT_THINKING` | medium |
 

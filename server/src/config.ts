@@ -32,7 +32,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		credentialsPath: env.BOT_CREDENTIALS || "/var/lib/bot/credentials.json",
 		keyPath: env.BOT_KEY || "/var/lib/bot/noise.key",
 		listen: { host, port: Number(port) },
-		model: modelRef(env.BOT_MODEL ?? "", "openai-codex/gpt-6.2-sol"),
+		model: modelRef(env.BOT_MODEL ?? "", "openai-codex/gpt-6-luna"),
 		compactorModel: modelRef(env.BOT_COMPACTOR_MODEL ?? "", "openai-codex/gpt-6-luna"),
 		thinkingLevel: thinking as Config["thinkingLevel"],
 	};

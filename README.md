@@ -107,7 +107,7 @@ Configuração por variáveis de ambiente:
 | `BOT_CREDENTIALS` | `/var/lib/bot/credentials.json` | Token da assinatura (modo 0600) |
 | `BOT_KEY` | `/var/lib/bot/noise.key` | Chave estática Noise do servidor (criada no primeiro uso) |
 | `BOT_LISTEN` | `127.0.0.1:8787` | Endereço do WebSocket |
-| `BOT_MODEL` | `openai-codex/gpt-6.2-sol` | Modelo das respostas |
+| `BOT_MODEL` | `openai-codex/gpt-6-luna` | Modelo das respostas |
 | `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6-luna` | Modelo dos resumos |
 | `BOT_THINKING` | `medium` | Nível de raciocínio |
 

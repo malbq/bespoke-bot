@@ -4,8 +4,8 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Sem decisão
 
-- **Modelos.** A inclinação é gpt-6.3-astra nas respostas e gpt-6-luna no compactor, mas a escolha sai dos
-  experimentos com a observabilidade. Os padrões de hoje são gpt-6.2-sol e gpt-6-luna.
+- **Modelo de produção.** Na fase de testes, só o gpt-6-luna. A escolha sai da observabilidade e do monitoramento; a
+  inclinação é gpt-6.3-astra nas respostas e gpt-6-luna no compactor.
   - O gpt-6.3-astra tem janela de 272K: gatilho em 217K, view de até 109K e folga de uns 49K entre compactações
     com a view no teto (uns 16 turnos), contra uns 120K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
