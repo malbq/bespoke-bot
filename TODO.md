@@ -17,8 +17,6 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Depende do dono do projeto
 
-- Conta, zona e hostname na Cloudflare para o Tunnel, e o ok para expor. Antes de expor, confirmar a regra de rate
-  limiting no WAF.
 - Projeto Firebase e credencial de service account para o FCM.
 
 ## Próximos passos
@@ -42,8 +40,7 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 3. App Android mínimo, em outra máquina: pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
 4. FCM na opção `push` do gateway; testar a entrega com o app fechado e as duas opções de conteúdo.
 5. Ligar o backup diário e testar uma restauração.
-6. Cloudflare Tunnel.
-7. Distribuir pelo teste interno do Google Play.
+6. Distribuir pelo teste interno do Google Play.
 
 ## Antes de abrir o repositório
 

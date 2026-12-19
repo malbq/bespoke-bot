@@ -19,7 +19,8 @@ const config = loadConfig();
 const server = loadKey(config.keyPath, false).publicKey;
 const device = loadKey(join(dirname(config.dbPath), `chat-${person.toLowerCase()}.key`), true);
 const initiator = new Initiator(device, server);
-const ws = new WebSocket(`ws://${config.listen.host}:${config.listen.port}`);
+// BOT_URL reaches the service from outside, through the tunnel.
+const ws = new WebSocket(process.env.BOT_URL || `ws://${config.listen.host}:${config.listen.port}`);
 const input = createInterface({ input: process.stdin, output: process.stdout, prompt: "> " });
 
 let transport: Transport | undefined;

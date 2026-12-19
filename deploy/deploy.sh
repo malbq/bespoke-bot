@@ -33,6 +33,7 @@ sudo cp -r --no-preserve=ownership "$build" "/srv/bot/releases/$release"
 sudo chmod -R u=rwX,go=rX "/srv/bot/releases/$release"
 sudo install -m 644 deploy/bot.service /etc/systemd/system/bot.service
 sudo install -m 755 deploy/bot /usr/local/bin/bot
+if sudo test -e /etc/bot/tunnel.token; then sudo install -m 644 deploy/bot-tunnel.service /etc/systemd/system/bot-tunnel.service; fi
 sudo systemctl daemon-reload
 sudo systemctl enable --quiet bot
 

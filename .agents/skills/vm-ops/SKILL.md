@@ -84,8 +84,25 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 
 Falta o backup diário para fora da VM; as cópias do deploy ficam no mesmo disco. Ver `TODO.md`.
 
+## Endereço público (Cloudflare Tunnel)
+
+- Serviço `bot-tunnel` (`deploy/bot-tunnel.service`, instalado pelo deploy quando existe o token). Túnel `bot`,
+  gerenciado pela Cloudflare; token em `/etc/bot/tunnel.token` (0600, root). O conector é separado do bot: o deploy
+  não o reinicia.
+- O hostname não é segredo, mas fica **fora do repositório**. Está em `/etc/bot/public-host`. Ele leva só ao gateway
+  (`http://127.0.0.1:8787`); qualquer outro nome cai em 404.
+- Na zona há uma regra de rate limiting por IP para esse hostname: 20 pedidos de conexão em 10 s, bloqueio de 10 s.
+- O Bot Fight Mode continua ligado, porque vale para a zona inteira. Só reavaliar se ele barrar
+  o app de verdade.
+- Conta e zona se administram pelo conector MCP da Cloudflare. Nunca traga o token para a conversa: gere um par RSA
+  na VM e peça o token cifrado com a chave pública.
+- Logs: `journalctl -u bot-tunnel`. Estado: `curl http://127.0.0.1:20241/ready`.
+- Testes e2e não usam o endereço público: sobem um gateway próprio numa porta temporária. Um segundo hostname no mesmo
+  túnel só se justifica para testar o app no celular contra uma versão de desenvolvimento.
+
 ## Conversar pelo terminal, sem o app
 
 `server/scripts/chat.ts` fala o protocolo do app, com uma chave por pessoa ao lado do banco. Use com um serviço de
 desenvolvimento, com `BOT_DB`, `BOT_CREDENTIALS`, `BOT_KEY` e `BOT_LISTEN` numa pasta e numa porta temporárias:
-`npm start`, `npm run cli -- pair ana`, `npm run chat -- ana <código>`. Pare só o processo que você subiu, pelo PID.
+Com `BOT_URL=wss://…`, o cliente conecta
+pelo endereço público. `npm start`, `npm run cli -- pair ana`, `npm run chat -- ana <código>`. Pare só o processo que você subiu, pelo PID.
