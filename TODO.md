@@ -4,22 +4,17 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Sem decisão
 
-- **Modelos.** Sugestão: gpt-6.2-sol (500K) como principal e gpt-6-luna, o mais barato, no compactor. São os padrões
-  de `BOT_MODEL` e `BOT_COMPACTOR_MODEL`.
-- **Nome do bot** (`BOT_NAME`, hoje "Bot").
-- **Onde fazer o app Android:** numa máquina de desenvolvimento à parte, não nesta VM.
+- **Modelos.** A inclinação é gpt-6.3-astra nas respostas e gpt-6-luna no compactor, mas a escolha sai dos
+  experimentos com a observabilidade. Os padrões de hoje são gpt-6.2-sol e gpt-6-luna.
+  - O gpt-6.3-astra tem janela de 272K, não 500K. Com os tamanhos atuais, o gatilho fica em 217K, e a view (até
+    150K) mais prompt (20K) e mensagens recentes (40K) não deixa folga: o bot compactaria quase a cada turno.
+  - Antes de trocar de modelo, o teto da view (`viewCapBytes`, hoje fixo) precisa acompanhar a janela.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
-- **Criar, ramificar e arquivar chats de fora.** Opções:
-  - mensagens de administração pelo gateway, feitas pelo app;
-  - socket local de controle para o CLI.
-
-  O CLI não pode abrir o Harness. `archiveChat` existe no log, ainda sem uso.
-- **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho.
-- **Play Integrity** como camada extra contra app adulterado (opcional).
-- **Respostas parciais** (`pi.live`, streaming) no app (opcional).
-- **Notas soltas no estilo OptMem:** notas curtas de até 280 bytes, para fatos fixos como aniversários, que o bot lê
-  ao acordar. Ficaram para depois.
-- **Tamanhos da compactação:** teto da view, gatilho e keepRecent são ponto de partida. Medir com uso real e ajustar.
+- **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
+  opções no app.
+- **Tamanhos da compactação:** teto da view, gatilho e keepRecent são ponto de partida. Medir com a observabilidade e
+  ajustar.
+- **Notas soltas no estilo OptMem:** só se a memória em árvore não bastar. Avaliar com uso real antes.
 
 ## Depende do dono do projeto
 
@@ -31,11 +26,27 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 ## Próximos passos
 
 1. Instalar como serviço systemd com usuário `botd` (plano na skill `vm-ops`) e fazer o login.
-2. App Android mínimo: pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
-3. FCM na opção `push` do gateway; testar a entrega com o app fechado.
-4. Ligar o backup diário e testar uma restauração.
-5. Cloudflare Tunnel.
-6. Distribuir pelo teste interno do Google Play.
+2. **Observabilidade**, para experimentar modelos e saber se o bot funciona como esperado. Registrar por chamada ao
+   modelo, por chat:
+   - modelo e nível de raciocínio;
+   - tokens de entrada, saída, cache lido e cache escrito, e a taxa de acerto do cache;
+   - custo equivalente pela tabela do pi-ai (pela assinatura não há cobrança por token; o limite real é o de uso
+     da assinatura, que também deve ser acompanhado se der);
+   - latência até a resposta e duração do run, número de rodadas de ferramenta e quais ferramentas;
+   - falhas, retomadas e erros de autenticação.
+
+   Também por compactação: quando aconteceu, se em segundo plano ou bloqueando, tokens antes e depois, tamanho da
+   view, linhas literais e resumidas, fusões no corte, tempo e custo do compactor, falhas do compactor. Uso de
+   `memoria_buscar`, entregas, lembretes disparados e aparelhos conectados. Formato e consulta a definir (tabelas
+   `obs_*` no SQLite e um comando `bot stats` são um começo natural). O objetivo é comparar modelos e configurações
+   de compactação com números e perceber regressões de qualidade.
+3. Gestão de chats pelo app: mensagens de administração no protocolo do gateway para criar, ramificar, renomear,
+   arquivar e ajustar instruções. Não haverá gestão pelo CLI.
+4. App Android mínimo, em outra máquina: pareamento, chave no Keystore, Noise IK conferido com os vetores de teste.
+5. FCM na opção `push` do gateway; testar a entrega com o app fechado e as duas opções de conteúdo.
+6. Ligar o backup diário e testar uma restauração.
+7. Cloudflare Tunnel.
+8. Distribuir pelo teste interno do Google Play.
 
 ## Antes de abrir o repositório
 

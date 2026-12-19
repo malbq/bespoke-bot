@@ -65,8 +65,7 @@ Como o pi-durable entra:
   versão 1.10.0 fixada.
 - Toda mensagem, de qualquer pessoa, entra como `input` com `whenBusy: "steer"`, o autor junto e `requestId` = id da
   mensagem.
-- `submission.wait()` devolve a resposta pronta, sem streaming. O documento `pi.live`, com respostas parciais, é
-  opcional e não é usado.
+- `submission.wait()` devolve a resposta pronta, sem streaming. Respostas parciais (`pi.live`) foram descartadas.
 - Lembretes usam timer durável do pi-durable e saem pelo mesmo caminho de entrega.
 - Armazenamento: SQLite numa conexão só, com as tabelas `pi_`, `chat_` e `mem_` e um escritor só. O formato JSONL
   guarda todo o histórico na RAM, por isso ficou de fora.
@@ -151,6 +150,7 @@ gpt-6-astra e gpt-6-luna, têm 272K, e os tamanhos acima teriam de cair.
   - Uma ramificação é um fork a partir de uma mensagem: herda o histórico e a memória até ali.
   - Toda pessoa pareada lê todos os chats; essa regra fica num ponto só (`canRead`).
   - O bot responde a toda mensagem, e o que chega enquanto ele responde entra na mesma resposta.
+- **Notas soltas no estilo OptMem ficam de fora** até ficar claro, com uso real, que a memória em árvore não basta.
 - Ferramentas, no começo, são só memória (zoom e busca por data) e lembretes. Sem bash e sem acesso a arquivos:
   menos coisa para dar errado num bot que lê mensagens de várias pessoas.
 

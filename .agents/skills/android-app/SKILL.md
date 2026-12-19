@@ -5,8 +5,15 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 
 # App Android
 
-O app ainda não existe. Ele não é feito nesta VM: nada de Android SDK, Gradle ou emulador aqui. O protocolo que ele
-fala está na skill `app-protocol`.
+O app ainda não existe. Ele é feito em outra máquina, não nesta VM: nada de Android SDK, Gradle ou emulador aqui.
+
+Decisões de escopo:
+
+- O app é o único lugar de gestão de chats: criar, ramificar, renomear, arquivar e ajustar instruções.
+- Sem Play Integrity.
+- Sem respostas parciais: a resposta aparece inteira quando fica pronta (o bot mostra que está digitando).
+
+O protocolo que ele fala está na skill `app-protocol`.
 
 ## Direção: app próprio, nativo em Kotlin, sem Expo
 
@@ -63,3 +70,4 @@ produção numa conta pessoal criada depois de 13/11/2023.
 - Aparelho offline recebe um push de alta prioridade do FCM: API HTTP v1, chamada direto, sem firebase-admin, até
   4 KB. O app acorda, conecta e busca o resto.
 - É o modelo dos apps de mensagem: quem está offline recebe quando o push chega ou quando abre o app.
+- Conteúdo do push (sem conteúdo ou cifrado para o aparelho): a decidir testando as duas opções.

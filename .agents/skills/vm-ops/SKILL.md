@@ -34,7 +34,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 
 | Variável | Padrão |
 | --- | --- |
-| `BOT_NAME` | Bot (só o nome que o bot usa para si) |
+| `BOT_NAME` | Bot (decidido: o bot se chama Bot) |
 | `BOT_TZ` | o fuso do sistema |
 | `BOT_DB` | /var/lib/bot/bot.sqlite |
 | `BOT_CREDENTIALS` | /var/lib/bot/credentials.json |

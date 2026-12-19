@@ -1,7 +1,7 @@
 # Bot (backend)
 
 Chat em grupo com um agente persistente (pi-durable) que responde a todos. Esta VM roda só o backend: núcleo
-pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android fica para outra máquina.
+pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android é feito em outra máquina.
 
 O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
 `README.md`; decisões e detalhes nas skills; o que está em aberto no `TODO.md`.
@@ -21,7 +21,10 @@ O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo vers
   (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos
   os chats. O bot responde a toda mensagem, de qualquer pessoa, sem menção.
 - Comandos do CLI `bot` em inglês (as mensagens de saída seguem em português).
-- Esta VM fica só com o backend. Nada de Android SDK, Gradle ou emulador aqui.
+- Esta VM fica só com o backend. Nada de Android SDK, Gradle ou emulador aqui; o app é feito em outra máquina.
+- Chats são criados, ramificados e arquivados só pelo app (mensagens de administração no gateway), nunca pelo CLI.
+- O sistema deve ser observável: toda mudança relevante no núcleo ou na memória registra o que for preciso para
+  avaliar custo, qualidade, cache e compactação.
 - Documentação do projeto: `README.md` (para humanos, com os diagramas Mermaid), este arquivo, as skills e o
   `TODO.md`. Sem CLAUDE.md, sem memória do Claude, sem arquivos de passagem.
 
