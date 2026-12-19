@@ -4,8 +4,9 @@
 // The tree is derived from pi-durable's transcript, which stays the source: the mem_ tables can be dropped and rebuilt.
 // It lives in our own tables, beside pi's in the same file, because hooks cannot commit pi documents.
 import type { Db } from "../db.ts";
+import { formatRange } from "../time.ts";
 import type { MemoryItem } from "./items.ts";
-import { byteLength, formatRange } from "./text.ts";
+import { byteLength } from "./text.ts";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS mem_nodes (
@@ -49,10 +50,8 @@ const nodeSize = (n: Pick<MemNode, "level">) => 2 ** n.level;
 
 export class MemoryTree {
 	readonly db: Db;
-	readonly timeZone: string;
-	constructor(db: Db, timeZone: string) {
+	constructor(db: Db) {
 		this.db = db;
-		this.timeZone = timeZone;
 	}
 	async init() {
 		await this.db.exec(SCHEMA);
@@ -208,10 +207,7 @@ export class MemoryTree {
 
 	renderNode(n: MemNode) {
 		const count = n.last_ord - n.first_ord + 1;
-		const meta =
-			count === 1
-				? formatRange(n.first_ts, n.last_ts, this.timeZone)
-				: `${formatRange(n.first_ts, n.last_ts, this.timeZone)} · ${count} msgs`;
+		const meta = count === 1 ? formatRange(n.first_ts, n.last_ts) : `${formatRange(n.first_ts, n.last_ts)} · ${count} msgs`;
 		return `#${n.id} [${meta}] ${n.text}`;
 	}
 

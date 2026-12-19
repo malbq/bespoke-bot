@@ -36,7 +36,6 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | Variável | Padrão |
 | --- | --- |
 | `BOT_NAME` | Bot (decidido: o bot se chama Bot) |
-| `BOT_TZ` | o fuso do sistema |
 | `BOT_DB` | /var/lib/bot/bot.sqlite |
 | `BOT_CREDENTIALS` | /var/lib/bot/credentials.json |
 | `BOT_KEY` | /var/lib/bot/noise.key |
@@ -81,6 +80,8 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
   conta: use-os só neste. Os commits usam o e-mail anônimo do GitHub.
 - **Testar com o modelo real:** `deploy/live-test.sh ["pergunta"]`. Usa a versão publicada e o login da produção, num
   banco temporário. Gasta um pouco da assinatura.
+- **Avaliar com o modelo real:** `deploy/eval.sh [vezes]` roda os casos de `server/scripts/eval.ts`, com nota automática,
+  no código local (antes de publicar). Use ao mudar um prompt, uma ferramenta ou o modelo. Gasta um pouco da assinatura.
 - **Administrar:** `bot <comando>`, de qualquer pasta, age sobre a produção.
 - **Logs e estado:** `journalctl -u bot`, `systemctl status bot`.
 - **Medidas:** `bot stats [dias]`. Para outras perguntas, consulte as tabelas `obs_*` com o `sqlite3` em modo só

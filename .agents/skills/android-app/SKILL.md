@@ -14,6 +14,8 @@ Decisões de escopo:
 - O app é o único lugar de gestão de chats: criar, ramificar, renomear, arquivar e ajustar instruções.
 - O app mostra o uso da assinatura do ChatGPT (mensagem `plan`): percentual e hora de renovação de cada janela, e de
   quando é a medida.
+- Fuso horário só na tela: o app guarda e troca instantes UTC, mostra no fuso do aparelho e informa esse fuso no
+  handshake. Uma busca por data converte o intervalo local para UTC antes de pedir.
 - Sem Play Integrity.
 - Sem respostas parciais: a resposta aparece inteira quando fica pronta (o bot mostra que está digitando).
 

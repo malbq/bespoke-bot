@@ -1,8 +1,11 @@
 // The messages between the app and the VM, the one definition both sides follow. The handshake and the rules around
 // them are in the app-protocol skill; a test keeps its list in step with these types.
 
-/** Noise msg1, app → VM. `after`: the last seq the app has; what came later follows the handshake. */
-export type Hello = { v: 1; pair?: string; label?: string; after?: number };
+/**
+ * Noise msg1, app → VM. `after`: the last seq the app has; what came later follows the handshake. `timeZone`: the
+ * device's, as an IANA name, so the bot knows what its person means by a time. Every time on the wire is UTC, in ms.
+ */
+export type Hello = { v: 1; pair?: string; label?: string; after?: number; timeZone?: string };
 
 export type ChatInfo = { id: string; title: string; parent: string | null };
 

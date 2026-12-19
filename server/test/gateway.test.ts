@@ -101,7 +101,6 @@ describe("gateway", () => {
 			models,
 			model: { provider: model.provider, modelId: model.id },
 			botName: "Zé",
-			timeZone: "America/Sao_Paulo",
 		});
 		server = generateKeyPair();
 		gateway = await Gateway.start({
@@ -250,6 +249,20 @@ describe("gateway", () => {
 		const b = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
 		assert.deepEqual((await b.next((m) => m.type === "plan")).windows, windows);
 		b.close();
+	});
+
+	it("keeps the device's time zone, if it is one", async () => {
+		const zone = async () => (await chatlog.people()).find((p) => p.name === "ana")?.time_zone;
+		for (const [sent, kept] of [
+			["America/Sao_Paulo", "America/Sao_Paulo"],
+			["Lua/Cratera", "America/Sao_Paulo"],
+			[undefined, "America/Sao_Paulo"],
+			["Asia/Tokyo", "Asia/Tokyo"],
+		]) {
+			const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, timeZone: sent });
+			assert.equal(await zone(), kept);
+			c.close();
+		}
 	});
 
 	it("survives any message a paired device can send", async () => {

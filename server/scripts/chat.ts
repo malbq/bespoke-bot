@@ -41,7 +41,7 @@ function print(line: string) {
 const listChats = (chats: ChatInfo[]) => print(`chats: ${chats.map((c) => `${c.id} (${c.title})`).join(", ")}`);
 
 ws.on("open", () => {
-	const hello: Hello = { v: 1, label: "terminal", ...(pair ? { pair } : {}) };
+	const hello: Hello = { v: 1, label: "terminal", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(pair ? { pair } : {}) };
 	ws.send(initiator.writeMessage1(Buffer.from(JSON.stringify(hello))));
 });
 ws.on("message", (data) => {
@@ -66,7 +66,7 @@ ws.on("message", (data) => {
 	if (m.type === "msg") {
 		// What was typed here is already on the screen.
 		if (!sent.has(m.id)) {
-			const time = new Date(m.ts).toLocaleTimeString("pt-BR", { timeZone: config.timeZone, timeStyle: "short" });
+			const time = new Date(m.ts).toLocaleTimeString("pt-BR", { timeStyle: "short" });
 			print(`[${m.chat} ${time}] ${m.author}: ${m.text}`);
 		}
 		send({ type: "ack", seq: m.seq });

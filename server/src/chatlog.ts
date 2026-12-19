@@ -90,8 +90,26 @@ export class ChatLog {
 		if (!/^[\p{L}\p{N}_-]{1,32}$/u.test(name) || name === BOT) throw new Error(`invalid name: ${name}`);
 		await this.db.run("INSERT OR IGNORE INTO chat_people (name, created_at) VALUES (?, ?)", name, Date.now());
 	}
+	/** Everyone, with the time zone of the device each one used last. */
 	people() {
-		return this.db.all<{ name: string }>("SELECT name FROM chat_people ORDER BY created_at");
+		return this.db.all<{ name: string; time_zone: string | null }>(
+			`SELECT name, (SELECT time_zone FROM chat_devices WHERE person = name AND revoked_at IS NULL AND time_zone IS NOT NULL
+			 ORDER BY last_seen_at DESC LIMIT 1) AS time_zone FROM chat_people ORDER BY created_at`,
+		);
+	}
+
+	/** The time zone of whoever wrote last in the chat: the one who is asking. */
+	async askerZone(chat: string): Promise<string | null> {
+		const last = await this.db.get<{ author: string }>(
+			"SELECT author FROM chat_messages WHERE chat = ? AND author != ? ORDER BY seq DESC LIMIT 1",
+			chat,
+			BOT,
+		);
+		return last === undefined ? null : this.zoneOf(last.author);
+	}
+	/** Where the person is, by the device used last; null when no device said. */
+	async zoneOf(person: string): Promise<string | null> {
+		return (await this.people()).find((p) => p.name === person)?.time_zone ?? null;
 	}
 
 	/** A one-time code of 8 digits, valid for `ttlMs`. Only its hash is stored. */
@@ -151,8 +169,14 @@ export class ChatLog {
 	async revokeDevice(id: string) {
 		return (await this.db.runCounted("UPDATE chat_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", Date.now(), id)) > 0;
 	}
-	async touchDevice(id: string) {
-		await this.db.run("UPDATE chat_devices SET last_seen_at = ? WHERE id = ?", Date.now(), id);
+	/** The device is here, in `timeZone` if it said so. */
+	async touchDevice(id: string, timeZone?: string) {
+		await this.db.run(
+			"UPDATE chat_devices SET last_seen_at = ?, time_zone = COALESCE(?, time_zone) WHERE id = ?",
+			Date.now(),
+			timeZone ?? null,
+			id,
+		);
 	}
 	async setFcmToken(id: string, token: string | null) {
 		await this.db.run("UPDATE chat_devices SET fcm_token = ? WHERE id = ?", token, id);

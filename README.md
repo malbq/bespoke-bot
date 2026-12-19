@@ -108,7 +108,6 @@ Configuração por variáveis de ambiente:
 | Variável | Padrão | Para quê |
 | --- | --- | --- |
 | `BOT_NAME` | `Bot` | Nome que o bot usa para si |
-| `BOT_TZ` | o fuso do sistema | Fuso para datas e lembretes |
 | `BOT_DB` | `/var/lib/bot/bot.sqlite` | Banco SQLite |
 | `BOT_CREDENTIALS` | `/var/lib/bot/credentials.json` | Token da assinatura (modo 0600) |
 | `BOT_KEY` | `/var/lib/bot/noise.key` | Chave estática Noise do servidor (criada no primeiro uso) |

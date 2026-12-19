@@ -21,8 +21,8 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Próximos passos
 
-1. **Avaliações (evals).** As medidas já mostram custo, cache, espera, compactações e falhas (`bot stats`). Falta
-   comparar a qualidade, com um conjunto fixo de casos e uma nota automática, rodado algumas vezes por variante:
+1. **Avaliações (evals).** As medidas já mostram custo, cache, espera, compactações e falhas (`bot stats`). O
+   `deploy/eval.sh` já tem os casos de data e hora. Faltam casos para comparar:
    - respostas do bot entre modelos e depois de uma compactação, e os prompts da persona e do compactor;
    - `AGENTS.md` e skills: o que não melhora o resultado de um agente de código, sai.
 

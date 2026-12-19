@@ -18,8 +18,6 @@ import { BOT, ChatLog, type ChatMessage, DEFAULT_CHAT } from "../src/chatlog.ts"
 import { Core, triggerTokens, viewCapBytes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
 
-const TZ = "America/Sao_Paulo";
-
 type Rig = { db: Db; chatlog: ChatLog; core: Core; faux: FauxProviderHandle; seen: ChatMessage[]; path: string };
 
 let dir: string;
@@ -45,7 +43,6 @@ async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRece
 		models,
 		model: { provider: model.provider, modelId: model.id },
 		botName: "Zé",
-		timeZone: TZ,
 		compaction:
 			options.keepRecentTokens === undefined
 				? undefined
@@ -93,20 +90,6 @@ function recording(into: string[][], answer: string): FauxResponseStep {
 	};
 }
 
-/** Wall time in TZ, as the model would write it, with seconds. */
-const localIso = (at: Date) =>
-	new Intl.DateTimeFormat("sv-SE", {
-		timeZone: TZ,
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-	})
-		.format(at)
-		.replace(" ", "T");
-
 describe("view cap", () => {
 	it("is half the compaction trigger, in bytes", () => {
 		assert.equal(triggerTokens(500_000), 360_000);
@@ -137,7 +120,7 @@ describe("core", () => {
 			r.seen.map((s) => s.text),
 			["Oi, Ana!"],
 		);
-		assert.match(contexts[0].at(-1)!, /^\[ana · \d{4}-\d{2}-\d{2} \d{2}:\d{2}\] oi$/);
+		assert.match(contexts[0].at(-1)!, /^\[ana · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\] oi$/);
 		assert.equal((await r.chatlog.pendingSubmissions()).length, 0);
 		await r.core.close();
 	});
@@ -217,7 +200,7 @@ describe("core", () => {
 	it("sets a reminder that fires in the chat and is recorded in the transcript", async () => {
 		const r = await rig();
 		await r.chatlog.addPerson("ana");
-		const local = localIso(new Date(Date.now() + 1_500));
+		const local = new Date(Date.now() + 1_500).toISOString();
 		r.faux.setResponses([
 			fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: local, texto: "Ana: tomar água" }), { stopReason: "toolUse" }),
 			fauxAssistantMessage(fauxText("Combinado.")),
@@ -237,10 +220,41 @@ describe("core", () => {
 		await r.core.close();
 	});
 
+	it("tells the model each person's time zone, and takes only instants", async () => {
+		const r = await rig();
+		await r.chatlog.addPerson("bia");
+		const device = await r.chatlog.pairDevice(await r.chatlog.createPairingCode("ana"), Buffer.alloc(32, 1), "teste");
+		await r.chatlog.touchDevice(device!.id, "America/Sao_Paulo");
+		let prompt = "";
+		r.faux.setResponses([
+			(context) => {
+				prompt = JSON.stringify(context);
+				return fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: "2099-01-01T09:00", texto: "sem fuso" }), {
+					stopReason: "toolUse",
+				});
+			},
+			fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: "2099-01-01T09:00-03:00", texto: "com fuso" }), {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Pronto."),
+		]);
+		await r.core.receive(await say(r, "ana", "me lembra às 9h"));
+		await until(async () => ((await botMessages(r)).some((m) => m.text === "Pronto.") ? true : undefined));
+		assert.match(prompt, /ana \(America\/Sao_Paulo, UTC-03:00\)/);
+		assert.match(prompt, /bia \(fuso desconhecido\)/);
+		assert.match(prompt, /\[ana · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}-03:00\] me lembra/);
+		const set = await r.db.all<{ text: string; at: number }>("SELECT text, at FROM chat_reminders");
+		assert.deepEqual(
+			set.map((x) => [x.text, x.at]),
+			[["com fuso", Date.UTC(2099, 0, 1, 12)]],
+		);
+		await r.core.close();
+	});
+
 	it("keeps a reminder across a restart", async () => {
 		const first = await rig();
 		await first.chatlog.addPerson("ana");
-		const local = localIso(new Date(Date.now() + 2_000));
+		const local = new Date(Date.now() + 2_000).toISOString();
 		first.faux.setResponses([
 			fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: local, texto: "reunião" }), { stopReason: "toolUse" }),
 			fauxAssistantMessage(fauxText("Marcado.")),

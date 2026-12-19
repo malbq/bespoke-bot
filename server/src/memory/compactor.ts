@@ -3,8 +3,9 @@
 // gets our view and never pi-durable's default summary.
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
+import { formatRange, formatTime } from "../time.ts";
 import type { MemoryItem } from "./items.ts";
-import { byteLength, formatRange, formatTime, truncateBytes } from "./text.ts";
+import { byteLength, truncateBytes } from "./text.ts";
 import { LINE_BYTES, type MemNode } from "./tree.ts";
 
 type CompactorModel = { provider: string; modelId: string };
@@ -21,12 +22,10 @@ Regras:
 export class Compactor {
 	readonly #models: () => Models;
 	readonly #model: CompactorModel | undefined;
-	readonly #timeZone: string;
 	readonly #report: Report;
-	constructor(models: () => Models, model: CompactorModel | undefined, timeZone: string, report: Report) {
+	constructor(models: () => Models, model: CompactorModel | undefined, report: Report) {
 		this.#models = models;
 		this.#model = model;
-		this.#timeZone = timeZone;
 		this.#report = report;
 	}
 
@@ -43,7 +42,7 @@ export class Compactor {
 		const input = items.map((item, i) => ({
 			i,
 			autor: item.author,
-			quando: formatTime(item.ts, this.#timeZone),
+			quando: formatTime(item.ts),
 			texto: truncateBytes(item.text, 24_000),
 		}));
 		const answer = await this.#ask(
@@ -75,7 +74,7 @@ export class Compactor {
 	/** One summary of two sibling nodes. */
 	async merge(a: MemNode, b: MemNode, run: CompactorRun): Promise<string> {
 		const fallback = truncateBytes(`${truncateBytes(a.text, LINE_BYTES / 2 - 2)} | ${b.text}`, LINE_BYTES);
-		const part = (n: MemNode) => `[${formatRange(n.first_ts, n.last_ts, this.#timeZone)}] ${n.text}`;
+		const part = (n: MemNode) => `[${formatRange(n.first_ts, n.last_ts)}] ${n.text}`;
 		const answer = await this.#ask(
 			`${LINE_RULES}\n\nJunte os dois trechos seguidos abaixo num só resumo de até 450 caracteres, em ordem cronológica, mantendo o nome de quem disse cada coisa. Responda só com o resumo.\n\n1) ${part(a)}\n2) ${part(b)}`,
 			"merge",

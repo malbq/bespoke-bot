@@ -40,9 +40,9 @@ import type { Db } from "./db.ts";
 import { Compactor, type Report } from "./memory/compactor.ts";
 import { createMemoryExtension } from "./memory/extension.ts";
 import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
-import { formatTime, parseLocalTime } from "./memory/text.ts";
 import { MemoryTree } from "./memory/tree.ts";
 import { Obs } from "./obs.ts";
+import { formatTime, offsetAt, parseInstant } from "./time.ts";
 
 type CoreOptions = {
 	db: Db;
@@ -53,7 +53,6 @@ type CoreOptions = {
 	compactorModel?: ModelRef;
 	thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 	botName: string;
-	timeZone: string;
 	/** Title of the first chat, created on first use. */
 	defaultChatTitle?: string;
 	/** Bytes the memory view may take. Default: half the compaction trigger (see `viewCapBytes`). */
@@ -135,12 +134,12 @@ export class Core {
 		};
 		options = { ...options, report };
 		const models = typeof options.models === "function" ? options.models : () => options.models as Models;
-		const { chatlog, timeZone, botName, db } = options;
+		const { chatlog, botName, db } = options;
 		const now = options.now ?? Date.now;
 
-		const tree = new MemoryTree(db, timeZone);
+		const tree = new MemoryTree(db);
 		await tree.init();
-		const compactor = new Compactor(models, options.compactorModel, timeZone, report);
+		const compactor = new Compactor(models, options.compactorModel, report);
 		await chatlog.addChat({ id: DEFAULT_CHAT, title: options.defaultChatTitle ?? "Geral" });
 
 		// Set once the Harness is open; tools and tasks run only after that.
@@ -197,7 +196,7 @@ export class Core {
 								model: [
 									{
 										role: "user",
-										content: `[${botName} · ${formatTime(message.ts, timeZone)}] (lembrete enviado por você) ${text}`,
+										content: `[${botName} · ${formatTime(message.ts)}] (lembrete enviado por você) ${text}`,
 										timestamp: message.ts,
 									},
 								],
@@ -220,16 +219,20 @@ export class Core {
 			name: "lembrete_criar",
 			description: "Marca um lembrete: na hora, o bot manda o texto neste chat. Use quando alguém pedir para ser lembrado de algo.",
 			parameters: obj({
-				quando: str({ description: `Data e hora ISO 8601 no fuso ${timeZone}, como 2026-12-20T09:00` }),
+				quando: str({
+					description:
+						"Data e hora com o deslocamento do fuso de quem pediu, como 2026-12-20T09:00-03:00, ou em UTC, como 2026-12-20T12:00Z",
+				}),
 				texto: str({ description: "O que lembrar, como será enviado, com o nome de quem pediu se for o caso" }),
 			}),
 			replay: "safe",
 			execute: async (args, api, ctx) => {
-				const at = parseLocalTime(args.quando, timeZone);
-				if (Number.isNaN(at)) return text("Data inválida; use ISO 8601, como 2026-12-20T09:00.", true);
-				if (at <= api.now()) return text(`Esse horário já passou (agora são ${formatTime(api.now(), timeZone)}).`, true);
+				const at = parseInstant(args.quando);
+				if (Number.isNaN(at)) return text("Data inválida; use data e hora com Z ou deslocamento, como 2026-12-20T09:00-03:00.", true);
 				const chat = await chatOf(api.conversationId);
 				if (chat === undefined) return text("Esta conversa não é de nenhum chat.", true);
+				const zone = await chatlog.askerZone(chat.id);
+				if (at <= api.now()) return text(`Esse horário já passou (agora são ${formatTime(api.now(), zone)}).`, true);
 				const taskId = await api.createTask(
 					Reminder,
 					{ chat: chat.id, text: args.texto.trim(), at },
@@ -244,7 +247,7 @@ export class Core {
 					args.texto.trim(),
 					api.now(),
 				);
-				return text(`Lembrete ${String(taskId)} marcado para ${formatTime(at, timeZone)}.`);
+				return text(`Lembrete ${String(taskId)} marcado para ${formatTime(at, zone)}.`);
 			},
 		});
 
@@ -259,7 +262,8 @@ export class Core {
 					chat?.id ?? "",
 				);
 				if (rows.length === 0) return text("Nenhum lembrete pendente.");
-				return text(rows.map((r) => `${r.task_id} · ${formatTime(r.at, timeZone)} · ${r.text}`).join("\n"));
+				const zone = chat === undefined ? null : await chatlog.askerZone(chat.id);
+				return text(rows.map((r) => `${r.task_id} · ${formatTime(r.at, zone)} · ${r.text}`).join("\n"));
 			},
 		});
 
@@ -288,15 +292,16 @@ export class Core {
 					"persona",
 					async (input) => {
 						const chat = await chatOf(input.conversationId);
-						const names = (await chatlog.people()).map((p) => p.name).join(", ") || "ninguém ainda";
-						// Only the day, so the prompt (and the provider's cache) changes once a day, not every request.
-						const today = formatTime(now(), timeZone).slice(0, 10);
+						const people = (await chatlog.people()).map((p) => {
+							const offset = p.time_zone === null ? undefined : offsetAt(p.time_zone, now());
+							return offset === undefined ? `${p.name} (fuso desconhecido)` : `${p.name} (${p.time_zone}, UTC${offset})`;
+						});
 						return [
-							`Você é ${botName}, o assistente de um grupo de pessoas: ${names}. Todos leem tudo o que se diz em cada chat.`,
+							`Você é ${botName}, o assistente de um grupo de pessoas: ${people.join(", ") || "ninguém ainda"}. Todos leem tudo o que se diz em cada chat.`,
 							chat ? `Este é o chat "${chat.title}".` : "",
-							`Cada mensagem chega como "[Autor · AAAA-MM-DD HH:MM] texto", no fuso ${timeZone}, e você responde a todas. Se chegaram várias desde a sua última resposta, responda numa só.`,
+							`Cada mensagem chega como "[Autor · hora] texto", e você responde a todas. Se chegaram várias desde a sua última resposta, responda numa só.`,
 							"Responda só com o texto da resposta, sem esse prefixo, em português, curto como num chat. Trate cada pessoa pelo nome quando for preciso deixar claro com quem fala.",
-							`Hoje é ${today}.`,
+							"Toda hora traz o deslocamento do fuso, como 2026-12-19T22:30-03:00 (Z é UTC). A hora de uma mensagem já está no fuso de quem a escreveu: é ela que define hoje, amanhã e agora para essa pessoa. Às ferramentas, passe sempre a hora com o mesmo deslocamento. Com as pessoas, fale na hora local de quem perguntou, sem mencionar fuso nem UTC. Se a mensagem vier com Z, o fuso da pessoa é desconhecido: pergunte, se fizer diferença.",
 						]
 							.filter(Boolean)
 							.join("\n");
@@ -549,7 +554,8 @@ export class Core {
 			messageId: message.id,
 			chat: message.chat,
 		};
-		const content = `[${message.author} · ${formatTime(message.ts, this.#options.timeZone)}] ${message.text}`;
+		const zone = await this.chatlog.zoneOf(message.author);
+		const content = `[${message.author} · ${formatTime(message.ts, zone)}] ${message.text}`;
 		const submission = await conversation.submit(
 			{ type: "input", content, entry: { kind: CHAT_ENTRY, data }, requestId: message.id, whenBusy: "steer" },
 			this.#context,

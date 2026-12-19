@@ -58,6 +58,16 @@ describe("architecture", () => {
 		only([], (f) => /API_KEY/.test(read(f)), "no API keys: the model runs on the subscription");
 	});
 
+	it("keeps time in UTC", () => {
+		const local =
+			/DateTimeFormat|toLocale(Date|Time)?String\(.*(Style|timeZone)|\.get(FullYear|Month|Date|Day|Hours|Minutes)\(|new Date\(\d+,/;
+		only(
+			["src/time.ts"],
+			(f) => local.test(read(f)),
+			"time is UTC; what a zone is needed for goes in time.ts, and showing local time is the app's job",
+		);
+	});
+
 	it("names every table by its owner", () => {
 		for (const f of src) {
 			for (const [, table] of read(f).matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)) {

@@ -26,7 +26,6 @@ core = await Core.open({
 	compactorModel: config.compactorModel,
 	thinkingLevel: config.thinkingLevel,
 	botName: config.botName,
-	timeZone: config.timeZone,
 	report: (message, error) => console.error(message, error ?? ""),
 });
 try {
@@ -42,7 +41,7 @@ try {
 	const reply = await answer;
 	console.log(`${config.model.modelId}, ${((Date.now() - started) / 1000).toFixed(1)} s: ${reply.text}`);
 	await core.harness.waitForIdle(BACKGROUND_CONTEXT);
-	console.log(`\n${await stats(db, 1, config.timeZone)}`);
+	console.log(`\n${await stats(db, 1)}`);
 	if (reply.id.startsWith("falha:")) process.exitCode = 1;
 } finally {
 	await core.close();

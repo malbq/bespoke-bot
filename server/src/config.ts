@@ -4,7 +4,6 @@ import type { ModelRef } from "@earendil-works/pi-durable";
 
 type Config = {
 	botName: string;
-	timeZone: string;
 	dbPath: string;
 	credentialsPath: string;
 	keyPath: string;
@@ -27,7 +26,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	if (!["minimal", "low", "medium", "high", "xhigh"].includes(thinking)) throw new Error(`BOT_THINKING: ${thinking}`);
 	return {
 		botName: env.BOT_NAME || "Bot",
-		timeZone: env.BOT_TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
 		dbPath: env.BOT_DB || "/var/lib/bot/bot.sqlite",
 		credentialsPath: env.BOT_CREDENTIALS || "/var/lib/bot/credentials.json",
 		keyPath: env.BOT_KEY || "/var/lib/bot/noise.key",

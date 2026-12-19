@@ -6,6 +6,7 @@ import { openDb } from "./db.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
 import { stats } from "./stats.ts";
+import { formatTime } from "./time.ts";
 
 const USAGE = `uso: bot <comando>
   login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
@@ -29,8 +30,7 @@ async function withChatLog<T>(work: (chatlog: ChatLog) => Promise<T>): Promise<T
 	}
 }
 
-const when = (ts: number | null) =>
-	ts === null ? "-" : new Date(ts).toLocaleString("pt-BR", { timeZone: config.timeZone, dateStyle: "short", timeStyle: "short" });
+const when = (ts: number | null) => (ts === null ? "-" : formatTime(ts));
 
 switch (command) {
 	case "login": {
@@ -91,7 +91,7 @@ switch (command) {
 		if (!(days > 0)) throw new Error("uso: bot stats [dias]");
 		const db = await openDb(config.dbPath);
 		try {
-			console.log(await stats(db, days, config.timeZone));
+			console.log(await stats(db, days));
 		} finally {
 			await db.close();
 		}

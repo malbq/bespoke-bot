@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS chat_devices (
 	acked_seq INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL,
 	last_seen_at INTEGER,
-	revoked_at INTEGER
+	revoked_at INTEGER,
+	time_zone TEXT
 );
 CREATE TABLE IF NOT EXISTS chat_pairing_codes (
 	code_hash TEXT PRIMARY KEY,
@@ -136,5 +137,9 @@ CREATE TABLE IF NOT EXISTS obs_limits (
 export async function openDb(path: string): Promise<Db> {
 	const db = await openNodeSqliteDatabase(path);
 	await db.exec(SCHEMA);
+	// Databases from before the column.
+	if (!(await db.all<{ name: string }>("PRAGMA table_info(chat_devices)")).some((c) => c.name === "time_zone")) {
+		await db.exec("ALTER TABLE chat_devices ADD COLUMN time_zone TEXT");
+	}
 	return db;
 }

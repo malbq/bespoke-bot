@@ -7,10 +7,9 @@ import { openDb } from "../src/db.ts";
 import { Compactor } from "../src/memory/compactor.ts";
 import { updateMemory } from "../src/memory/extension.ts";
 import { CHAT_ENTRY } from "../src/memory/items.ts";
-import { byteLength, formatTime, parseLocalTime, truncateBytes } from "../src/memory/text.ts";
+import { byteLength, truncateBytes } from "../src/memory/text.ts";
 import { LINE_BYTES, type MemNode, MemoryTree } from "../src/memory/tree.ts";
 
-const TZ = "America/Sao_Paulo";
 const words = fc.string({ unit: "grapheme", minLength: 1, maxLength: 900 }).filter((s) => s.trim() !== "");
 const author = fc.constantFrom("ana", "bia", "caio", "bot");
 /** Batches of messages, each one a compaction. */
@@ -20,12 +19,11 @@ type Entries = Parameters<typeof updateMemory>[2];
 async function build(batches: { author: string; text: string }[][], viewCapBytes: number, check: (b: Built) => Promise<void>) {
 	const db = await openDb(":memory:");
 	try {
-		const tree = new MemoryTree(db, TZ);
+		const tree = new MemoryTree(db);
 		await tree.init();
 		const compactor = new Compactor(
 			() => assert.fail("no model in this test"),
 			undefined,
-			TZ,
 			() => {},
 		);
 		const reports: string[] = [];
@@ -128,16 +126,6 @@ describe("text", () => {
 				const cut = truncateBytes(text, max);
 				assert.ok(byteLength(cut) <= max);
 				assert.ok(cut === text || (cut.endsWith("…") && text.startsWith(cut.slice(0, -1))), JSON.stringify(cut));
-			}),
-		);
-	});
-
-	it("reads back the local time it writes, in any zone", async () => {
-		const zone = fc.constantFrom(TZ, "UTC", "America/New_York", "Asia/Kolkata", "Australia/Lord_Howe");
-		await fc.assert(
-			fc.property(fc.integer({ min: 0, max: 4_000_000_000_000 }), zone, (ts, tz) => {
-				const written = formatTime(ts, tz);
-				assert.equal(formatTime(parseLocalTime(written, tz), tz), written);
 			}),
 		);
 	});

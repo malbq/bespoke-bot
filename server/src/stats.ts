@@ -1,7 +1,7 @@
 // The text of `bot stats`: what the obs_ tables say about the last days.
 import type { Db } from "./db.ts";
-import { formatTime } from "./memory/text.ts";
 import { lastLimits } from "./obs.ts";
+import { formatTime } from "./time.ts";
 
 const int = (n: number) => Math.round(n).toLocaleString("pt-BR");
 const seconds = (ms: number | null | undefined) =>
@@ -49,9 +49,9 @@ type Compaction = {
 	view_cap_bytes: number;
 };
 
-export async function stats(db: Db, days: number, timeZone: string, now = Date.now()): Promise<string> {
+export async function stats(db: Db, days: number, now = Date.now()): Promise<string> {
 	const since = now - days * 86_400_000;
-	const out: string[] = [`Últimos ${days} dias, até ${formatTime(now, timeZone)}`];
+	const out: string[] = [`Últimos ${days} dias, até ${formatTime(now)}`];
 	const section = (title: string, body: string) => out.push(`\n${title}\n${body}`);
 
 	const answers = await db.all<{ wait_ms: number; outcome: string }>("SELECT wait_ms, outcome FROM obs_answers WHERE ts >= ?", since);
@@ -116,7 +116,7 @@ export async function stats(db: Db, days: number, timeZone: string, now = Date.n
 					compactions
 						.slice(0, 10)
 						.map((c) => [
-							`${formatTime(c.ts, timeZone)} · ${c.chat}`,
+							`${formatTime(c.ts)} · ${c.chat}`,
 							`${c.reason}${c.blocking ? " (segurou)" : ""}`,
 							seconds(c.duration_ms),
 							c.context_tokens === null ? "-" : int(c.context_tokens),
@@ -147,9 +147,9 @@ export async function stats(db: Db, days: number, timeZone: string, now = Date.n
 	const limits = await lastLimits(db);
 	if (limits !== undefined) {
 		const window = (p: number, minutes: number, reset: number) =>
-			`${minutes >= 1440 ? `${minutes / 1440} dias` : `${minutes / 60} h`}: ${now >= reset ? "renovada desde a última medida" : `${p}% (renova ${formatTime(reset, timeZone)})`}`;
+			`${minutes >= 1440 ? `${minutes / 1440} dias` : `${minutes / 60} h`}: ${now >= reset ? "renovada desde a última medida" : `${p}% (renova ${formatTime(reset)})`}`;
 		section(
-			`Uso da assinatura${limits.plan ? ` (${limits.plan})` : ""}, medido em ${formatTime(limits.ts, timeZone)}`,
+			`Uso da assinatura${limits.plan ? ` (${limits.plan})` : ""}, medido em ${formatTime(limits.ts)}`,
 			`  janela de ${window(limits.short_percent, limits.short_minutes, limits.short_reset_at)}\n  janela de ${window(limits.long_percent, limits.long_minutes, limits.long_reset_at)}`,
 		);
 	}
@@ -167,7 +167,7 @@ export async function stats(db: Db, days: number, timeZone: string, now = Date.n
 			`${title}: ${rows.length}`,
 			rows
 				.slice(0, 5)
-				.map((e) => `  ${formatTime(e.ts, timeZone)}  ${e.detail}`)
+				.map((e) => `  ${formatTime(e.ts)}  ${e.detail}`)
 				.join("\n"),
 		);
 	}

@@ -72,19 +72,28 @@ Código nosso sobre as tarefas duráveis do pi-durable, não um recurso pronto.
 
 ## Prompt e modelo
 
-- Seção `persona`: nome (`BOT_NAME`), pessoas, título do chat, "responde a todas" e a data (só o dia; nada de hora,
-  para não quebrar o cache).
+- Seção `persona`: nome (`BOT_NAME`), pessoas, título do chat e "responde a todas".
 - Settings: `afterFailedRun: "continue"`, `identity: { attribution: null }`.
 - Compactação via `compaction.modelOverrides`: gatilho min(360K, 80% da janela), `reserveTokens` = janela − gatilho,
   keepRecent 40K, background 30K.
 - Modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm janela de 500K; os outros, 272K.
+
+## Tempo (`src/time.ts`)
+
+- Tudo é UTC: banco, memória, pesquisa, `bot stats`. Não há fuso configurado.
+- A exceção é a borda com a pessoa: a hora de cada mensagem dela, e a resposta das ferramentas de lembrete, levam o
+  deslocamento do fuso dela (`2026-12-19T22:30-03:00`). É o mesmo instante, sem conta a fazer. Com a hora só em UTC, o
+  gpt-6-luna errou o dia de quase todo lembrete pedido depois das 21h em São Paulo (`deploy/eval.sh`).
+- As ferramentas só aceitam data e hora com `Z` ou deslocamento (`2026-12-20T09:00-03:00`), e `parseInstant` converte.
+  Hora sem deslocamento é recusada, com a explicação para o modelo.
+- O fuso de cada pessoa vem do último aparelho que ela usou (`chat_devices.time_zone`) e aparece na `persona`.
+- A `persona` não traz a data: ela vem na hora de cada mensagem, e o cache do prompt não quebra à meia-noite.
 
 ## Memória (`src/memory/`)
 
 Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
 
 - O hook `beforeCompact` transforma a parte compactada em itens e nós da árvore (`mem_*`).
-- A ferramenta `memoria_buscar` lê as datas no fuso do bot (`parseLocalTime` em `text.ts`), não no do processo.
 - `copyUntil(from, to, atEntry)` copia os nós que terminam até a entrada e desmarca `merged` dos nós cujo pai não
   veio junto.
 - Teto da view: metade do gatilho da compactação, em bytes a 3 por token (`viewCapBytes(triggerTokens(window))` em

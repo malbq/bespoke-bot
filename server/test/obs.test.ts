@@ -13,7 +13,6 @@ import { openDb } from "../src/db.ts";
 import { planLimits } from "../src/models.ts";
 import { quantile, stats } from "../src/stats.ts";
 
-const TZ = "America/Sao_Paulo";
 let dir: string;
 before(async () => {
 	dir = await mkdtemp(join(tmpdir(), "bot-obs-"));
@@ -39,7 +38,6 @@ async function rig(name: string, options: { viewCapBytes?: number; compactor?: b
 		model,
 		compactorModel: options.compactor ? model : undefined,
 		botName: "Zé",
-		timeZone: TZ,
 		viewCapBytes: options.viewCapBytes,
 		// Without it, the production settings apply: the 360K trigger of a 500K window.
 		compaction:
@@ -122,7 +120,7 @@ describe("observability", () => {
 		for (const table of ["obs_requests", "obs_tools", "obs_answers", "obs_events", "obs_compactions"]) {
 			assert.doesNotMatch(JSON.stringify(await r.db.all(`SELECT * FROM ${table}`)), /segredo/, table);
 		}
-		const text = await stats(r.db, 7, TZ);
+		const text = await stats(r.db, 7);
 		assert.match(text, /1 de 2; espera/);
 		assert.match(text, /faux-1 \(medium\) · respostas/);
 		assert.match(text, /lembretes\s+1\s+0/);
@@ -166,7 +164,7 @@ describe("observability", () => {
 		assert.equal(c.fallbacks, 1 + (c.merges as number) - 1);
 		assert.ok(r.reports.some((m) => /not JSON/.test(m)));
 		assert.doesNotMatch(JSON.stringify(await r.db.all("SELECT * FROM obs_events")), /isto não/);
-		assert.match(await stats(r.db, 7, TZ), /1; 0 seguraram uma resposta; 0 falharam; \d+ textos cortados/);
+		assert.match(await stats(r.db, 7), /1; 0 seguraram uma resposta; 0 falharam; \d+ textos cortados/);
 		await r.core.close();
 	});
 
@@ -187,7 +185,7 @@ describe("observability", () => {
 
 	it("shows nothing but zeros on an empty database", async () => {
 		const db = await openDb(join(dir, "empty.sqlite"));
-		assert.match(await stats(db, 7, TZ), /Mensagens respondidas\n {2}nenhuma/);
+		assert.match(await stats(db, 7), /Mensagens respondidas\n {2}nenhuma/);
 		await db.close();
 	});
 

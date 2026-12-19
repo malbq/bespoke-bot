@@ -7,8 +7,10 @@ pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android 
 O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
 `README.md`; decisões e detalhes nas skills; o que está em aberto no `TODO.md`.
 
-Se existir `AGENTS.local.md`, leia-o antes de começar: tem os dados desta instalação (máquinas, rede, contas, pessoas).
-Ele fica fora do git, e nada dele vai para arquivo versionado nem para mensagem de commit.
+Os dados desta instalação (máquinas, rede, contas, pessoas) ficam no arquivo importado abaixo, fora do git. Nada dele vai
+para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por causa deste import.
+
+@AGENTS.local.md
 
 ## Regras do projeto
 
@@ -25,6 +27,8 @@ Ele fica fora do git, e nada dele vai para arquivo versionado nem para mensagem 
 - Nada de chat privado. Hoje há um chat (`geral`), mas o sistema fica pronto para vários: chats especializados
   (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos
   os chats. O bot responde a toda mensagem, de qualquer pessoa, sem menção.
+- O tempo é UTC em todo lugar: banco, modelo, pesquisa. Fuso só serve para mostrar na tela do app e para entender o que
+  uma pessoa quis dizer com "amanhã às 9h"; converta para UTC na entrada.
 - Comandos do CLI `bot` em inglês (as mensagens de saída seguem em português).
 - Rode você tudo o que der (instalar, testar, publicar, ler logs, gerar códigos) e peça só o que depende do dono do
   projeto, com uma ação simples.
@@ -69,6 +73,9 @@ cd server && npm run check   # lint, tipos e testes
 ```
 
 Ao terminar, mostre a prova: o resultado do comando, do teste ou do `bot stats`, não só a descrição da mudança.
+
+Mudou prompt, ferramenta do bot ou modelo? Rode `deploy/eval.sh` (casos fixos no modelo real) antes de publicar, e
+transforme cada erro de comportamento do bot num caso novo.
 
 `deploy/deploy.sh` repete tudo numa cópia limpa do commit, procura dados pessoais e publica. `deploy/live-test.sh`
 confere o modelo real num banco temporário. O `deploy/check-private.sh` também roda antes de cada `git push`; num clone

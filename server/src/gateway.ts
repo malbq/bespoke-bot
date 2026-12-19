@@ -7,6 +7,7 @@ import type { Core } from "./core.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, MAX_MESSAGE, NoiseError, Responder, type Transport } from "./noise.ts";
 import type { ChatInfo, ClientMessage, Hello, ServerMessage, Welcome } from "./protocol.ts";
+import { offsetAt } from "./time.ts";
 
 type GatewayOptions = {
 	core: Core;
@@ -187,7 +188,8 @@ export class Gateway {
 				return refuse("bad_code");
 			}
 		}
-		await chatlog.touchDevice(device.id);
+		const zone = str(hello.timeZone, 64);
+		await chatlog.touchDevice(device.id, zone !== undefined && offsetAt(zone, Date.now()) !== undefined ? zone : undefined);
 		const { message, transport } = answer({
 			ok: true,
 			person: device.person,

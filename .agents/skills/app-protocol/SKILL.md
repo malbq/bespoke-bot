@@ -24,11 +24,13 @@ completa. Código: `server/src/gateway.ts` (servidor), `server/src/noise.ts` (No
 
 ## Handshake
 
-msg1 (app → VM), payload JSON: `{ v: 1, pair?, label?, after? }`
+msg1 (app → VM), payload JSON: `{ v: 1, pair?, label?, after?, timeZone? }`
 
 - `pair`: código de pareamento de 8 dígitos (gerado por `bot pair <pessoa>`, vale 10 min, uso único; só o hash é
   gravado). Com código válido, a chave do aparelho fica registrada para a pessoa; `label` nomeia o aparelho.
 - Sem `pair`, a chave precisa já estar registrada e não revogada.
+- `timeZone`: fuso do aparelho, nome IANA (`America/Sao_Paulo`). O bot o usa para entender "amanhã às 9h". O app
+  reconecta quando o fuso do aparelho muda. Nome inválido é ignorado.
 - `after`: último `seq` que o app tem; o backlog a partir dali vem logo depois do handshake.
 
 msg2 (VM → app):
@@ -39,7 +41,8 @@ msg2 (VM → app):
 
 ## Mensagens depois do handshake
 
-JSON cifrado, sempre com campo `type`.
+JSON cifrado, sempre com campo `type`. Todo horário é um instante UTC em ms; o app converte para o fuso do aparelho só
+na hora de mostrar.
 
 App → VM:
 

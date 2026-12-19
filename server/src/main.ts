@@ -30,7 +30,6 @@ core = await Core.open({
 	compactorModel: config.compactorModel,
 	thinkingLevel: config.thinkingLevel,
 	botName: config.botName,
-	timeZone: config.timeZone,
 	report: log,
 });
 const gateway = await Gateway.start({

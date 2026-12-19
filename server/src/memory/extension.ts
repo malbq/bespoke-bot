@@ -2,9 +2,9 @@
 import { CompactionTask, defineExtension, defineTool, hook, LiveDoc, section } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Obs } from "../obs.ts";
+import { parseInstant } from "../time.ts";
 import type { Compactor, CompactorRun, Report } from "./compactor.ts";
 import { itemsOf } from "./items.ts";
-import { parseLocalTime } from "./text.ts";
 import type { MemoryTree } from "./tree.ts";
 
 type MemoryOptions = {
@@ -79,16 +79,22 @@ export function createMemoryExtension(options: MemoryOptions) {
 		name: "memoria_buscar",
 		description: "Procura mensagens antigas desta conversa por período e, se quiser, por um trecho de texto. Devolve as linhas originais.",
 		parameters: obj({
-			de: str({ description: "Início, data ou data e hora ISO 8601, como 2026-12-01 ou 2026-12-01T10:00" }),
+			de: str({
+				description:
+					"Início: data e hora com Z ou com o deslocamento de quem pediu. Um dia inteiro começa à meia-noite da pessoa, como 2026-12-01T00:00-03:00",
+			}),
 			ate: opt(str({ description: "Fim, no mesmo formato; padrão: agora" })),
 			texto: opt(str({ description: "Trecho que a mensagem contém" })),
 			limite: opt(int({ minimum: 1, maximum: 100 })),
 		}),
 		execute: async (args, api) => {
-			const from = parseLocalTime(args.de, tree.timeZone);
-			const to = args.ate ? parseLocalTime(args.ate.length === 10 ? `${args.ate}T23:59:59` : args.ate, tree.timeZone) : api.now();
+			const from = parseInstant(args.de);
+			const to = args.ate ? parseInstant(args.ate) : api.now();
 			if (Number.isNaN(from) || Number.isNaN(to))
-				return { output: [{ type: "text", text: "Data inválida; use ISO 8601." }], isError: true };
+				return {
+					output: [{ type: "text", text: "Data inválida; use data e hora com Z ou deslocamento, como 2026-12-01T00:00-03:00." }],
+					isError: true,
+				};
 			const found = await tree.search(String(api.conversationId), from, to, args.texto, args.limite ?? 40);
 			const text = found.length === 0 ? "Nada encontrado." : found.map((n) => `${tree.renderNode(n)}\n  ${n.full_text ?? ""}`).join("\n");
 			return { output: [{ type: "text", text }] };
