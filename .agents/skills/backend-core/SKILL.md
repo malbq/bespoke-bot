@@ -38,8 +38,7 @@ Cada chat é uma conversa pi-durable com memória própria.
   `tree.copyUntil`. O ramo herda as instruções da origem.
 - `setInstructions`. `onChats` avisa quando a lista muda.
 - Na abertura, toda conversa recebe modelo, nível de raciocínio e instruções (`#syncAgents`).
-- Ainda não há como criar chats de fora: o CLI não abre o Harness. Opções no doc: admin pelo gateway ou socket
-  local de controle. `archiveChat` existe, sem uso.
+- Ainda não há como criar chats de fora: o CLI não abre o Harness. Opções em `TODO.md`. `archiveChat` existe, sem uso.
 
 ## Entrada
 

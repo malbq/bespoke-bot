@@ -3,10 +3,14 @@
 Chat em grupo com um agente persistente (pi-durable) que responde a todos. Esta VM roda só o backend: núcleo
 pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android fica para outra máquina.
 
+O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
+`README.md`; decisões e detalhes nas skills; o que está em aberto no `TODO.md`.
+
 ## Regras do projeto
 
 - Responder em português.
-- Registrar decisões sozinho, sem perguntar.
+- Registrar decisões sozinho, sem perguntar: na skill certa (ou aqui, se valer para toda conversa), tirando o item
+  do `TODO.md`.
 - Não terminar respostas perguntando o que foi decidido.
 - Pedir logins e chaves (Cloudflare, Firebase) em vez de inventar. Nunca pedir token no chat: o token só
   existe no arquivo de credenciais (0600).
@@ -18,8 +22,8 @@ pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android 
   os chats. O bot responde a toda mensagem, de qualquer pessoa, sem menção.
 - Comandos do CLI `bot` em inglês (as mensagens de saída seguem em português).
 - Esta VM fica só com o backend. Nada de Android SDK, Gradle ou emulador aqui.
-- Documentação do projeto: só este arquivo e as skills. Sem README, sem CLAUDE.md, sem memória do Claude, sem
-  arquivos de passagem.
+- Documentação do projeto: `README.md` (para humanos, com os diagramas Mermaid), este arquivo, as skills e o
+  `TODO.md`. Sem CLAUDE.md, sem memória do Claude, sem arquivos de passagem.
 
 ## Onde está cada coisa
 
@@ -45,4 +49,6 @@ Os testes usam o provider `faux` do pi-ai; nada chama modelo de verdade.
 - `app-protocol`: protocolo entre app e VM (Noise, handshake, mensagens, limites, pareamento).
 - `backend-core`: núcleo, chats e ramos, memória, entrega, lembretes, compactação, notas da API do pi-durable,
   padrões de teste.
+- `architecture`: arquitetura e o porquê das escolhas (backend, memória, infraestrutura), riscos e fontes.
+- `android-app`: decisões do app Android (Kotlin, distribuição, Keystore, noise-java, FCM).
 - `vm-ops`: a VM, acesso, serviço e systemd, CLI `bot`, configuração, login do ChatGPT.

@@ -1,0 +1,65 @@
+---
+name: android-app
+description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, distribuição pelo teste interno do Google Play, chave do aparelho no Keystore, noise-java, conexão pelo Cloudflare Tunnel, FCM). Também explica por que Telegram, Matrix, WhatsApp, Slack e Discord ficaram de fora. Use ao começar ou mexer no app, ou ao discutir como as pessoas falam com o bot.
+---
+
+# App Android
+
+O app ainda não existe. Ele não é feito nesta VM: nada de Android SDK, Gradle ou emulador aqui. O protocolo que ele
+fala está na skill `app-protocol`.
+
+## Direção: app próprio, nativo em Kotlin, sem Expo
+
+Dá acesso às APIs nativas e ao push, e as mensagens não passam por nenhum serviço de chat de terceiros.
+
+Alternativas que ficaram de fora:
+
+- **Telegram:** o mais simples de montar, mas as mensagens passam pelos servidores dele sem criptografia de ponta a ponta.
+- **Slack e Discord:** muito mais do que um chat em grupo precisa.
+- **Matrix:** tem apps prontos com E2E, mas exige manter um homeserver, e o bot teria de lidar com a criptografia
+  do Matrix.
+- **WhatsApp:** a API oficial pede conta Business e cobra por alguns tipos de mensagem; a integração não oficial pode
+  ter o número bloqueado.
+
+## Distribuição
+
+Teste interno do Google Play, sem loja pública. A regra dos 12 testadores por 14 dias só vale para publicar em
+produção numa conta pessoal criada depois de 13/11/2023.
+
+## Conexão
+
+- WebSocket para um hostname no Cloudflare Tunnel. A VM só faz conexões de saída.
+- Sem Cloudflare Access na frente. O Bot Fight Mode fica desligado na zona, porque bloqueia clientes que não são
+  navegador; no lugar dele, uma regra de rate limiting no WAF.
+- A Cloudflare fecha conexões de vez em quando. O app reconecta e pede o que falta a partir do último `seq` recebido
+  (`after` no handshake ou `sync`).
+
+## Quem pode entrar
+
+- Cada aparelho gera um par X25519, a chave estática Noise do app. Ela fica cifrada por uma chave AES do Android
+  Keystore, que não sai do aparelho.
+- Pareamento: alguém roda `bot pair <pessoa>` na VM pelo SSH e digita o código no app. O app manda a chave pública
+  dentro da sessão Noise, e o gateway a grava com o nome da pessoa.
+- Revogar um aparelho: `bot revoke <id>` na VM.
+
+## Criptografia
+
+- Noise IK sobre o WebSocket já é ponta a ponta, porque as pontas são o app e a VM. A Cloudflare só vê bytes
+  cifrados. Não precisa de ratchet como o do Signal.
+- Protocolo: `Noise_IK_25519_ChaChaPoly_SHA256`.
+- No app: [`org.signal.forks:noise-java`](https://github.com/signalapp/noise-java) (MIT, no Maven Central). Outras
+  opções:
+  - [java-noise](https://github.com/jchambers/java-noise): cobre a revisão 34, mas não está publicado e precisa do
+    BouncyCastle para X25519;
+  - [noise-kotlin](https://github.com/sander/noise-kotlin): você fornece a criptografia;
+  - [o que o Conscrypt oferece](https://github.com/google/conscrypt/blob/master/CAPABILITIES.md).
+- O servidor já bate byte a byte com o vetor do cacophony (`server/test/fixtures/`). O app precisa passar no mesmo
+  teste.
+
+## Entrega e push
+
+- O gateway sabe até onde cada aparelho confirmou (`ack`).
+- Aparelho online recebe pelo WebSocket.
+- Aparelho offline recebe um push de alta prioridade do FCM: API HTTP v1, chamada direto, sem firebase-admin, até
+  4 KB. O app acorda, conecta e busca o resto.
+- É o modelo dos apps de mensagem: quem está offline recebe quando o push chega ou quando abre o app.

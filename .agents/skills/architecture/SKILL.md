@@ -1,0 +1,190 @@
+---
+name: architecture
+description: Arquitetura do bot e o porquê das escolhas. Cobre por que pi-durable e não opencode, Hermes, OpenClaw ou fx; o desenho da memória UniiChat (linhas, árvore, view, corte, tamanhos, o que o compactor preserva); a infraestrutura; os riscos conhecidos; e as fontes. Use antes de mudar uma decisão de desenho, para explicar por que algo é como é, ou ao mexer nos tamanhos da compactação.
+---
+
+# Arquitetura e decisões
+
+## Resumo
+
+O bot roda numa VM Debian. As pessoas do grupo conversam com ele por um app Android próprio, que
+chega à VM por um Cloudflare Tunnel. Na VM:
+
+- um gateway faz a criptografia e entrega as mensagens;
+- um núcleo pi-durable guarda tudo em SQLite e monta o contexto com uma view de resumos, no estilo UniiChat, mais as
+  mensagens recentes inteiras.
+
+| Área | Escolha |
+| --- | --- |
+| Backend | pi-durable, com a versão fixada, no mesmo processo que o gateway. Node 24, TypeScript rodando direto, sem build. |
+| Memória | A compactação do pi-durable fica ligada, mas o resumo é nosso (detalhes em Memória). |
+| Chat | App Android nativo em Kotlin, sem Expo, distribuído pelo teste interno do Google Play. Cada aparelho tem uma chave. A conexão é WebSocket com Noise IK. Quem está offline recebe push pelo FCM. Ver a skill `android-app`. |
+| Infraestrutura | VM pequena, nenhuma porta aberta, SSH só pela VPN, SQLite com backup diário. |
+
+Sobre a memória: quando o contexto passa do gatilho, o hook `beforeCompact` transforma as mensagens mais antigas em
+linhas, funde resumos se a view passar do teto e devolve a view como resumo.
+
+## Diagrama
+
+Os diagramas (arquitetura e contexto do modelo) estão no `README.md`, em Mermaid. Mude-os lá quando o desenho mudar.
+
+Caminho de uma mensagem:
+
+1. O app manda a mensagem pela sessão Noise. O gateway decifra e sabe quem escreveu pela chave do aparelho.
+2. O gateway grava a mensagem no log com um `seq` e a manda aos outros aparelhos: pelo WebSocket, para quem está
+   online; por push do FCM, para quem está offline, e o app então conecta e busca o que falta.
+3. O núcleo recebe a mensagem com `submit`, tendo o id da mensagem como `requestId`, para um reenvio não virar
+   duplicata.
+4. Quando o contexto passa do gatilho, o pi-durable chama o `beforeCompact`, e a memória troca as mensagens mais
+   antigas pela view atualizada. Com `backgroundTokens`, a compactação começa um pouco antes do gatilho, em segundo
+   plano, e a resposta não espera o compactor.
+5. O hook `afterRun` grava a resposta no log, e o gateway a entrega como qualquer outra mensagem.
+
+## Backend: por que pi + pi-durable
+
+O pi deixa trocar o compaction por uma extensão, não carrega instruções de código por baixo e é leve. O pi-durable
+acrescenta o que um bot de grupo precisa e o pi sozinho não tem:
+
+- fila de mensagens;
+- retomada depois de uma queda;
+- lembretes que sobrevivem a reinício.
+
+| Opção | Troca o compaction? | Bom para bot de grupo? | Por que ficou de fora |
+| --- | --- | --- | --- |
+| **pi + pi-durable** | Sim: `beforeCompact` devolve a nossa view | Sim: fila, `whenBusy`, `requestId`, retomada | Escolhida. É experimental; a API ainda muda |
+| pi sozinho | Sim: `session_before_compact` e evento `context` | Parcial: o pi-chat é novo e se diz "slop" | Sem fila nem retomada |
+| opencode 2.0 | Sim: hooks `compaction` e `context` no plugin V2 | Fraco: API gira em torno de pasta, worktree, revert | Feito para código; soma prompt de projeto e skills; pesado (~1,7 GB) |
+| Hermes Agent | Sim: plugin `ContextEngine` | Sim: gateway para vários mensageiros | Python; MEMORY.md e USER.md dele seguem ativos |
+| OpenClaw | Parcial, por cima do SDK do pi | Sim: mais de 20 canais | Muita coisa pronta para desligar |
+| fx (Vercel) | Não: compacta sozinho em 80% | Não: sem API HTTP pública | Versão 0.0.x, agente de código |
+| AI SDK / eve | Não: só ajusta `thresholdPercent` | Parcial | Laço e memória do zero |
+
+Como o pi-durable entra:
+
+- É uma biblioteca, não um servidor. Roda no mesmo processo do gateway (Node 24; o pi-durable pede 22.19+), com a
+  versão 1.10.0 fixada.
+- Toda mensagem, de qualquer pessoa, entra como `input` com `whenBusy: "steer"`, o autor junto e `requestId` = id da
+  mensagem.
+- `submission.wait()` devolve a resposta pronta, sem streaming. O documento `pi.live`, com respostas parciais, é
+  opcional e não é usado.
+- Lembretes usam timer durável do pi-durable e saem pelo mesmo caminho de entrega.
+- Armazenamento: SQLite numa conexão só, com as tabelas `pi_`, `chat_` e `mem_` e um escritor só. O formato JSONL
+  guarda todo o histórico na RAM, por isso ficou de fora.
+
+O que o pi-durable **não** resolve:
+
+- Não garante que um efeito externo aconteça uma vez só depois de uma queda. Ele só reexecuta ferramentas marcadas
+  com `replay: "safe"`.
+- Não autentica quem manda a mensagem; isso é trabalho do gateway.
+
+## Memória: o modelo do UniiChat dentro da compactação
+
+Em vez de resumir a conversa inteira quando ela enche:
+
+- cada mensagem que sai da janela recente vira uma linha curta;
+- linhas antigas viram resumos de resumos;
+- a view nunca passa de um teto.
+
+O OptMem usa a mesma árvore para notas; aqui ela vale para a conversa toda.
+
+1. **Linhas.** Cada mensagem vira uma linha de até 512 bytes, com data, autor e texto. Isso vale também para chamadas
+   de ferramenta e seus resultados. O texto completo fica no transcript.
+2. **Árvore.** Duas linhas vizinhas antigas viram um resumo; dois resumos vizinhos viram outro acima. A árvore é
+   binária, e cada nó sabe de quais linhas veio.
+3. **View.** É o resumo que a compactação devolve: resumos de nível alto para o passado distante e linhas inteiras
+   para o mais novo. Cresce até o teto e fica nele.
+4. **Corte.** Acima do teto, pares de resumos irmãos são fundidos só até a view caber de novo (o UniiChat corta até a
+   metade).
+   - A prioridade é do par mais velho em relação ao próprio tamanho: a distância até o fim dividida pelo tamanho de
+     cada resumo.
+   - Em empate, vai o mais antigo.
+   - Só irmãos do mesmo tamanho se juntam.
+5. **Compactor.** Uma mensagem que cabe em 512 bytes vira linha literal, sem modelo, e o autor não se perde.
+   - Um modelo mais barato escreve só as linhas longas e os resumos.
+   - Se ele falhar, o texto é cortado.
+   - Uma linha que não começa com o nome do autor é descartada.
+6. **Zoom.** O modelo tem ferramentas para abrir um resumo nos filhos e para buscar por data (`memoria_buscar`).
+
+O que o modelo vê a cada chamada está no segundo diagrama do `README.md`. Há três registros:
+
+- O log do chat só entrega mensagens aos aparelhos.
+- O transcript guarda tudo o que o bot viu e fez.
+- Linhas e árvore derivam do transcript e são o que a memória usa.
+
+A view só muda numa compactação, então o cache do prompt vale de uma compactação até a próxima.
+
+### Tamanhos (ponto de partida, ajustar depois de medir)
+
+Valem para os modelos de 500K da assinatura do ChatGPT.
+
+| Item | Valor |
+| --- | --- |
+| Gatilho da compactação | 360K tokens (`reserveTokens` 140K num modelo de 500K); no código, min(360K, 80% da janela) |
+| Prompt do sistema | ~20K |
+| Teto da view | ~150K, medido em bytes com margem (`viewCapBytes` 450000), porque os tokenizadores diferem |
+| Mensagens recentes | de 40K (`keepRecentTokens`) a 190K |
+| Folga entre compactações | ~150K, uns 50 turnos de 3K |
+
+Mais folga significa menos quebras de cache. Enquanto a view não chega ao teto, a compactação só acrescenta linhas no
+fim dela, e o começo do cache continua valendo.
+
+Com teto de 150K, o contexto médio fica perto de 285K. A alternativa, view de 240K com folga de 60K, daria 330K e
+quebraria o cache a cada 20 turnos.
+
+Janelas dos modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm 500K, com saída de 128K. Os outros, como
+gpt-6-astra e gpt-6-luna, têm 272K, e os tamanhos acima teriam de cair.
+
+### O que o compactor preserva, em ordem
+
+1. As palavras das pessoas, com quem disse o quê: pedidos, decisões, datas, preferências.
+2. Efeitos que duram e falhas: lembrete marcado, compra feita, algo que deu errado.
+3. O que foi descoberto e o que ficou em aberto.
+4. Passos de ferramenta, por último.
+
+### Decisões
+
+- **Autor em cada linha e em cada resumo.** "Ela prefere X" não pode virar "preferimos X".
+- **A árvore é derivada.** O transcript é a fonte. A árvore fica em `mem_nodes` e pode ser reconstruída se o formato
+  mudar. Ela não usa `defineDoc()`, porque o `beforeCompact` não pode fazer commit.
+- **Vários chats, sem privado.** Cada chat é uma conversa própria, com memória separada.
+  - Um chat especializado tem instruções próprias.
+  - Uma ramificação é um fork a partir de uma mensagem: herda o histórico e a memória até ali.
+  - Toda pessoa pareada lê todos os chats; essa regra fica num ponto só (`canRead`).
+  - O bot responde a toda mensagem, e o que chega enquanto ele responde entra na mesma resposta.
+- Ferramentas, no começo, são só memória (zoom e busca por data) e lembretes. Sem bash e sem acesso a arquivos:
+  menos coisa para dar errado num bot que lê mensagens de várias pessoas.
+
+## Infraestrutura
+
+| Item | Escolha | Por quê |
+| --- | --- | --- |
+| VM | Debian 13, 2 vCPUs, 3 GiB de RAM, 20 GiB | Um processo Node usa pouco |
+| Rede | Nenhuma porta aberta; o app chega por Cloudflare Tunnel; saída HTTPS para o modelo e para o FCM | O Tunnel é conexão de saída: sem IP público nem porta aberta |
+| Acesso | SSH só pela VPN | Administração de qualquer lugar sem expor a VM |
+| Processo | Um serviço systemd com gateway e núcleo no mesmo processo, com reinício automático | O SQLite aceita um escritor só |
+| Segredos | Sem chave de API. Token do ChatGPT, credencial do FCM e chave Noise em arquivos legíveis só pelo usuário do serviço | Fora do código e do banco |
+| Backup | Diário, para fora da VM | O arquivo é a memória inteira do bot |
+
+## Riscos
+
+- **A API do pi-durable ainda muda.** Manter a extensão de memória pequena e a versão fixada.
+- **Um escritor só.** Por isso gateway e núcleo ficam num processo, e o CLI nunca abre o Harness.
+- **Efeitos repetidos depois de uma queda.** A entrega usa o id da entrada e é idempotente. Ferramentas com efeito
+  fora da VM precisam ser idempotentes ou ficar sem `replay: "safe"`.
+- **Sem Claude no bot.** Fora do Claude Code, a assinatura do Claude só é suportada pelo Agent SDK, que não se
+  encaixa no pi-durable sem adaptador. Por isso o bot usa só a assinatura do ChatGPT. Fontes:
+  [central de ajuda](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
+  e [termos do Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
+- **Bibliotecas Noise sem auditoria.** Os vetores de teste reduzem o risco de erro de implementação, não o eliminam.
+- **Compactação que bloqueia.** Se a compactação em segundo plano atrasar ou falhar, o pi-durable faz uma que
+  bloqueia; se essa também falhar, a geração falha. Turnos com muita ferramenta encurtam o ciclo.
+- **Resumo que troca o autor.** O erro fica na memória. O prompt exige o autor em toda linha, e o zoom deixa conferir
+  o original.
+
+## Fontes
+
+- [@earendil-works/pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable)
+- [The Noise Protocol Framework](https://noiseprotocol.org/noise.html)
+- Noise no servidor, alternativas avaliadas: [noise-handshake](https://www.npmjs.com/package/noise-handshake),
+  [flynn/noise](https://pkg.go.dev/github.com/flynn/noise), [snow](https://docs.rs/snow)
+- [opencode](https://github.com/anomalyco/opencode), [fx](https://github.com/vercel-labs/fx)

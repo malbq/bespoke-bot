@@ -1,0 +1,142 @@
+# bot
+
+Um agente de IA persistente para um chat em grupo pequeno. As pessoas conversam com ele por um app
+próprio; ele responde a toda mensagem, lembra de tudo o que já foi dito e cria lembretes que disparam na hora
+marcada, mesmo depois de um reinício.
+
+Este repositório tem o backend, que roda numa VM pequena. O app Android ainda não existe.
+
+> Estado: experimental e de uso pessoal. O backend está escrito e testado, mas ainda não roda em produção.
+
+## Como funciona
+
+A VM não abre nenhuma porta: o app chega por um Cloudflare Tunnel, que é uma conexão de saída da própria VM. A
+criptografia é de ponta a ponta entre o app e a VM (Noise IK sobre WebSocket), então a Cloudflare só vê bytes
+cifrados.
+
+```mermaid
+flowchart TB
+  app["App Android<br/>chave do aparelho no Keystore"]
+  tunnel["Cloudflare Tunnel<br/>só vê dados cifrados"]
+  modelo["API do modelo<br/>assinatura do ChatGPT"]
+  fcm["Google FCM<br/>acorda o app fechado"]
+  subgraph vm["VM · nenhuma porta aberta · SSH só pela VPN"]
+    gateway["Gateway<br/>WebSocket + Noise IK<br/>log e confirmação por aparelho"]
+    nucleo["Núcleo pi-durable<br/>fila, turnos, ferramentas,<br/>lembretes, retomada"]
+    memoria["Extensão de memória<br/>view de resumos, zoom, busca por data"]
+    sqlite[("SQLite<br/>transcript, log do chat, memória")]
+  end
+  app <-->|WebSocket com Noise| tunnel <--> gateway
+  gateway -->|só para quem está offline| fcm -->|aviso de mensagem nova| app
+  gateway <--> nucleo <--> memoria
+  gateway <--> sqlite
+  nucleo <--> sqlite
+  memoria --> sqlite
+  nucleo -->|respostas| modelo
+  memoria -->|resumos| modelo
+```
+
+Quando alguém manda uma mensagem:
+
+1. O app a envia pela sessão Noise. O gateway sabe quem escreveu pela chave do aparelho, sem senha nem conta.
+2. O gateway grava a mensagem num log com número de sequência e a repassa aos outros aparelhos: pelo WebSocket, para
+   quem está online; por push, para quem está offline.
+3. O núcleo ([pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable)) recebe a mensagem. O id da
+   mensagem evita resposta duplicada quando há reenvio. O que chega enquanto o bot responde entra na mesma resposta.
+4. A resposta volta ao log e é entregue como qualquer outra mensagem.
+
+Tudo é durável: se o processo cair no meio de uma resposta, ela é retomada quando ele volta.
+
+### Memória
+
+O modelo nunca recebe o histórico inteiro. Cada chamada leva o prompt do sistema, uma *view* de resumos e as
+mensagens recentes inteiras. A memória segue a ideia do UniiChat:
+
+- cada mensagem que sai da janela recente vira uma linha curta, com o autor;
+- linhas antigas são fundidas, duas a duas, numa árvore de resumos;
+- a view tem um teto fixo.
+
+Nada é apagado. O modelo pode abrir um resumo para ver as linhas originais ou buscar por data.
+
+```mermaid
+flowchart LR
+  msg["Mensagem nova<br/>com o autor"] --> transcript["Transcript<br/>tudo, nunca apagado"]
+  msg --> log["Log do chat<br/>entrega aos aparelhos"]
+  transcript --> linhas["Linhas<br/>até 512 bytes, com autor"] --> arvore["Árvore de resumos<br/>fundidos só no teto"]
+  linhas --> view["View<br/>teto de ~150K tokens"]
+  arvore --> view
+  transcript -->|janela recente| recentes["Mensagens recentes<br/>inteiras"]
+  view --> modelo["Modelo"]
+  recentes --> modelo
+```
+
+A view só muda quando o contexto passa do gatilho de compactação. Por isso, o cache do prompt continua valendo de uma
+compactação até a próxima.
+
+### Chats
+
+Há vários chats, e todos são em grupo; não existe chat privado. Cada chat tem memória própria, e toda pessoa pareada
+lê todos eles.
+
+- **Especializado:** um chat com instruções próprias.
+- **Ramificação:** um fork de um chat a partir de uma mensagem. Herda o histórico e a memória até ali e segue sozinho.
+
+## Requisitos
+
+- Linux com Node.js 24 (no mínimo 22.19). O TypeScript roda direto, sem build.
+- Uma assinatura do ChatGPT. O modelo é acessado pelo login da conta, com o provider `openai-codex` do
+  [pi-ai](https://www.npmjs.com/package/@earendil-works/pi-ai); não há chave de API.
+- Para acesso de fora: um Cloudflare Tunnel (`cloudflared`). Para push: um projeto Firebase.
+
+## Rodando
+
+```sh
+cd server
+npm install
+npm test               # testes de ponta a ponta com um modelo falso
+BOT_DB=./bot.sqlite BOT_CREDENTIALS=./credentials.json BOT_KEY=./noise.key npm start
+```
+
+Configuração por variáveis de ambiente:
+
+| Variável | Padrão | Para quê |
+| --- | --- | --- |
+| `BOT_NAME` | `Bot` | Nome que o bot usa para si |
+| `BOT_TZ` | o fuso do sistema | Fuso para datas e lembretes |
+| `BOT_DB` | `/var/lib/bot/bot.sqlite` | Banco SQLite |
+| `BOT_CREDENTIALS` | `/var/lib/bot/credentials.json` | Token da assinatura (modo 0600) |
+| `BOT_KEY` | `/var/lib/bot/noise.key` | Chave estática Noise do servidor (criada no primeiro uso) |
+| `BOT_LISTEN` | `127.0.0.1:8787` | Endereço do WebSocket |
+| `BOT_MODEL` | `openai-codex/gpt-6.2-sol` | Modelo das respostas |
+| `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6-luna` | Modelo dos resumos |
+| `BOT_THINKING` | `medium` | Nível de raciocínio |
+
+Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas variáveis:
+
+| Comando | O que faz |
+| --- | --- |
+| `bot login` / `bot logout` | Entra ou sai da conta do ChatGPT (código de aparelho) |
+| `bot pair <pessoa>` | Gera um código de pareamento de uso único para um aparelho novo |
+| `bot devices` / `bot revoke <id>` | Lista ou revoga aparelhos |
+| `bot key` | Mostra a chave pública do servidor, que o app precisa conhecer |
+
+## Estrutura
+
+```
+server/
+  src/main.ts        serviço: núcleo + gateway
+  src/cli.ts         CLI de administração
+  src/core.ts        núcleo pi-durable: chats, entrega, lembretes
+  src/memory/        memória em árvore de resumos
+  src/gateway.ts     WebSocket + Noise, sync, push
+  src/noise.ts       Noise_IK_25519_ChaChaPoly_SHA256 com node:crypto
+  src/chatlog.ts     log, pessoas, aparelhos, pareamento
+  test/              testes (node --test)
+AGENTS.md            regras e contexto para agentes de código
+.agents/skills/      documentação detalhada: protocolo, núcleo, arquitetura, app, operação
+TODO.md              o que está em aberto
+```
+
+O protocolo entre app e servidor está em
+[`.agents/skills/app-protocol/SKILL.md`](.agents/skills/app-protocol/SKILL.md). As decisões de desenho e as
+alternativas avaliadas estão em [`.agents/skills/architecture/SKILL.md`](.agents/skills/architecture/SKILL.md).
