@@ -1,0 +1,48 @@
+# Bot (backend)
+
+Chat em grupo com um agente persistente (pi-durable) que responde a todos. Esta VM roda só o backend: núcleo
+pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android fica para outra máquina.
+
+## Regras do projeto
+
+- Responder em português.
+- Registrar decisões sozinho, sem perguntar.
+- Não terminar respostas perguntando o que foi decidido.
+- Pedir logins e chaves (Cloudflare, Firebase) em vez de inventar. Nunca pedir token no chat: o token só
+  existe no arquivo de credenciais (0600).
+- Sem chave de API e sem Anthropic/Claude no bot: o modelo roda pela assinatura do ChatGPT
+  (provider `openai-codex`).
+- Perguntar antes de gastar dinheiro ou expor algo para fora (hostname público, Tunnel, regra de WAF).
+- Nada de chat privado. Hoje há um chat (`geral`), mas o sistema fica pronto para vários: chats especializados
+  (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos
+  os chats. O bot responde a toda mensagem, de qualquer pessoa, sem menção.
+- Comandos do CLI `bot` em inglês (as mensagens de saída seguem em português).
+- Esta VM fica só com o backend. Nada de Android SDK, Gradle ou emulador aqui.
+- Documentação do projeto: só este arquivo e as skills. Sem README, sem CLAUDE.md, sem memória do Claude, sem
+  arquivos de passagem.
+
+## Onde está cada coisa
+
+- `server/`: o backend. TypeScript rodando direto no Node 24 (sem build; imports com `.ts`).
+  - `src/main.ts`: o serviço (`npm start`), processo sempre rodando.
+  - `src/cli.ts`: o CLI `bot`, processo separado, rodado na mão.
+  - `src/core.ts`: núcleo pi-durable.
+  - `src/gateway.ts` e `src/noise.ts`: protocolo do app.
+  - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
+- Versões fixadas em `server/package.json`: pi-durable, pi-ai, chord e pi-schema 1.10.0; ws 8.23.4. A documentação
+  do pi-durable está em `server/node_modules/@earendil-works/pi-durable/README.md`.
+
+## Antes de commitar
+
+```sh
+cd server && npm run typecheck && npm test
+```
+
+Os testes usam o provider `faux` do pi-ai; nada chama modelo de verdade.
+
+## Skills (`.agents/skills/`)
+
+- `app-protocol`: protocolo entre app e VM (Noise, handshake, mensagens, limites, pareamento).
+- `backend-core`: núcleo, chats e ramos, memória, entrega, lembretes, compactação, notas da API do pi-durable,
+  padrões de teste.
+- `vm-ops`: a VM, acesso, serviço e systemd, CLI `bot`, configuração, login do ChatGPT.

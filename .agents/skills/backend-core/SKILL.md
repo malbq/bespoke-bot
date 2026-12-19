@@ -1,0 +1,126 @@
+---
+name: backend-core
+description: Como o núcleo do bot funciona (pi-durable, chats especializados e ramos, entrada e entrega de mensagens, lembretes, memória UniiChat, compactação, banco SQLite), notas da API do pi-durable 1.10.0 e padrões de teste com o provider faux. Use ao mexer em server/src/core.ts, chatlog.ts, db.ts, memory/ ou nos testes do núcleo.
+---
+
+# Núcleo do backend
+
+## Banco
+
+`src/db.ts`: um arquivo SQLite (`BOT_DB`) e uma conexão (`openNodeSqliteDatabase`, com WAL e busy_timeout).
+
+- O pi-durable entra com `SqliteStorage.open(db, { prefix: "pi_" })`.
+- As tabelas do host são `chat_*` (log, chats, pessoas, aparelhos, pareamento, lembretes) e `mem_*` (memória).
+- `harness.close()` fecha o banco junto. Nos testes, reabra o banco pelo caminho depois de `core.close()`.
+- Só o serviço abre o Harness (um escritor). O CLI abre o mesmo SQLite só para `chat_*`.
+
+## Log (`src/chatlog.ts`)
+
+- Pessoas, aparelhos e códigos de pareamento.
+- Log de mensagens com `seq` global e ack por aparelho. A coluna `submitted` permite reenviar ao núcleo o que ficou
+  no meio de uma queda.
+- `chat_chats`: id (`CHAT_ID`, `[a-z0-9-]`, até 32 caracteres), título, instruções, `conversation_id`,
+  `parent`/`parent_message` para ramos e `archived_at`.
+- `canRead(person, chat)` é a única regra de leitura. Hoje todos leem todos os chats abertos.
+- Cada mensagem guarda `entry_id`, a entrada no transcript de onde um ramo pode partir.
+- `chat_reminders` guarda os lembretes por chat.
+
+## Chats (`src/core.ts`)
+
+Cada chat é uma conversa pi-durable com memória própria.
+
+- `geral` (`DEFAULT_CHAT`) é criado na abertura e é a raiz (`root()`). Os outros são `ownerless`, com o id em
+  `chat_chats.conversation_id`. `conversationFor` tem trava por chat.
+- `createChat({ id, title, instructions? })`: com instruções, é um chat especializado. As instruções vão no
+  `instructions` da conversa, renderizado por último no prompt.
+- `branchChat({ id, title, from, atMessage?, instructions? })`: faz `fork` da conversa de origem na entrada da
+  mensagem. O fork inclui a própria entrada; sem `atMessage`, parte da mais nova. Depois copia a memória com
+  `tree.copyUntil`. O ramo herda as instruções da origem.
+- `setInstructions`. `onChats` avisa quando a lista muda.
+- Na abertura, toda conversa recebe modelo, nível de raciocínio e instruções (`#syncAgents`).
+- Ainda não há como criar chats de fora: o CLI não abre o Harness. Opções no doc: admin pelo gateway ou socket
+  local de controle. `archiveChat` existe, sem uso.
+
+## Entrada
+
+`receive(msg)` grava toda mensagem como `input`:
+
+- conteúdo `[autor · AAAA-MM-DD HH:MM] texto`;
+- `entry` do tipo `chat.msg` (`ChatEntryData = { author, text, ts, messageId, chat }`);
+- `requestId` = id da mensagem (deduplica);
+- `whenBusy: "steer"`: o que chega durante uma resposta entra no mesmo run.
+
+Em seguida chama `markSubmitted`. Quando a mensagem assenta, o `entry_id` é gravado. Se o processo cair antes, `#entryOf`
+acha a entrada procurando o `messageId` no transcript. `recover()` reenvia o que não foi submetido e chama
+`harness.resume()`.
+
+## Entrega
+
+- Hook `afterRun` → tarefa `bot.deliver`, que grava `bot:<entryId>` no log do chat (idempotente) e avisa os ouvintes
+  (`onMessage`).
+- Pedido sem resposta gera `falha:<id>`, no máximo um a cada 30 s por chat. Esse controle fica só em memória e se
+  perde num reinício.
+- Em erro de autenticação, o aviso cita `bot login`. Não há aviso durante o close.
+
+## Lembretes
+
+Código nosso sobre as tarefas duráveis do pi-durable, não um recurso pronto.
+
+- Ferramentas `lembrete_criar`, `lembretes` e `lembrete_cancelar`, por chat.
+- Tarefa `bot.reminder` em background, com `runtime.sleepUntil` e `ownership: { kind: "conversation" }`.
+- A mensagem de entrega tem o id `lembrete:<taskId>`. O lembrete sobrevive a reinício.
+
+## Prompt e modelo
+
+- Seção `persona`: nome (`BOT_NAME`), pessoas, título do chat, "responde a todas" e a data (só o dia; nada de hora,
+  para não quebrar o cache).
+- Settings: `afterFailedRun: "continue"`, `identity: { attribution: null }`.
+- Compactação via `compaction.modelOverrides`: gatilho min(360K, 80% da janela), `reserveTokens` = janela − gatilho,
+  keepRecent 40K, background 30K.
+- Modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm janela de 500K; os outros, 272K.
+
+## Memória (`src/memory/`)
+
+Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
+
+- O hook `beforeCompact` transforma a parte compactada em itens e nós da árvore (`mem_*`).
+- A ferramenta `memoria_buscar` lê as datas no fuso do bot (`parseLocalTime` em `text.ts`), não no do processo.
+- `copyUntil(from, to, atEntry)` copia os nós que terminam até a entrada e desmarca `merged` dos nós cujo pai não
+  veio junto.
+- `viewCapBytes` 450000.
+
+## Notas da API do pi-durable 1.10.0
+
+- `HookApi` não tem `commit`, por isso a árvore fica em tabela própria. Tem `models`, `entries`, `entry`, `memo`,
+  `now` e `conversationId`.
+- `beforeCompact({ reason, entries, messages, firstKept })`: a primeira entrada é o marcador da compactação
+  anterior (a nossa view), que os itens ignoram.
+- `afterRun(run: { first, answer, last })`: ler a resposta com `api.entry(run.answer)`. Use
+  `hook(GenerationTask, { afterRun })` e devolva `hookTask(...)`.
+- IDs com brand (`ConversationId`, `EntryId`, `TaskId`) são números. `idFromNumber` não é exportado: o código usa o
+  cast local `Number(text) as unknown as I`; para SQL, `String(id)`.
+- `fork(at, …)` inclui `at`. `root()` é idempotente. `submission.wait()` devolve o registro; para input, ele tem
+  `entry`.
+- Tarefas: `defineTask` com fases, `runtime.commit` devolve o desfecho, `api.createTask(…, { background: true, key })`.
+
+## Testes (`test/core.test.ts`)
+
+Os testes usam o provider `faux` do pi-ai (`fauxProvider`, `fauxAssistantMessage`, `fauxToolCall`, `fauxText`).
+As fábricas de resposta recebem `(context, options)`.
+
+Casos cobertos:
+
+- entrega única;
+- `requestId`;
+- steer no meio do run;
+- recuperação;
+- close no meio do run e retomada;
+- lembrete que dispara;
+- lembrete que sobrevive a reinício;
+- chats separados e especializado;
+- ramo numa mensagem;
+- memória copiada para o ramo;
+- aviso de falha;
+- compactação na memória.
+
+Para forçar a compactação, passe um `keepRecentTokens` pequeno pelas opções de teste.
