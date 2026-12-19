@@ -15,7 +15,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { BOT, ChatLog, type ChatMessage, DEFAULT_CHAT } from "../src/chatlog.ts";
-import { Core } from "../src/core.ts";
+import { Core, viewCapBytes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
 
 const TZ = "America/Sao_Paulo";
@@ -106,6 +106,13 @@ const localIso = (at: Date) =>
 	})
 		.format(at)
 		.replace(" ", "T");
+
+describe("view cap", () => {
+	it("is half the context window, in bytes", () => {
+		assert.equal(viewCapBytes(500_000), 750_000);
+		assert.equal(viewCapBytes(272_000), 408_000);
+	});
+});
 
 describe("core", () => {
 	it("answers a message and delivers it to the log once", async () => {

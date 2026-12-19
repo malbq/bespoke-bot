@@ -9,7 +9,7 @@ import type { MemoryTree } from "./tree.ts";
 export type MemoryOptions = {
 	tree: MemoryTree;
 	compactor: Compactor;
-	/** The view stays at or below this many bytes (the doc's ~150K tokens, measured in bytes with margin). */
+	/** The view stays at or below this many bytes: half the context window, measured in bytes with margin. */
 	viewCapBytes: number;
 	report: Report;
 };

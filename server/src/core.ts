@@ -54,7 +54,7 @@ export type CoreOptions = {
 	timeZone: string;
 	/** Title of the first chat, created on first use. */
 	defaultChatTitle?: string;
-	/** Bytes the memory view may take; the doc's ~150K tokens. */
+	/** Bytes the memory view may take. Default: half the model's context window (see `viewCapBytes`). */
 	viewCapBytes?: number;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
@@ -63,10 +63,20 @@ export type CoreOptions = {
 	context?: Context;
 };
 
-/** Compaction from the doc: compact at 360K tokens (or 80% of a smaller window), keep 40K recent, start 30K early. */
+/** Compaction: compact at 360K tokens (or 80% of a smaller window), keep 40K recent, start 30K early. */
 export const TRIGGER_TOKENS = 360_000;
 const KEEP_RECENT_TOKENS = 40_000;
 const BACKGROUND_TOKENS = 30_000;
+/** The memory view takes half the context window, whatever the model. */
+export const VIEW_SHARE = 0.5;
+/** The view is measured in bytes; at 3 bytes a token the count errs high, since text runs 3 to 4 bytes a token. */
+export const BYTES_PER_TOKEN = 3;
+const DEFAULT_WINDOW = 272_000;
+
+/** The memory view's cap in bytes for a context window in tokens. */
+export function viewCapBytes(contextWindow: number): number {
+	return Math.floor(contextWindow * VIEW_SHARE) * BYTES_PER_TOKEN;
+}
 
 /** The text blocks of an assistant message. */
 function answerText(model: unknown): string {
@@ -295,11 +305,13 @@ export class Core {
 
 		const registry = createRegistry();
 		registry.install(Persona);
-		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: options.viewCapBytes ?? 450_000, report }));
+		const contextWindow = () =>
+			models().getModel(options.model.provider, options.model.modelId)?.contextWindow ?? DEFAULT_WINDOW;
+		const viewCap = options.viewCapBytes ?? viewCapBytes(contextWindow());
+		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report }));
 
 		const compactionFor = () => {
-			const model = models().getModel(options.model.provider, options.model.modelId);
-			const window = model?.contextWindow ?? 272_000;
+			const window = contextWindow();
 			const trigger = Math.min(TRIGGER_TOKENS, Math.floor(window * 0.8));
 			return {
 				enabled: true,

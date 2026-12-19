@@ -87,7 +87,7 @@ Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
 - A ferramenta `memoria_buscar` lê as datas no fuso do bot (`parseLocalTime` em `text.ts`), não no do processo.
 - `copyUntil(from, to, atEntry)` copia os nós que terminam até a entrada e desmarca `merged` dos nós cujo pai não
   veio junto.
-- `viewCapBytes` 450000.
+- Teto da view: metade da janela do modelo, em bytes a 3 por token (`viewCapBytes(window)` em `core.ts`).
 
 ## Notas da API do pi-durable 1.10.0
 

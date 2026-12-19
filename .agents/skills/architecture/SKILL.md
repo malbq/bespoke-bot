@@ -112,26 +112,31 @@ O que o modelo vê a cada chamada está no segundo diagrama do `README.md`. Há 
 
 A view só muda numa compactação, então o cache do prompt vale de uma compactação até a próxima.
 
-### Tamanhos (ponto de partida, ajustar depois de medir)
+### Tamanhos
 
-Valem para os modelos de 500K da assinatura do ChatGPT.
+**Decidido: a view tem metade da janela de contexto, qualquer que seja o modelo** (`VIEW_SHARE` em `core.ts`). Ela é
+medida em bytes, a 3 bytes por token (`viewCapBytes`). Como texto costuma dar de 3 a 4 bytes por token, a conta erra
+para mais, o que dá margem, já que os tokenizadores diferem.
 
-| Item | Valor |
-| --- | --- |
-| Gatilho da compactação | 360K tokens (`reserveTokens` 140K num modelo de 500K); no código, min(360K, 80% da janela) |
-| Prompt do sistema | ~20K |
-| Teto da view | ~150K, medido em bytes com margem (`viewCapBytes` 450000), porque os tokenizadores diferem |
-| Mensagens recentes | de 40K (`keepRecentTokens`) a 190K |
-| Folga entre compactações | ~150K, uns 50 turnos de 3K |
+O resto é ponto de partida, a ajustar depois de medir:
 
-Mais folga significa menos quebras de cache. Enquanto a view não chega ao teto, a compactação só acrescenta linhas no
-fim dela, e o começo do cache continua valendo.
+| Item | Janela de 500K | Janela de 272K |
+| --- | --- | --- |
+| Gatilho da compactação: min(360K, 80% da janela) | 360K | 217K |
+| Teto da view (metade da janela) | 250K (750.000 bytes) | 136K (408.000 bytes) |
+| Prompt do sistema | ~20K | ~20K |
+| Mensagens recentes mantidas (`keepRecentTokens`) | 40K | 40K |
+| Folga entre compactações com a view no teto | ~50K, uns 16 turnos de 3K | ~21K, uns 7 turnos de 3K |
 
-Com teto de 150K, o contexto médio fica perto de 285K. A alternativa, view de 240K com folga de 60K, daria 330K e
-quebraria o cache a cada 20 turnos.
+A folga é o espaço que as mensagens recentes têm para crescer até a próxima compactação. Cada compactação muda a
+view e quebra o cache do prompt, então menos folga significa mais quebras.
+
+Enquanto a view não chega ao teto, a folga é maior, e a compactação só acrescenta linhas no fim dela, então o
+começo do cache continua valendo. Com a view no teto, a folga é a conta acima; se ela ficar curta demais, o gatilho
+e o keepRecent são o que ajustar.
 
 Janelas dos modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm 500K, com saída de 128K. Os outros, como
-gpt-6-astra e gpt-6-luna, têm 272K, e os tamanhos acima teriam de cair.
+gpt-6.3-astra e gpt-6-luna, têm 272K.
 
 ### O que o compactor preserva, em ordem
 

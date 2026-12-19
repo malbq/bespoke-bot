@@ -1,5 +1,5 @@
 // One SQLite file, one connection: pi-durable's tables under the "pi_" prefix, ours under "chat_" and "mem_".
-// pi-durable and the host share the adapter's queue, so there is a single writer (see the doc's "Um escritor só").
+// pi-durable and the host share the adapter's queue, so there is a single writer (see "Um escritor só" in the architecture skill).
 import { openNodeSqliteDatabase, type NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 export type Db = NodeSqliteDatabase;
