@@ -18,8 +18,7 @@ CREATE TABLE IF NOT EXISTS chat_devices (
 	acked_seq INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL,
 	last_seen_at INTEGER,
-	revoked_at INTEGER,
-	time_zone TEXT
+	revoked_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS chat_pairing_codes (
 	code_hash TEXT PRIMARY KEY,
@@ -49,7 +48,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	author TEXT NOT NULL,
 	text TEXT NOT NULL,
 	ts INTEGER NOT NULL,
-	submitted INTEGER NOT NULL DEFAULT 0
+	submitted INTEGER NOT NULL DEFAULT 0,
+	utc_offset INTEGER           -- minutes, on the clock of the person who wrote it
 );
 -- Reminders the bot set; the durable task (pi-durable) is the source, this table lists and cancels them.
 CREATE TABLE IF NOT EXISTS chat_reminders (
@@ -137,9 +137,10 @@ CREATE TABLE IF NOT EXISTS obs_limits (
 export async function openDb(path: string): Promise<Db> {
 	const db = await openNodeSqliteDatabase(path);
 	await db.exec(SCHEMA);
-	// Databases from before the column.
-	if (!(await db.all<{ name: string }>("PRAGMA table_info(chat_devices)")).some((c) => c.name === "time_zone")) {
-		await db.exec("ALTER TABLE chat_devices ADD COLUMN time_zone TEXT");
-	}
+	// Databases from before these changes.
+	const has = async (table: string, column: string) =>
+		(await db.all<{ name: string }>(`PRAGMA table_info(${table})`)).some((c) => c.name === column);
+	if (!(await has("chat_messages", "utc_offset"))) await db.exec("ALTER TABLE chat_messages ADD COLUMN utc_offset INTEGER");
+	if (await has("chat_devices", "time_zone")) await db.exec("ALTER TABLE chat_devices DROP COLUMN time_zone");
 	return db;
 }

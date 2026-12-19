@@ -16,6 +16,7 @@ import { Gateway } from "../src/gateway.ts";
 import { generateKeyPair, Initiator, type KeyPair, type Transport } from "../src/noise.ts";
 
 const EMPTY = Buffer.alloc(0);
+const AT = "2026-12-19T22:30:15.123-03:00";
 
 class Client {
 	ws!: WebSocket;
@@ -149,16 +150,16 @@ describe("gateway", () => {
 		assert.equal(again.hello.error, "bad_code");
 
 		faux.setResponses([fauxAssistantMessage("Oi, Ana.")]);
-		c.send({ type: "send", id: "a1", text: "oi" });
+		c.send({ type: "send", id: "a1", text: "oi", at: AT });
 		const ok = await c.next((m) => m.type === "ok");
 		assert.equal(ok.id, "a1");
 		await c.next((m) => m.type === "typing" && m.person === "bot");
 		const answer = await c.next((m) => m.type === "msg" && m.author === "bot");
 		assert.equal(answer.text, "Oi, Ana.");
 		assert.equal(answer.chat, "geral");
-		c.send({ type: "send", id: "a2", text: "   " });
+		c.send({ type: "send", id: "a2", text: "   ", at: AT });
 		assert.equal((await c.next((m) => m.type === "error")).error, "text");
-		c.send({ type: "send", id: "a3", chat: "nao-existe", text: "oi" });
+		c.send({ type: "send", id: "a3", chat: "nao-existe", text: "oi", at: AT });
 		assert.equal((await c.next((m) => m.type === "error")).error, "chat");
 		c.send({ type: "ack", seq: answer.seq });
 		c.close();
@@ -183,7 +184,7 @@ describe("gateway", () => {
 		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1, pair: code, label: "iPhone da Bia" });
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
 		faux.setResponses([fauxAssistantMessage("Na mesa."), fauxAssistantMessage("Que bom.")]);
-		a.send({ type: "send", id: "g1", text: "alguém viu a chave?" });
+		a.send({ type: "send", id: "g1", text: "alguém viu a chave?", at: AT });
 		await a.next((m) => m.type === "ok");
 		const live = await b.next((m) => m.type === "msg" && m.id === "g1");
 		assert.equal(live.author, "ana");
@@ -195,7 +196,7 @@ describe("gateway", () => {
 		b.close();
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		pushed.length = 0;
-		a.send({ type: "send", id: "g2", text: "achei" });
+		a.send({ type: "send", id: "g2", text: "achei", at: AT });
 		await a.next((m) => m.type === "ok");
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		assert.deepEqual(pushed[0], { text: "achei", devices: ["iPhone da Bia"] });
@@ -212,7 +213,7 @@ describe("gateway", () => {
 			{ id: "cozinha", title: "Cozinha", parent: null },
 		]);
 		faux.setResponses([fauxAssistantMessage("Bolo de cenoura.")]);
-		a.send({ type: "send", id: "k1", chat: "cozinha", text: "sugestão de sobremesa?" });
+		a.send({ type: "send", id: "k1", chat: "cozinha", text: "sugestão de sobremesa?", at: AT });
 		await a.next((m) => m.type === "ok");
 		const answer = await a.next((m) => m.type === "msg" && m.author === "bot");
 		assert.equal(answer.chat, "cozinha");
@@ -233,8 +234,8 @@ describe("gateway", () => {
 			longResetAt: 9_000_000,
 		};
 		const windows = [
-			{ minutes: 300, percent: 3, resetAt: 1_200_000 },
-			{ minutes: 10080, percent: 9, resetAt: 9_000_000 },
+			{ minutes: 300, percent: 3, resetAt: "1970-01-01T00:20:00.000Z" },
+			{ minutes: 10080, percent: 9, resetAt: "1970-01-01T02:30:00.000Z" },
 		];
 		await core.obs.limits(limits);
 		const live = await a.next((m) => m.type === "plan");
@@ -251,18 +252,21 @@ describe("gateway", () => {
 		b.close();
 	});
 
-	it("keeps the device's time zone, if it is one", async () => {
-		const zone = async () => (await chatlog.people()).find((p) => p.name === "ana")?.time_zone;
-		for (const [sent, kept] of [
-			["America/Sao_Paulo", "America/Sao_Paulo"],
-			["Lua/Cratera", "America/Sao_Paulo"],
-			[undefined, "America/Sao_Paulo"],
-			["Asia/Tokyo", "Asia/Tokyo"],
-		]) {
-			const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, timeZone: sent });
-			assert.equal(await zone(), kept);
-			c.close();
+	it("keeps the offset a message was written in, and refuses one without", async () => {
+		const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		for (const at of [undefined, 1_766_194_215_123, "2026-12-19T22:30", "ontem"]) {
+			c.send({ type: "send", id: "o1", text: "que horas são?", at });
+			assert.equal((await c.next((m) => m.type === "error")).error, "at");
 		}
+		faux.setResponses([fauxAssistantMessage("22h30.")]);
+		c.send({ type: "send", id: "o1", text: "que horas são?", at: AT });
+		await c.next((m) => m.type === "ok");
+		const answer = await c.next((m) => m.type === "msg");
+		assert.match(String(answer.ts), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+		const stored = await chatlog.message("o1");
+		assert.equal(stored?.utc_offset, -180);
+		assert.ok(Math.abs(stored.ts - Date.now()) < 10_000, "the VM's clock orders the messages");
+		c.close();
 	});
 
 	it("survives any message a paired device can send", async () => {

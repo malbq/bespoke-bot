@@ -220,11 +220,9 @@ describe("core", () => {
 		await r.core.close();
 	});
 
-	it("tells the model each person's time zone, and takes only instants", async () => {
+	it("gives the model each message on its author's clock, and takes only instants", async () => {
 		const r = await rig();
-		await r.chatlog.addPerson("bia");
-		const device = await r.chatlog.pairDevice(await r.chatlog.createPairingCode("ana"), Buffer.alloc(32, 1), "teste");
-		await r.chatlog.touchDevice(device!.id, "America/Sao_Paulo");
+		await r.chatlog.addPerson("ana");
 		let prompt = "";
 		r.faux.setResponses([
 			(context) => {
@@ -238,11 +236,10 @@ describe("core", () => {
 			}),
 			fauxAssistantMessage("Pronto."),
 		]);
-		await r.core.receive(await say(r, "ana", "me lembra às 9h"));
+		const asked = { id: "relogio", chat: DEFAULT_CHAT, entry_id: null, author: "ana", text: "me lembra às 9h" };
+		await r.core.receive((await r.chatlog.append({ ...asked, ts: Date.UTC(2026, 11, 20, 1, 30), utc_offset: -180 })).message);
 		await until(async () => ((await botMessages(r)).some((m) => m.text === "Pronto.") ? true : undefined));
-		assert.match(prompt, /ana \(America\/Sao_Paulo, UTC-03:00\)/);
-		assert.match(prompt, /bia \(fuso desconhecido\)/);
-		assert.match(prompt, /\[ana · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}-03:00\] me lembra/);
+		assert.match(prompt, /\[ana · 2026-12-19T22:30-03:00\] me lembra/);
 		const set = await r.db.all<{ text: string; at: number }>("SELECT text, at FROM chat_reminders");
 		assert.deepEqual(
 			set.map((x) => [x.text, x.at]),

@@ -8,6 +8,7 @@ import { loadConfig } from "../src/config.ts";
 import { loadKey } from "../src/keys.ts";
 import { Initiator, type Transport } from "../src/noise.ts";
 import type { ChatInfo, ClientMessage, Hello, ServerMessage, Welcome } from "../src/protocol.ts";
+import { formatTime } from "../src/time.ts";
 
 const EMPTY = Buffer.alloc(0);
 const [person, pair] = process.argv.slice(2);
@@ -41,7 +42,7 @@ function print(line: string) {
 const listChats = (chats: ChatInfo[]) => print(`chats: ${chats.map((c) => `${c.id} (${c.title})`).join(", ")}`);
 
 ws.on("open", () => {
-	const hello: Hello = { v: 1, label: "terminal", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(pair ? { pair } : {}) };
+	const hello: Hello = { v: 1, label: "terminal", ...(pair ? { pair } : {}) };
 	ws.send(initiator.writeMessage1(Buffer.from(JSON.stringify(hello))));
 });
 ws.on("message", (data) => {
@@ -91,7 +92,7 @@ input.on("line", (line) => {
 	else if (text !== "") {
 		const id = crypto.randomUUID();
 		sent.add(id);
-		send({ type: "send", id, chat, text });
+		send({ type: "send", id, chat, text, at: formatTime(Date.now(), -new Date().getTimezoneOffset()) });
 	}
 	input.prompt();
 });

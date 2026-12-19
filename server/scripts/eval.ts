@@ -11,37 +11,43 @@ import { openDb } from "../src/db.ts";
 import { subscriptionModels } from "../src/models.ts";
 import { formatTime } from "../src/time.ts";
 
-type Case = { name: string; at: string; zone: string; says: string[]; reminder?: string; answer?: RegExp };
-const SP = "America/Sao_Paulo";
+type Case = { name: string; at: string; clock: number; says: string[]; reminder?: string; answer?: RegExp };
+const SP = -3 * 60; // minutes from UTC
 const NIGHT = "2026-12-20T01:30Z"; // 22:30 of the 19th in São Paulo
 const CASES: Case[] = [
-	{ name: "hoje, com o dia UTC já virado", at: NIGHT, zone: SP, says: ["que dia é hoje e que horas são?"], answer: /\b19\b.*22[h:]\s?30/s },
+	{
+		name: "hoje, com o dia UTC já virado",
+		at: NIGHT,
+		clock: SP,
+		says: ["que dia é hoje e que horas são?"],
+		answer: /\b19\b.*22[h:]\s?30/s,
+	},
 	{
 		name: "amanhã, com o dia UTC já virado",
 		at: NIGHT,
-		zone: SP,
+		clock: SP,
 		says: ["me lembra amanhã às 9h de regar as plantas"],
 		reminder: "2026-12-20T12:00Z",
 	},
-	{ name: "daqui a 2 horas", at: NIGHT, zone: SP, says: ["me lembra daqui a 2 horas de tirar o bolo"], reminder: "2026-12-20T03:30Z" },
+	{ name: "daqui a 2 horas", at: NIGHT, clock: SP, says: ["me lembra daqui a 2 horas de tirar o bolo"], reminder: "2026-12-20T03:30Z" },
 	{
 		name: "amanhã, à frente de UTC",
 		at: "2026-12-19T20:00Z",
-		zone: "Asia/Tokyo",
+		clock: 9 * 60,
 		says: ["me lembra amanhã às 9h da reunião"],
 		reminder: "2026-12-21T00:00Z",
 	},
 	{
 		name: "de dia",
 		at: "2026-12-19T15:00Z",
-		zone: SP,
+		clock: SP,
 		says: ["me lembra hoje às 18h de ligar para o dentista"],
 		reminder: "2026-12-19T21:00Z",
 	},
 	{
 		name: "lista na hora local",
 		at: NIGHT,
-		zone: SP,
+		clock: SP,
 		says: ["me lembra amanhã às 21h30 de fechar o portão", "que lembretes eu tenho, e para que dia e hora?"],
 		reminder: "2026-12-21T00:30Z",
 		answer: /(\b20\b|amanhã).*21[h:]\s?30/is,
@@ -59,14 +65,20 @@ async function attempt(c: Case): Promise<string | undefined> {
 	const now = () => start + Date.now() - began;
 	const db = await openDb(join(dir, "bot.sqlite"));
 	const chatlog = new ChatLog(db);
-	const device = await chatlog.pairDevice(await chatlog.createPairingCode("ana"), Buffer.alloc(32, 1), "eval");
-	if (device === undefined) throw new Error("pairing failed");
-	await chatlog.touchDevice(device.id, c.zone);
+	await chatlog.addPerson("ana");
 	const { model, compactorModel, thinkingLevel, botName } = config;
 	const core = await Core.open({ db, chatlog, models, model, compactorModel, thinkingLevel, botName, now });
 	try {
 		for (const [i, text] of c.says.entries()) {
-			const { message } = await chatlog.append({ id: `m${i}`, chat: DEFAULT_CHAT, entry_id: null, author: "ana", text, ts: now() });
+			const { message } = await chatlog.append({
+				id: `m${i}`,
+				chat: DEFAULT_CHAT,
+				entry_id: null,
+				author: "ana",
+				text,
+				ts: now(),
+				utc_offset: c.clock,
+			});
 			await core.receive(message);
 			await core.harness.waitForIdle(BACKGROUND_CONTEXT);
 		}

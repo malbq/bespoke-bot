@@ -58,13 +58,12 @@ describe("architecture", () => {
 		only([], (f) => /API_KEY/.test(read(f)), "no API keys: the model runs on the subscription");
 	});
 
-	it("keeps time in UTC", () => {
-		const local =
-			/DateTimeFormat|toLocale(Date|Time)?String\(.*(Style|timeZone)|\.get(FullYear|Month|Date|Day|Hours|Minutes)\(|new Date\(\d+,/;
+	it("has no time zones", () => {
+		const local = /Intl\.|toLocale(Date|Time)String|toLocaleString\(.*(Style|timeZone)|\.get(FullYear|Month|Date|Day|Hours|Minutes)\(/;
 		only(
-			["src/time.ts"],
+			[],
 			(f) => local.test(read(f)),
-			"time is UTC; what a zone is needed for goes in time.ts, and showing local time is the app's job",
+			"times are UTC timestamps inside and ISO 8601 with an offset outside (time.ts); local time is the app's job",
 		);
 	});
 

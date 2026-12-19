@@ -27,8 +27,8 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
 - Nada de chat privado. Hoje há um chat (`geral`), mas o sistema fica pronto para vários: chats especializados
   (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos
   os chats. O bot responde a toda mensagem, de qualquer pessoa, sem menção.
-- O tempo é UTC em todo lugar: banco, modelo, pesquisa. Fuso só serve para mostrar na tela do app e para entender o que
-  uma pessoa quis dizer com "amanhã às 9h"; converta para UTC na entrada.
+- Horários: ISO 8601 com `Z` ou deslocamento em toda comunicação (app, modelo, saída do CLI); timestamp UTC no banco.
+  Sem fuso configurado; a hora local é assunto da tela do app.
 - Comandos do CLI `bot` em inglês (as mensagens de saída seguem em português).
 - Rode você tudo o que der (instalar, testar, publicar, ler logs, gerar códigos) e peça só o que depende do dono do
   projeto, com uma ação simples.

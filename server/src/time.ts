@@ -1,16 +1,17 @@
-// Time is UTC everywhere: in the database, in what the model reads and in what it asks for. A time zone only says what
-// a person means by "tomorrow at nine", and how a screen shows an instant; the app does the latter.
+// Every time that leaves or enters the program as text is ISO 8601 with `Z` or an offset; inside and in the database it
+// is a UTC timestamp in milliseconds. There are no time zones: a person's message brings the offset it was written in,
+// which says what "tomorrow at nine" means, and the app shows every instant in its own local time.
 
 /**
- * An instant, to the minute: 2026-12-20T12:00Z. For someone in `timeZone`, the same instant with their offset,
+ * An instant, to the minute: 2026-12-20T12:00Z. With `offset`, in minutes, the same instant on that person's clock,
  * 2026-12-20T09:00-03:00, so nobody (a model least of all) has to work out which day it is there.
  */
-export function formatTime(ts: number, timeZone?: string | null): string {
-	const offset = timeZone ? offsetAt(timeZone, ts) : undefined;
-	if (offset === undefined) return `${new Date(ts).toISOString().slice(0, 16)}Z`;
-	const [hours, minutes] = offset.slice(1).split(":").map(Number);
-	const ahead = (offset.startsWith("-") ? -1 : 1) * (hours * 60 + minutes) * 60_000;
-	return `${new Date(ts + ahead).toISOString().slice(0, 16)}${offset}`;
+export function formatTime(ts: number, offset?: number | null): string {
+	const wall = new Date(ts + (offset ?? 0) * 60_000).toISOString().slice(0, 16);
+	if (offset == null) return `${wall}Z`;
+	const pad = (n: number) => String(n).padStart(2, "0");
+	const size = Math.abs(offset);
+	return `${wall}${offset < 0 ? "-" : "+"}${pad(Math.floor(size / 60))}:${pad(size % 60)}`;
 }
 
 export function formatRange(first: number, last: number): string {
@@ -26,12 +27,9 @@ export function parseInstant(text: string): number {
 	return m === null ? Number.NaN : Date.parse(`${m[1]}T${m[2]}${m[3]}`);
 }
 
-/** How far `timeZone` (an IANA name) is from UTC at `ts`, as "-03:00"; undefined when there is no such zone. */
-export function offsetAt(timeZone: string, ts: number): string | undefined {
-	try {
-		const parts = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" }).formatToParts(ts);
-		return parts.find((p) => p.type === "timeZoneName")?.value.replace("GMT", "") || "+00:00";
-	} catch {
-		return undefined;
-	}
+/** The offset an ISO 8601 instant was written with, in minutes; undefined when it is no instant. */
+export function offsetOf(text: string): number | undefined {
+	if (Number.isNaN(parseInstant(text))) return undefined;
+	const m = /([+-])(\d{2}):(\d{2})$/.exec(text.trim());
+	return m === null ? 0 : (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
 }

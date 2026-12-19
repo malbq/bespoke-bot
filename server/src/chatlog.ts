@@ -14,6 +14,8 @@ export type ChatMessage = {
 	author: string;
 	text: string;
 	ts: number;
+	/** Minutes from UTC on the clock of who wrote it; null for the bot. */
+	utc_offset: number | null;
 	submitted: number;
 };
 export type Device = {
@@ -90,26 +92,18 @@ export class ChatLog {
 		if (!/^[\p{L}\p{N}_-]{1,32}$/u.test(name) || name === BOT) throw new Error(`invalid name: ${name}`);
 		await this.db.run("INSERT OR IGNORE INTO chat_people (name, created_at) VALUES (?, ?)", name, Date.now());
 	}
-	/** Everyone, with the time zone of the device each one used last. */
 	people() {
-		return this.db.all<{ name: string; time_zone: string | null }>(
-			`SELECT name, (SELECT time_zone FROM chat_devices WHERE person = name AND revoked_at IS NULL AND time_zone IS NOT NULL
-			 ORDER BY last_seen_at DESC LIMIT 1) AS time_zone FROM chat_people ORDER BY created_at`,
-		);
+		return this.db.all<{ name: string }>("SELECT name FROM chat_people ORDER BY created_at");
 	}
 
-	/** The time zone of whoever wrote last in the chat: the one who is asking. */
-	async askerZone(chat: string): Promise<string | null> {
-		const last = await this.db.get<{ author: string }>(
-			"SELECT author FROM chat_messages WHERE chat = ? AND author != ? ORDER BY seq DESC LIMIT 1",
+	/** The UTC offset of the chat's last message from a person: the clock of whoever is asking. */
+	async askerOffset(chat: string): Promise<number | null> {
+		const last = await this.db.get<{ utc_offset: number | null }>(
+			"SELECT utc_offset FROM chat_messages WHERE chat = ? AND author != ? ORDER BY seq DESC LIMIT 1",
 			chat,
 			BOT,
 		);
-		return last === undefined ? null : this.zoneOf(last.author);
-	}
-	/** Where the person is, by the device used last; null when no device said. */
-	async zoneOf(person: string): Promise<string | null> {
-		return (await this.people()).find((p) => p.name === person)?.time_zone ?? null;
+		return last?.utc_offset ?? null;
 	}
 
 	/** A one-time code of 8 digits, valid for `ttlMs`. Only its hash is stored. */
@@ -169,14 +163,8 @@ export class ChatLog {
 	async revokeDevice(id: string) {
 		return (await this.db.runCounted("UPDATE chat_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", Date.now(), id)) > 0;
 	}
-	/** The device is here, in `timeZone` if it said so. */
-	async touchDevice(id: string, timeZone?: string) {
-		await this.db.run(
-			"UPDATE chat_devices SET last_seen_at = ?, time_zone = COALESCE(?, time_zone) WHERE id = ?",
-			Date.now(),
-			timeZone ?? null,
-			id,
-		);
+	async touchDevice(id: string) {
+		await this.db.run("UPDATE chat_devices SET last_seen_at = ? WHERE id = ?", Date.now(), id);
 	}
 	async setFcmToken(id: string, token: string | null) {
 		await this.db.run("UPDATE chat_devices SET fcm_token = ? WHERE id = ?", token, id);
@@ -186,18 +174,21 @@ export class ChatLog {
 	}
 
 	/** Appends a message; a repeated id returns the stored one (`created: false`) and writes nothing. */
-	async append(message: Omit<ChatMessage, "seq" | "submitted">): Promise<{ message: ChatMessage; created: boolean }> {
+	async append(
+		message: Omit<ChatMessage, "seq" | "submitted" | "utc_offset"> & { utc_offset?: number },
+	): Promise<{ message: ChatMessage; created: boolean }> {
 		return this.db.transaction(async (tx) => {
 			const existing = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
 			if (existing !== undefined) return { message: existing, created: false };
 			await tx.run(
-				"INSERT INTO chat_messages (id, chat, entry_id, author, text, ts) VALUES (?, ?, ?, ?, ?, ?)",
+				"INSERT INTO chat_messages (id, chat, entry_id, author, text, ts, utc_offset) VALUES (?, ?, ?, ?, ?, ?, ?)",
 				message.id,
 				message.chat,
 				message.entry_id,
 				message.author,
 				message.text,
 				message.ts,
+				message.utc_offset ?? null,
 			);
 			const stored = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
 			if (stored === undefined) throw new Error(`message ${message.id} was not stored`);

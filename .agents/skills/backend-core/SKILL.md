@@ -80,13 +80,13 @@ Código nosso sobre as tarefas duráveis do pi-durable, não um recurso pronto.
 
 ## Tempo (`src/time.ts`)
 
-- Tudo é UTC: banco, memória, pesquisa, `bot stats`. Não há fuso configurado.
-- A exceção é a borda com a pessoa: a hora de cada mensagem dela, e a resposta das ferramentas de lembrete, levam o
-  deslocamento do fuso dela (`2026-12-19T22:30-03:00`). É o mesmo instante, sem conta a fazer. Com a hora só em UTC, o
-  gpt-6-luna errou o dia de quase todo lembrete pedido depois das 21h em São Paulo (`deploy/eval.sh`).
-- As ferramentas só aceitam data e hora com `Z` ou deslocamento (`2026-12-20T09:00-03:00`), e `parseInstant` converte.
-  Hora sem deslocamento é recusada, com a explicação para o modelo.
-- O fuso de cada pessoa vem do último aparelho que ela usou (`chat_devices.time_zone`) e aparece na `persona`.
+- Para fora (app, modelo, `bot stats`), todo horário é ISO 8601 com `Z` ou deslocamento. Por dentro e no banco, é
+  timestamp UTC em milissegundos. Hora sem deslocamento é recusada, com a explicação para quem mandou.
+- Não há fusos. Cada mensagem guarda o deslocamento do relógio de quem a escreveu (`chat_messages.utc_offset`) e chega
+  ao modelo assim: `2026-12-19T22:30-03:00`. As ferramentas de lembrete respondem no relógio de quem pediu.
+- Com a hora só em UTC, o gpt-6-luna errou o dia de quase todo lembrete pedido à noite (`deploy/eval.sh`).
+- Limite aceito: o deslocamento não prevê o horário de verão. Onde ele existe, um lembrete marcado para depois da
+  mudança sai com uma hora de diferença. Resolver isso exige o nome do fuso do aparelho.
 - A `persona` não traz a data: ela vem na hora de cada mensagem, e o cache do prompt não quebra à meia-noite.
 
 ## Memória (`src/memory/`)

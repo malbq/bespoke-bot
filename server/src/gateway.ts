@@ -6,8 +6,8 @@ import { BOT, type Chat, type ChatLog, type ChatMessage, DEFAULT_CHAT, type Devi
 import type { Core } from "./core.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, MAX_MESSAGE, NoiseError, Responder, type Transport } from "./noise.ts";
-import type { ChatInfo, ClientMessage, Hello, ServerMessage, Welcome } from "./protocol.ts";
-import { offsetAt } from "./time.ts";
+import type { ChatInfo, ClientMessage, Hello, Instant, ServerMessage, Welcome } from "./protocol.ts";
+import { offsetOf } from "./time.ts";
 
 type GatewayOptions = {
 	core: Core;
@@ -188,8 +188,7 @@ export class Gateway {
 				return refuse("bad_code");
 			}
 		}
-		const zone = str(hello.timeZone, 64);
-		await chatlog.touchDevice(device.id, zone !== undefined && offsetAt(zone, Date.now()) !== undefined ? zone : undefined);
+		await chatlog.touchDevice(device.id);
 		const { message, transport } = answer({
 			ok: true,
 			person: device.person,
@@ -251,8 +250,18 @@ export class Gateway {
 				const chat = chatId === undefined ? undefined : await chatlog.chat(chatId);
 				if (!chatlog.canRead(person, chat)) return this.#send(session, { type: "error", id, error: "chat" });
 				if (text === "" || text.length > this.#limits.textChars) return this.#send(session, { type: "error", id, error: "text" });
+				const offset = offsetOf(str(msg.at, 64) ?? "");
+				if (offset === undefined) return this.#send(session, { type: "error", id, error: "at" });
 				if ((await chatlog.deviceByKey(session.device.public_key)) === undefined) return session.ws.close(4001, "revoked");
-				const { message, created } = await chatlog.append({ id, chat: chat.id, entry_id: null, author: person, text, ts: Date.now() });
+				const { message, created } = await chatlog.append({
+					id,
+					chat: chat.id,
+					entry_id: null,
+					author: person,
+					text,
+					ts: Date.now(),
+					utc_offset: offset,
+				});
 				if (message.author !== person || message.chat !== chat.id) return this.#send(session, { type: "error", id, error: "id" });
 				this.#send(session, { type: "ok", id, seq: message.seq });
 				if (!created) return;
@@ -355,10 +364,10 @@ export class Gateway {
 			const l = await this.#options.core.obs.lastLimits();
 			if (l === undefined) return;
 			const windows = [
-				{ minutes: l.short_minutes, percent: l.short_percent, resetAt: l.short_reset_at },
-				{ minutes: l.long_minutes, percent: l.long_percent, resetAt: l.long_reset_at },
+				{ minutes: l.short_minutes, percent: l.short_percent, resetAt: iso(l.short_reset_at) },
+				{ minutes: l.long_minutes, percent: l.long_percent, resetAt: iso(l.long_reset_at) },
 			];
-			for (const session of sessions) this.#send(session, { type: "plan", at: l.ts, name: l.plan, windows });
+			for (const session of sessions) this.#send(session, { type: "plan", at: iso(l.ts), name: l.plan, windows });
 		} catch (error) {
 			this.#report("gateway: plan", error);
 		}
@@ -382,6 +391,8 @@ export class Gateway {
 	}
 }
 
+/** Times leave as text, only here. */
+const iso = (ts: number): Instant => new Date(ts).toISOString();
 const wire = (m: ChatMessage): ServerMessage => ({
 	type: "msg",
 	seq: m.seq,
@@ -389,5 +400,5 @@ const wire = (m: ChatMessage): ServerMessage => ({
 	chat: m.chat,
 	author: m.author,
 	text: m.text,
-	ts: m.ts,
+	ts: iso(m.ts),
 });

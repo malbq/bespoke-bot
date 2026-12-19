@@ -24,13 +24,11 @@ completa. Código: `server/src/gateway.ts` (servidor), `server/src/noise.ts` (No
 
 ## Handshake
 
-msg1 (app → VM), payload JSON: `{ v: 1, pair?, label?, after?, timeZone? }`
+msg1 (app → VM), payload JSON: `{ v: 1, pair?, label?, after? }`
 
 - `pair`: código de pareamento de 8 dígitos (gerado por `bot pair <pessoa>`, vale 10 min, uso único; só o hash é
   gravado). Com código válido, a chave do aparelho fica registrada para a pessoa; `label` nomeia o aparelho.
 - Sem `pair`, a chave precisa já estar registrada e não revogada.
-- `timeZone`: fuso do aparelho, nome IANA (`America/Sao_Paulo`). O bot o usa para entender "amanhã às 9h". O app
-  reconecta quando o fuso do aparelho muda. Nome inválido é ignorado.
 - `after`: último `seq` que o app tem; o backlog a partir dali vem logo depois do handshake.
 
 msg2 (VM → app):
@@ -41,12 +39,14 @@ msg2 (VM → app):
 
 ## Mensagens depois do handshake
 
-JSON cifrado, sempre com campo `type`. Todo horário é um instante UTC em ms; o app converte para o fuso do aparelho só
-na hora de mostrar.
+JSON cifrado, sempre com campo `type`. Todo horário é ISO 8601 com `Z` ou deslocamento. A VM manda sempre em
+UTC, com milissegundos (`2026-12-20T01:30:15.123Z`); o app converte para a hora local só na hora de mostrar.
 
 App → VM:
 
-- `send { id, chat?, text }`: `id` é gerado pelo app e deduplica reenvios. Sem `chat`, vai para `geral`.
+- `send { id, chat?, text, at }`: `id` é gerado pelo app e deduplica reenvios. Sem `chat`, vai para `geral`. `at` é a
+  hora do aparelho com o deslocamento (`2026-12-19T22:30:15-03:00`): diz ao bot o que é "amanhã às 9h" para quem
+  escreveu. A VM usa só o deslocamento; a hora da mensagem (`ts`) é a do relógio dela.
 - `ack { seq }`: o aparelho guardou tudo até `seq`.
 - `sync { after }`: pede mensagens depois de `after`, em páginas.
 - `ping`
@@ -65,11 +65,11 @@ VM → app:
 - `plan { at, name, windows: [{ minutes, percent, resetAt }] }`: uso da assinatura do ChatGPT, hoje numa janela de 5 h
   e numa de 7 dias. Vem depois do handshake e quando muda. Vale para o instante `at`, o da última resposta do modelo;
   não vem se ainda não houve nenhuma. Com `resetAt` no passado, a janela já renovou e o percentual não vale mais.
-  Tempos em ms.
 - `error { id?, error }`, com `error` igual a:
   - `json`: o frame não é um objeto JSON; `type`: tipo desconhecido;
   - `id`: sem id, ou id já usado por outra pessoa ou em outro chat;
-  - `chat`: o chat não existe ou a pessoa não o lê; `text`: vazio ou longo demais.
+  - `chat`: o chat não existe ou a pessoa não o lê; `text`: vazio ou longo demais;
+  - `at`: sem hora, ou hora sem deslocamento.
 
 `seq` é global entre chats e só cresce; o app deduplica por `seq`. Toda pessoa pareada recebe todos os chats
 abertos (`ChatLog.canRead` é o único lugar com essa regra).

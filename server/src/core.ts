@@ -42,7 +42,7 @@ import { createMemoryExtension } from "./memory/extension.ts";
 import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
 import { MemoryTree } from "./memory/tree.ts";
 import { Obs } from "./obs.ts";
-import { formatTime, offsetAt, parseInstant } from "./time.ts";
+import { formatTime, parseInstant } from "./time.ts";
 
 type CoreOptions = {
 	db: Db;
@@ -135,7 +135,6 @@ export class Core {
 		options = { ...options, report };
 		const models = typeof options.models === "function" ? options.models : () => options.models as Models;
 		const { chatlog, botName, db } = options;
-		const now = options.now ?? Date.now;
 
 		const tree = new MemoryTree(db);
 		await tree.init();
@@ -231,8 +230,8 @@ export class Core {
 				if (Number.isNaN(at)) return text("Data inválida; use data e hora com Z ou deslocamento, como 2026-12-20T09:00-03:00.", true);
 				const chat = await chatOf(api.conversationId);
 				if (chat === undefined) return text("Esta conversa não é de nenhum chat.", true);
-				const zone = await chatlog.askerZone(chat.id);
-				if (at <= api.now()) return text(`Esse horário já passou (agora são ${formatTime(api.now(), zone)}).`, true);
+				const offset = await chatlog.askerOffset(chat.id);
+				if (at <= api.now()) return text(`Esse horário já passou (agora são ${formatTime(api.now(), offset)}).`, true);
 				const taskId = await api.createTask(
 					Reminder,
 					{ chat: chat.id, text: args.texto.trim(), at },
@@ -247,7 +246,7 @@ export class Core {
 					args.texto.trim(),
 					api.now(),
 				);
-				return text(`Lembrete ${String(taskId)} marcado para ${formatTime(at, zone)}.`);
+				return text(`Lembrete ${String(taskId)} marcado para ${formatTime(at, offset)}.`);
 			},
 		});
 
@@ -262,8 +261,8 @@ export class Core {
 					chat?.id ?? "",
 				);
 				if (rows.length === 0) return text("Nenhum lembrete pendente.");
-				const zone = chat === undefined ? null : await chatlog.askerZone(chat.id);
-				return text(rows.map((r) => `${r.task_id} · ${formatTime(r.at, zone)} · ${r.text}`).join("\n"));
+				const offset = chat === undefined ? null : await chatlog.askerOffset(chat.id);
+				return text(rows.map((r) => `${r.task_id} · ${formatTime(r.at, offset)} · ${r.text}`).join("\n"));
 			},
 		});
 
@@ -292,16 +291,13 @@ export class Core {
 					"persona",
 					async (input) => {
 						const chat = await chatOf(input.conversationId);
-						const people = (await chatlog.people()).map((p) => {
-							const offset = p.time_zone === null ? undefined : offsetAt(p.time_zone, now());
-							return offset === undefined ? `${p.name} (fuso desconhecido)` : `${p.name} (${p.time_zone}, UTC${offset})`;
-						});
+						const names = (await chatlog.people()).map((p) => p.name).join(", ") || "ninguém ainda";
 						return [
-							`Você é ${botName}, o assistente de um grupo de pessoas: ${people.join(", ") || "ninguém ainda"}. Todos leem tudo o que se diz em cada chat.`,
+							`Você é ${botName}, o assistente de um grupo de pessoas: ${names}. Todos leem tudo o que se diz em cada chat.`,
 							chat ? `Este é o chat "${chat.title}".` : "",
 							`Cada mensagem chega como "[Autor · hora] texto", e você responde a todas. Se chegaram várias desde a sua última resposta, responda numa só.`,
 							"Responda só com o texto da resposta, sem esse prefixo, em português, curto como num chat. Trate cada pessoa pelo nome quando for preciso deixar claro com quem fala.",
-							"Toda hora traz o deslocamento do fuso, como 2026-12-19T22:30-03:00 (Z é UTC). A hora de uma mensagem já está no fuso de quem a escreveu: é ela que define hoje, amanhã e agora para essa pessoa. Às ferramentas, passe sempre a hora com o mesmo deslocamento. Com as pessoas, fale na hora local de quem perguntou, sem mencionar fuso nem UTC. Se a mensagem vier com Z, o fuso da pessoa é desconhecido: pergunte, se fizer diferença.",
+							"Toda hora traz o deslocamento do fuso, como 2026-12-19T22:30-03:00 (Z é UTC). A hora de uma mensagem já está no relógio de quem a escreveu: é ela que define hoje, amanhã e agora para essa pessoa. Às ferramentas, passe sempre a hora com o mesmo deslocamento. Com as pessoas, fale na hora local de quem perguntou, sem mencionar fuso nem UTC.",
 						]
 							.filter(Boolean)
 							.join("\n");
@@ -554,8 +550,7 @@ export class Core {
 			messageId: message.id,
 			chat: message.chat,
 		};
-		const zone = await this.chatlog.zoneOf(message.author);
-		const content = `[${message.author} · ${formatTime(message.ts, zone)}] ${message.text}`;
+		const content = `[${message.author} · ${formatTime(message.ts, message.utc_offset)}] ${message.text}`;
 		const submission = await conversation.submit(
 			{ type: "input", content, entry: { kind: CHAT_ENTRY, data }, requestId: message.id, whenBusy: "steer" },
 			this.#context,
