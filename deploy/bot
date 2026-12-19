@@ -1,0 +1,4 @@
+#!/bin/sh
+# The production `bot` command: the CLI as the service's user, with the service's settings.
+cd /
+exec sudo -u botd sh -c 'set -a; . /etc/bot/bot.env; set +a; exec /usr/bin/node /srv/bot/current/server/src/cli.ts "$@"' bot "$@"

@@ -17,14 +17,14 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Depende do dono do projeto
 
-- Login do ChatGPT na VM (`bot login`, depois do serviço instalado).
+- Login do ChatGPT na VM (o agente roda `bot login` e manda o código).
 - Conta, zona e hostname na Cloudflare para o Tunnel, e o ok para expor. Antes de expor, confirmar a regra de rate
   limiting no WAF.
 - Projeto Firebase e credencial de service account para o FCM.
 
 ## Próximos passos
 
-1. Instalar como serviço systemd com usuário `botd` (plano na skill `vm-ops`) e fazer o login.
+1. Fazer o login do ChatGPT e conferir com `deploy/live-test.sh`.
 2. **Observabilidade**, para experimentar modelos e saber se o bot funciona como esperado. Registrar por chamada ao
    modelo, por chat:
    - modelo e nível de raciocínio;

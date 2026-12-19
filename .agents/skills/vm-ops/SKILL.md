@@ -1,6 +1,6 @@
 ---
 name: vm-ops
-description: Operação da VM `bot` (acesso, o que está instalado), o serviço do bot e o plano de systemd, o CLI `bot` (login, pareamento, aparelhos, chave), variáveis de ambiente e caminhos de dados. Use ao instalar, configurar, rodar ou depurar o serviço, ou ao mexer em server/src/main.ts, cli.ts, config.ts, credentials.ts, keys.ts ou models.ts.
+description: Operação da VM `bot` (acesso, o que está instalado), o serviço do bot em produção, o deploy e os testes na mesma máquina, o CLI `bot` (login, pareamento, aparelhos, chave), variáveis de ambiente e caminhos de dados. Use ao instalar, configurar, rodar ou depurar o serviço, ou ao mexer em server/src/main.ts, cli.ts, config.ts, credentials.ts, keys.ts ou models.ts.
 ---
 
 # Operação da VM e do serviço
@@ -55,30 +55,37 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   ele exige callback de navegador; device code só existe no `openai-codex`.
 - `src/keys.ts`: chave estática Noise, 32 bytes crus, 0600, criada no primeiro uso.
 
-## Plano de instalação (ainda não feito)
+## Produção e desenvolvimento na mesma VM
 
-- Serviço systemd `bot` com usuário de sistema `botd`, separado do `dev`:
-  - código em `/srv/bot`;
-  - banco, chave e credenciais em `/var/lib/bot` (0700);
-  - configuração em `/etc/bot/bot.env` (0600);
-  - `Restart=always`.
-- Wrapper `/usr/local/bin/bot` que roda o CLI como `botd`, com o mesmo env.
-- Backup diário com `sqlite3 .backup` para fora da VM (destino a definir).
-- Depois disso, `bot login`.
-- Cloudflare Tunnel só com a conta, o hostname e o ok do dono do projeto.
+| | Produção | Desenvolvimento e testes |
+| --- | --- | --- |
+| Código | `/srv/bot/current`, link para `/srv/bot/releases/<data>-<commit>` | `~/bot` |
+| Usuário | `botd` (sistema, sem shell) | `dev` |
+| Dados | `/var/lib/bot` (0700): banco, chave, credenciais, `backups/` | pastas temporárias |
+| Porta | 127.0.0.1:8787 | porta livre qualquer |
+| Configuração | `/etc/bot/bot.env` (640, `NOME=valor`) | variáveis do próprio teste |
 
-## Teste sem o app e sem systemd
+O `dev` não lê os dados do `botd` sem `sudo`, então um teste com os padrões errados falha em vez de tocar a
+produção. A unidade `bot.service` dá prioridade de CPU e memória à produção.
 
-`server/scripts/chat.ts` é um cliente de terminal que fala o protocolo do app, com uma chave por pessoa ao lado do
-banco. O ambiente de teste da VM fica em `~/bot-data` (fora do repositório). Em cada terminal, dentro de `server/`:
+- **Publicar:** `deploy/deploy.sh`, com tudo commitado. Também instala do zero. Em ordem:
+  1. extrai o commit numa pasta limpa, roda typecheck e testes (se falhar, para aqui);
+  2. copia o banco para `/var/lib/bot/backups`;
+  3. troca o link, reinicia e espera o `bot up`;
+  4. se não subir, volta o código para a versão anterior. O banco não volta sozinho.
 
-```sh
-source ~/bot-data/bot.env
-npm run cli -- login            # uma vez
-npm start                       # terminal 1: o serviço
-npm run cli -- pair ana         # terminal 2: gera o código, uma vez por pessoa
-npm run chat -- ana <código>    # nas próximas vezes, sem o código
-```
+  A interrupção é só a do reinício; mensagens no meio são retomadas. Ficam 3 versões e 5 cópias do banco.
+- **Testar com o modelo real:** `deploy/live-test.sh ["pergunta"]`. Usa a versão publicada e o login da produção, num
+  banco temporário. Gasta um pouco da assinatura.
+- **Administrar:** `bot <comando>`, de qualquer pasta, age sobre a produção.
+- **Logs e estado:** `journalctl -u bot`, `systemctl status bot`.
+- **Mudar configuração:** editar `/etc/bot/bot.env` e `sudo systemctl restart bot`.
+- **Login do ChatGPT:** rode `bot login` em segundo plano e mande ao dono do projeto o endereço e o código que ele mostra.
 
-Para testes automáticos, use uma pasta e uma porta (`BOT_LISTEN`) temporárias e pare só o processo que você subiu,
-pelo PID.
+Falta o backup diário para fora da VM; as cópias do deploy ficam no mesmo disco. Ver `TODO.md`.
+
+## Conversar pelo terminal, sem o app
+
+`server/scripts/chat.ts` fala o protocolo do app, com uma chave por pessoa ao lado do banco. Use com um serviço de
+desenvolvimento, com `BOT_DB`, `BOT_CREDENTIALS`, `BOT_KEY` e `BOT_LISTEN` numa pasta e numa porta temporárias:
+`npm start`, `npm run cli -- pair ana`, `npm run chat -- ana <código>`. Pare só o processo que você subiu, pelo PID.

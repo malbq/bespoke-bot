@@ -21,6 +21,10 @@ O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo vers
   (com instruções próprias) e ramificações (fork de um chat a partir de uma mensagem). Toda pessoa pareada lê todos
   os chats. O bot responde a toda mensagem, de qualquer pessoa, sem menção.
 - Comandos do CLI `bot` em inglês (as mensagens de saída seguem em português).
+- Rode você tudo o que der (instalar, testar, publicar, ler logs, gerar códigos) e peça só o que depende do dono do
+  projeto, com uma ação simples.
+- Esta VM é desenvolvimento, teste e produção ao mesmo tempo. Desenvolva em `~/bot`; a produção só muda por
+  `deploy/deploy.sh`. Testes nunca usam o banco, a chave nem a porta da produção.
 - Esta VM fica só com o backend. Nada de Android SDK, Gradle ou emulador aqui; o app é feito em outra máquina.
 - Chats são criados, ramificados e arquivados só pelo app (mensagens de administração no gateway), nunca pelo CLI.
 - O sistema deve ser observável: toda mudança relevante no núcleo ou na memória registra o que for preciso para
@@ -36,6 +40,7 @@ O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo vers
   - `src/core.ts`: núcleo pi-durable.
   - `src/gateway.ts` e `src/noise.ts`: protocolo do app.
   - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
+- `deploy/`: unidade do systemd, comando `bot`, deploy e teste com o modelo real.
 - Versões fixadas em `server/package.json`: pi-durable, pi-ai, chord e pi-schema 1.10.0; ws 8.23.4. A documentação
   do pi-durable está em `server/node_modules/@earendil-works/pi-durable/README.md`.
 
@@ -47,6 +52,9 @@ cd server && npm run typecheck && npm test
 
 Os testes usam o provider `faux` do pi-ai; nada chama modelo de verdade.
 
+Depois do commit, `deploy/deploy.sh` testa de novo numa cópia limpa e publica. `deploy/live-test.sh` confere o modelo
+real num banco temporário.
+
 ## Skills (`.agents/skills/`)
 
 - `app-protocol`: protocolo entre app e VM (Noise, handshake, mensagens, limites, pareamento).
@@ -54,4 +62,4 @@ Os testes usam o provider `faux` do pi-ai; nada chama modelo de verdade.
   padrões de teste.
 - `architecture`: arquitetura e o porquê das escolhas (backend, memória, infraestrutura), riscos e fontes.
 - `android-app`: decisões do app Android (Kotlin, distribuição, Keystore, noise-java, FCM).
-- `vm-ops`: a VM, acesso, serviço e systemd, CLI `bot`, configuração, login do ChatGPT.
+- `vm-ops`: a VM, acesso, deploy e produção, CLI `bot`, configuração, login do ChatGPT.

@@ -1,0 +1,28 @@
+[Unit]
+Description=Bot (core and gateway)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=botd
+Group=botd
+WorkingDirectory=/var/lib/bot
+EnvironmentFile=/etc/bot/bot.env
+ExecStart=/usr/bin/node /srv/bot/current/server/src/main.ts
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+StateDirectory=bot
+StateDirectoryMode=0700
+UMask=0077
+# Development happens on the same machine: production wins when memory or CPU run short.
+CPUWeight=1000
+OOMScoreAdjust=-500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target
