@@ -54,7 +54,7 @@ export type CoreOptions = {
 	timeZone: string;
 	/** Title of the first chat, created on first use. */
 	defaultChatTitle?: string;
-	/** Bytes the memory view may take. Default: half the model's context window (see `viewCapBytes`). */
+	/** Bytes the memory view may take. Default: half the compaction trigger (see `viewCapBytes`). */
 	viewCapBytes?: number;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
@@ -67,15 +67,20 @@ export type CoreOptions = {
 export const TRIGGER_TOKENS = 360_000;
 const KEEP_RECENT_TOKENS = 40_000;
 const BACKGROUND_TOKENS = 30_000;
-/** The memory view takes half the context window, whatever the model. */
+/** The memory view takes half the tokens at which compaction triggers, whatever the model. */
 export const VIEW_SHARE = 0.5;
 /** The view is measured in bytes; at 3 bytes a token the count errs high, since text runs 3 to 4 bytes a token. */
 export const BYTES_PER_TOKEN = 3;
 const DEFAULT_WINDOW = 272_000;
 
-/** The memory view's cap in bytes for a context window in tokens. */
-export function viewCapBytes(contextWindow: number): number {
-	return Math.floor(contextWindow * VIEW_SHARE) * BYTES_PER_TOKEN;
+/** Tokens at which compaction triggers, for a context window in tokens. */
+export function triggerTokens(contextWindow: number): number {
+	return Math.min(TRIGGER_TOKENS, Math.floor(contextWindow * 0.8));
+}
+
+/** The memory view's cap in bytes, for a compaction trigger in tokens. */
+export function viewCapBytes(trigger: number): number {
+	return Math.floor(trigger * VIEW_SHARE) * BYTES_PER_TOKEN;
 }
 
 /** The text blocks of an assistant message. */
@@ -307,12 +312,12 @@ export class Core {
 		registry.install(Persona);
 		const contextWindow = () =>
 			models().getModel(options.model.provider, options.model.modelId)?.contextWindow ?? DEFAULT_WINDOW;
-		const viewCap = options.viewCapBytes ?? viewCapBytes(contextWindow());
+		const viewCap = options.viewCapBytes ?? viewCapBytes(triggerTokens(contextWindow()));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report }));
 
 		const compactionFor = () => {
 			const window = contextWindow();
-			const trigger = Math.min(TRIGGER_TOKENS, Math.floor(window * 0.8));
+			const trigger = triggerTokens(window);
 			return {
 				enabled: true,
 				modelOverrides: {

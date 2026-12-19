@@ -114,7 +114,7 @@ A view só muda numa compactação, então o cache do prompt vale de uma compact
 
 ### Tamanhos
 
-**Decidido: a view tem metade da janela de contexto, qualquer que seja o modelo** (`VIEW_SHARE` em `core.ts`). Ela é
+**Decidido: a view tem metade do gatilho da compactação, qualquer que seja o modelo** (`VIEW_SHARE` em `core.ts`). Ela é
 medida em bytes, a 3 bytes por token (`viewCapBytes`). Como texto costuma dar de 3 a 4 bytes por token, a conta erra
 para mais, o que dá margem, já que os tokenizadores diferem.
 
@@ -123,10 +123,10 @@ O resto é ponto de partida, a ajustar depois de medir:
 | Item | Janela de 500K | Janela de 272K |
 | --- | --- | --- |
 | Gatilho da compactação: min(360K, 80% da janela) | 360K | 217K |
-| Teto da view (metade da janela) | 250K (750.000 bytes) | 136K (408.000 bytes) |
+| Teto da view (metade do gatilho) | 180K (540.000 bytes) | 109K (326.400 bytes) |
 | Prompt do sistema | ~20K | ~20K |
 | Mensagens recentes mantidas (`keepRecentTokens`) | 40K | 40K |
-| Folga entre compactações com a view no teto | ~50K, uns 16 turnos de 3K | ~21K, uns 7 turnos de 3K |
+| Folga entre compactações com a view no teto | ~120K, uns 40 turnos de 3K | ~49K, uns 16 turnos de 3K |
 
 A folga é o espaço que as mensagens recentes têm para crescer até a próxima compactação. Cada compactação muda a
 view e quebra o cache do prompt, então menos folga significa mais quebras.

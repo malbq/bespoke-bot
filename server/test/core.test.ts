@@ -15,7 +15,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { BOT, ChatLog, type ChatMessage, DEFAULT_CHAT } from "../src/chatlog.ts";
-import { Core, viewCapBytes } from "../src/core.ts";
+import { Core, triggerTokens, viewCapBytes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
 
 const TZ = "America/Sao_Paulo";
@@ -108,9 +108,11 @@ const localIso = (at: Date) =>
 		.replace(" ", "T");
 
 describe("view cap", () => {
-	it("is half the context window, in bytes", () => {
-		assert.equal(viewCapBytes(500_000), 750_000);
-		assert.equal(viewCapBytes(272_000), 408_000);
+	it("is half the compaction trigger, in bytes", () => {
+		assert.equal(triggerTokens(500_000), 360_000);
+		assert.equal(viewCapBytes(triggerTokens(500_000)), 540_000);
+		assert.equal(triggerTokens(272_000), 217_600);
+		assert.equal(viewCapBytes(triggerTokens(272_000)), 326_400);
 	});
 });
 

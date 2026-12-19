@@ -6,12 +6,12 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 - **Modelos.** A inclinação é gpt-6.3-astra nas respostas e gpt-6-luna no compactor, mas a escolha sai dos
   experimentos com a observabilidade. Os padrões de hoje são gpt-6.2-sol e gpt-6-luna.
-  - O gpt-6.3-astra tem janela de 272K: view de até 136K e folga de uns 21K entre compactações quando a view está
-    no teto (uns 7 turnos), contra uns 50K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
+  - O gpt-6.3-astra tem janela de 272K: gatilho em 217K, view de até 109K e folga de uns 49K entre compactações
+    com a view no teto (uns 16 turnos), contra uns 120K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
 - **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
   opções no app.
-- **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade da janela). Medir com a observabilidade e
+- **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade do gatilho). Medir com a observabilidade e
   ajustar.
 - **Notas soltas no estilo OptMem:** só se a memória em árvore não bastar. Avaliar com uso real antes.
 

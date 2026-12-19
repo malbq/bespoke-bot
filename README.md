@@ -54,7 +54,7 @@ mensagens recentes inteiras. A memória segue a ideia do UniiChat:
 
 - cada mensagem que sai da janela recente vira uma linha curta, com o autor;
 - linhas antigas são fundidas, duas a duas, numa árvore de resumos;
-- a view nunca passa de metade da janela de contexto do modelo.
+- a view nunca passa de metade do ponto em que a compactação dispara.
 
 Nada é apagado. O modelo pode abrir um resumo para ver as linhas originais ou buscar por data.
 
@@ -63,7 +63,7 @@ flowchart LR
   msg["Mensagem nova<br/>com o autor"] --> transcript["Transcript<br/>tudo, nunca apagado"]
   msg --> log["Log do chat<br/>entrega aos aparelhos"]
   transcript --> linhas["Linhas<br/>até 512 bytes, com autor"] --> arvore["Árvore de resumos<br/>fundidos só no teto"]
-  linhas --> view["View<br/>até metade da janela"]
+  linhas --> view["View<br/>até metade do gatilho"]
   arvore --> view
   transcript -->|janela recente| recentes["Mensagens recentes<br/>inteiras"]
   view --> modelo["Modelo"]
