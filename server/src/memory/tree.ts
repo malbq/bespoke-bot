@@ -98,6 +98,37 @@ export class MemoryTree {
 		});
 	}
 
+	/**
+	 * Gives a fork the memory its parent had at the fork entry: every node whose leaves all come from entries up to
+	 * `atEntry`. A node whose parent is not copied becomes part of the fork's view again. Leaves keep their item keys,
+	 * so the fork's next compaction does not add them twice.
+	 */
+	async copyUntil(from: string, to: string, atEntry: number) {
+		await this.db.transaction(async (tx) => {
+			const row = await tx.get<{ ord: number | null }>(
+				`SELECT MAX(last_ord) AS ord FROM mem_nodes WHERE conversation = ? AND level = 0
+				 AND CAST(substr(item_key, 1, instr(item_key, '#') - 1) AS INTEGER) <= ?`,
+				from,
+				atEntry,
+			);
+			if (row?.ord === null || row?.ord === undefined) return;
+			await tx.run(
+				`INSERT OR IGNORE INTO mem_nodes (conversation, id, level, first_ord, last_ord, first_ts, last_ts, authors, text, item_key, full_text, merged)
+				 SELECT ?, id, level, first_ord, last_ord, first_ts, last_ts, authors, text, item_key, full_text, merged
+				 FROM mem_nodes WHERE conversation = ? AND last_ord <= ?`,
+				to,
+				from,
+				row.ord,
+			);
+			await tx.run(
+				`UPDATE mem_nodes AS n SET merged = 0 WHERE conversation = ? AND merged = 1 AND NOT EXISTS (
+				   SELECT 1 FROM mem_nodes p WHERE p.conversation = n.conversation AND p.level = n.level + 1
+				   AND p.first_ord <= n.first_ord AND p.last_ord >= n.last_ord)`,
+				to,
+			);
+		});
+	}
+
 	view(conversation: string) {
 		return this.db.all<MemNode>("SELECT * FROM mem_nodes WHERE conversation = ? AND merged = 0 ORDER BY first_ord", conversation);
 	}

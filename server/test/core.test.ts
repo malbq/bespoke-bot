@@ -14,7 +14,7 @@ import {
 	fauxText,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
+import { BOT, ChatLog, type ChatMessage, DEFAULT_CHAT } from "../src/chatlog.ts";
 import { Core } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
 
@@ -60,8 +60,8 @@ async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRece
 }
 
 let ids = 0;
-async function say(r: Rig, author: string, text: string, ts = Date.now()) {
-	return (await r.chatlog.append({ id: `m${++ids}`, author, text, ts })).message;
+async function say(r: Rig, author: string, text: string, chat = DEFAULT_CHAT, ts = Date.now()) {
+	return (await r.chatlog.append({ id: `m${++ids}`, chat, entry_id: null, author, text, ts })).message;
 }
 
 async function until<T>(check: () => Promise<T | undefined> | T | undefined, ms = 5_000): Promise<T> {
@@ -74,11 +74,12 @@ async function until<T>(check: () => Promise<T | undefined> | T | undefined, ms 
 	}
 }
 
-const botMessages = (r: Rig) => r.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE author = ? ORDER BY seq", BOT);
-const firstBotMessages = (r: Rig) =>
+const botMessages = (r: Rig, chat = DEFAULT_CHAT) =>
+	r.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE author = ? AND chat = ? ORDER BY seq", BOT, chat);
+const firstBotMessages = (r: Rig, chat = DEFAULT_CHAT, count = 1) =>
 	until(async () => {
-		const rows = await botMessages(r);
-		return rows.length > 0 ? rows : undefined;
+		const rows = await botMessages(r, chat);
+		return rows.length >= count ? rows : undefined;
 	});
 
 const textOf = (content: unknown) =>
@@ -225,7 +226,7 @@ describe("core", () => {
 			const row = await r.db.get<{ status: string }>("SELECT status FROM chat_reminders");
 			return row?.status === "sent" ? true : undefined;
 		});
-		const view = await (await r.core.conversation()).context(BG);
+		const view = await (await r.core.conversationFor()).context(BG);
 		assert.ok(view.messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("lembrete enviado por você")));
 		await r.core.close();
 	});
@@ -253,6 +254,106 @@ describe("core", () => {
 		await second.core.close();
 	});
 
+	it("keeps chats apart, and a specialized chat gets its instructions", async () => {
+		const r = await rig();
+		await r.chatlog.addPerson("ana");
+		const contexts: string[][] = [];
+		const prompts: string[] = [];
+		const capture = (answer: string): FauxResponseStep => (context) => {
+			prompts.push(JSON.stringify(context));
+			contexts.push(context.messages.map((m) => textOf(m.content)));
+			return fauxAssistantMessage(answer);
+		};
+		r.faux.setResponses([capture("Anotado."), capture("Receita de bolo.")]);
+		await r.core.receive(await say(r, "ana", "a senha do wifi é 1234"));
+		await firstBotMessages(r);
+		await r.core.harness.waitForIdle(BG);
+
+		await r.core.createChat({ id: "cozinha", title: "Cozinha", instructions: "Você só fala de receitas." });
+		await r.core.receive(await say(r, "ana", "uma receita de bolo?", "cozinha"));
+		const [answer] = await firstBotMessages(r, "cozinha");
+		assert.equal(answer.text, "Receita de bolo.");
+		assert.equal(answer.chat, "cozinha");
+		// The new chat never saw what was said in the first one.
+		assert.doesNotMatch(contexts[1].join("\n"), /wifi/);
+		assert.match(prompts[1], /Você só fala de receitas\./);
+		assert.match(prompts[1], /Cozinha/);
+		assert.doesNotMatch(prompts[0], /receitas/);
+		// Chats and conversations survive a restart, linked as they were.
+		const before = String((await r.core.conversationFor("cozinha")).id);
+		await r.core.close();
+		const again = await rig({ path: r.path });
+		assert.deepEqual(
+			(await again.chatlog.chats()).map((c) => c.id),
+			[DEFAULT_CHAT, "cozinha"],
+		);
+		const stored = (await again.chatlog.chat("cozinha"))!.conversation_id;
+		assert.equal(stored, before);
+		assert.equal(String((await again.core.conversationFor("cozinha")).id), before);
+		await again.core.close();
+	});
+
+	it("branches a chat at a message: history up to there, then its own way", async () => {
+		const r = await rig();
+		await r.chatlog.addPerson("ana");
+		const contexts: string[][] = [];
+		r.faux.setResponses([
+			recording(contexts, "Praia ou serra?"),
+			recording(contexts, "Serra, então."),
+			recording(contexts, "Praia no ramo."),
+		]);
+		const first = await say(r, "ana", "vamos viajar em janeiro");
+		await r.core.receive(first);
+		await firstBotMessages(r);
+		await r.core.harness.waitForIdle(BG);
+		await r.core.receive(await say(r, "ana", "prefiro serra"));
+		await firstBotMessages(r, DEFAULT_CHAT, 2);
+		await r.core.harness.waitForIdle(BG);
+
+		// Branch at the first message: the branch knows about the trip, not about "serra".
+		const branch = await r.core.branchChat({ id: "viagem-praia", title: "Viagem: praia", from: DEFAULT_CHAT, atMessage: first.id });
+		assert.equal(branch.parent, DEFAULT_CHAT);
+		await r.core.receive(await say(r, "ana", "e se for praia?", "viagem-praia"));
+		await firstBotMessages(r, "viagem-praia");
+		const seen = contexts[2].join("\n");
+		assert.match(seen, /vamos viajar em janeiro/);
+		assert.doesNotMatch(seen, /prefiro serra/);
+		assert.match(seen, /e se for praia\?/);
+		// The parent never sees the branch.
+		const parent = await (await r.core.conversationFor()).context(BG);
+		assert.doesNotMatch(JSON.stringify(parent.messages), /e se for praia/);
+		await r.core.close();
+	});
+
+	it("gives a branch the memory its parent had at the branch point", async () => {
+		const r = await rig({ keepRecentTokens: 1 });
+		await r.chatlog.addPerson("ana");
+		const responses: FauxResponseStep[] = [];
+		for (let i = 0; i < 6; i++) responses.push(fauxAssistantMessage(`resposta ${i}`));
+		r.faux.setResponses(responses);
+		const sent: ChatMessage[] = [];
+		for (let i = 0; i < 4; i++) {
+			sent.push(await say(r, "ana", `mensagem ${i}`));
+			await r.core.receive(sent[i]);
+			await r.core.harness.waitForIdle(BG);
+		}
+		const conversation = await r.core.conversationFor();
+		await r.core.harness.waitForTask(await conversation.compact(undefined, BG), BG);
+		await r.core.harness.waitForIdle(BG);
+		const parentView = (await r.core.tree.view(String(conversation.id))).map((n) => n.text);
+		assert.ok(parentView.length > 0);
+
+		// Branch at the last message: the branch includes it, not the answer that came after.
+		const branch = await r.core.branchChat({ id: "ramo", title: "Ramo", from: DEFAULT_CHAT, atMessage: sent[3].id });
+		const branchView = (await r.core.tree.view(branch.conversation_id!)).map((n) => n.text);
+		assert.deepEqual(branchView, parentView.filter((t) => !/resposta 3/.test(t)));
+		// Branch at the first message: only that message.
+		const early = await r.core.branchChat({ id: "cedo", title: "Cedo", from: DEFAULT_CHAT, atMessage: sent[0].id });
+		const earlyView = (await r.core.tree.view(early.conversation_id!)).map((n) => n.text);
+		assert.ok(earlyView.every((t) => /mensagem 0/.test(t)), JSON.stringify(earlyView));
+		await r.core.close();
+	});
+
 	it("tells the chat when the model fails", async () => {
 		const r = await rig();
 		await r.chatlog.addPerson("ana");
@@ -275,7 +376,7 @@ describe("core", () => {
 			await r.core.receive(await say(r, "ana", `mensagem ${i}`));
 			await r.core.harness.waitForIdle(BG);
 		}
-		const conversation = await r.core.conversation();
+		const conversation = await r.core.conversationFor();
 		const id = await conversation.compact(undefined, BG);
 		await r.core.harness.waitForTask(id, BG);
 		await r.core.harness.waitForIdle(BG);

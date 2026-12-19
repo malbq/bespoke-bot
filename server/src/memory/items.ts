@@ -3,7 +3,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import { BOT } from "../chatlog.ts";
 
 export const CHAT_ENTRY = "chat.msg";
-export type ChatEntryData = { author: string; text: string; ts: number; messageId: string };
+export type ChatEntryData = { author: string; text: string; ts: number; messageId: string; chat: string };
 
 export type MemoryItem = {
 	/** `<entryId>#<n>`: stable, so a repeated compaction does not add the same item twice. */

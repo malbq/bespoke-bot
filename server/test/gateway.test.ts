@@ -143,6 +143,7 @@ describe("gateway", () => {
 		const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, pair: code, label: "Pixel da Ana" });
 		assert.equal(c.hello.ok, true);
 		assert.equal(c.hello.person, "ana");
+		assert.deepEqual(c.hello.chats, [{ id: "geral", title: "Geral", parent: null }]);
 		// The code is spent: the next device cannot use it.
 		const again = await Client.connect(gateway.port, generateKeyPair(), server.publicKey, { v: 1, pair: code });
 		assert.equal(again.hello.error, "bad_code");
@@ -154,8 +155,11 @@ describe("gateway", () => {
 		await c.next((m) => m.type === "typing" && m.person === "bot");
 		const answer = await c.next((m) => m.type === "msg" && m.author === "bot");
 		assert.equal(answer.text, "Oi, Ana.");
+		assert.equal(answer.chat, "geral");
 		c.send({ type: "send", id: "a2", text: "   " });
 		assert.equal((await c.next((m) => m.type === "error")).error, "text");
+		c.send({ type: "send", id: "a3", chat: "nao-existe", text: "oi" });
+		assert.equal((await c.next((m) => m.type === "error")).error, "chat");
 		c.send({ type: "ack", seq: answer.seq });
 		c.close();
 
@@ -195,6 +199,24 @@ describe("gateway", () => {
 		await a.next((m) => m.type === "ok");
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		assert.deepEqual(pushed[0], { text: "achei", devices: ["iPhone da Bia"] });
+		await core.harness.waitForIdle(BG);
+		a.close();
+	});
+
+	it("announces a new chat and carries messages in it", async () => {
+		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		await core.createChat({ id: "cozinha", title: "Cozinha", instructions: "Só receitas." });
+		const chats = await a.next((m) => m.type === "chats");
+		assert.deepEqual(chats.chats, [
+			{ id: "geral", title: "Geral", parent: null },
+			{ id: "cozinha", title: "Cozinha", parent: null },
+		]);
+		faux.setResponses([fauxAssistantMessage("Bolo de cenoura.")]);
+		a.send({ type: "send", id: "k1", chat: "cozinha", text: "sugestão de sobremesa?" });
+		await a.next((m) => m.type === "ok");
+		const answer = await a.next((m) => m.type === "msg" && m.author === "bot");
+		assert.equal(answer.chat, "cozinha");
+		assert.equal(answer.text, "Bolo de cenoura.");
 		await core.harness.waitForIdle(BG);
 		a.close();
 	});
