@@ -37,6 +37,13 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 5. Cloudflare Tunnel.
 6. Distribuir pelo teste interno do Google Play.
 
+## Antes de abrir o repositório
+
+- [ ] Procurar segredos e dados pessoais em tudo o que é versionado, histórico incluído.
+- [ ] Escolher a licença e adicionar `LICENSE`.
+- [ ] Decidir o idioma do README (português ou inglês).
+- [ ] Conferir se os testes e os fixtures não têm dados reais.
+
 ## Ideias menores
 
 - Indicador de digitação do bot ligado ao estado real do run (hoje só no recebimento).
