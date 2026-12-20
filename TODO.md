@@ -8,6 +8,8 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
   inclinação é gpt-6.3-astra nas respostas e gpt-6-luna no compactor.
   - O gpt-6.3-astra tem janela de 272K: gatilho em 217K, view de até 109K e folga de uns 49K entre compactações
     com a view no teto (uns 16 turnos), contra uns 120K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
+- **Modelo dos resumos da memória.** Começa com o gpt-6-luna; depois, testar o gpt-6.1-terra (`BOT_COMPACTOR_MODEL`). A
+  comparação sai do uso real, com o app pronto, não de uma avaliação montada.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
 - **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
   opções no app.
@@ -22,7 +24,7 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 1. **Avaliações (evals).** As medidas já mostram custo, cache, espera, compactações e falhas (`bot stats`). O
    `deploy/eval.sh` já tem os casos de data e hora e de instruções do grupo. Faltam casos para comparar:
-   - respostas do bot entre modelos e depois de uma compactação, e os prompts da persona e do compactor;
+   - respostas do bot entre modelos, e o prompt da persona;
    - `AGENTS.md` e skills: o que não melhora o resultado de um agente de código, sai.
 
    Gasta a assinatura; definir o tamanho antes.
