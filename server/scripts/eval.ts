@@ -1,15 +1,18 @@
-// Fixed cases for the real model, each with an automatic check, run a few times: answers vary, and one good run says
-// little. See deploy/eval.sh. A prompt change that lowers the score does not go to production.
-import { mkdtemp, rm } from "node:fs/promises";
+// Fixed cases for the real model, each with an automatic check. deploy/deploy.sh runs it before a version goes to
+// production, and it spends the ChatGPT plan, so eval-gate.ts decides whether it has to run at all. Each case runs once;
+// one that fails runs twice more, since answers vary, and passes only if both are right.
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { BOT, ChatLog } from "../src/chatlog.ts";
 import { loadConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
 import { subscriptionModels } from "../src/models.ts";
+import type { PlanLimits } from "../src/obs.ts";
 import { formatTime } from "../src/time.ts";
+import { decide, type EvalRun, fingerprint } from "./eval-gate.ts";
 
 type Case = {
 	name: string;
@@ -101,9 +104,27 @@ const CASES: Case[] = [
 	},
 ];
 
-const runs = Number(process.argv[2] ?? 3);
+const force = process.argv.includes("--force");
 const config = loadConfig();
-const models = subscriptionModels(config.credentialsPath);
+const current = await fingerprint({ cases: CASES, model: config.model, thinking: config.thinkingLevel });
+/** Beside the credentials it spends, so every copy of the code shares one count. */
+const historyPath = join(dirname(config.credentialsPath), "evals.json");
+const history: EvalRun[] = JSON.parse(await readFile(historyPath, "utf8").catch(() => "[]"));
+const decision = decide(history, current, Date.now());
+if (decision === "skip" && !force) {
+	console.log("avaliação: nada do que o modelo recebe mudou desde a última aprovada; nenhuma chamada feita");
+	process.exit(0);
+}
+if (decision === "limit" && !force) {
+	console.log("avaliação: o limite de hoje já foi gasto. Junte mais mudanças e tente amanhã, ou use --force");
+	process.exit(1);
+}
+
+let plan: PlanLimits | undefined;
+const models = subscriptionModels(config.credentialsPath, (limits) => {
+	plan = limits;
+});
+const spent = { calls: 0, input: 0, cached: 0, output: 0 };
 
 async function attempt(c: Case): Promise<string | undefined> {
 	const dir = await mkdtemp(join(tmpdir(), "bot-eval-"));
@@ -137,17 +158,33 @@ async function attempt(c: Case): Promise<string | undefined> {
 		if (c.answer !== undefined && !c.answer.test(last?.text ?? "")) return `disse: ${last?.text}`;
 		return undefined;
 	} finally {
+		const used = await db.get<typeof spent>(
+			"SELECT COUNT(*) AS calls, TOTAL(input + cache_read + cache_write) AS input, TOTAL(cache_read) AS cached, TOTAL(output) AS output FROM obs_requests",
+		);
+		for (const key of ["calls", "input", "cached", "output"] as const) spent[key] += used?.[key] ?? 0;
 		await core.close();
 		await rm(dir, { recursive: true, force: true });
 	}
 }
 
-let passed = 0;
-for (const c of CASES) {
-	const results = await Promise.all(Array.from({ length: runs }, () => attempt(c).catch((error) => String(error))));
-	const wrong = results.filter((r) => r !== undefined);
-	passed += runs - wrong.length;
-	console.log(`${runs - wrong.length}/${runs}  ${c.name}${wrong.map((w) => `\n       ${w}`).join("")}`);
+const once = (c: Case) => attempt(c).catch((error) => String(error));
+const results = await Promise.all(
+	CASES.map(async (c) => {
+		const first = await once(c);
+		if (first === undefined) return { c, wrong: [], ok: true };
+		const again = await Promise.all([once(c), once(c)]);
+		return { c, wrong: [first, ...again].filter((r) => r !== undefined), ok: again.every((r) => r === undefined) };
+	}),
+);
+for (const { c, wrong, ok } of results) {
+	const verdict = ok ? (wrong.length > 0 ? "instável" : "ok") : "falhou";
+	console.log(`${verdict.padEnd(8)}  ${c.name}${wrong.map((w) => `\n            ${w}`).join("")}`);
 }
-console.log(`${passed} de ${CASES.length * runs}, com ${config.model.modelId}`);
-process.exitCode = passed === CASES.length * runs ? 0 : 1;
+const passed = results.every((r) => r.ok);
+history.push({ at: new Date().toISOString(), fingerprint: current, passed });
+await writeFile(historyPath, JSON.stringify(history.slice(-50), null, "\t"), { mode: 0o600 });
+const n = (x: number) => x.toLocaleString("pt-BR");
+console.log(
+	`${results.filter((r) => r.ok).length} de ${CASES.length}, com ${config.model.modelId}. Gasto: ${n(spent.calls)} chamadas, ${n(spent.input)} tokens de entrada (${n(spent.cached)} do cache), ${n(spent.output)} de saída${plan ? `; assinatura em ${plan.shortPercent}% da janela curta e ${plan.longPercent}% da longa` : ""}`,
+);
+process.exitCode = passed ? 0 : 1;

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests the last commit in a clean copy and, only if it passes, puts it in production. Also installs the service on
 # the first run. Production keeps running until the switch, which takes a few seconds; a version that does not start
-# is rolled back.
+# is rolled back. When what the model gets changed, the evaluation with the real model has to pass too (`--force` runs it
+# past the daily limit).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 die() { echo "deploy: $*" >&2; exit 1; }
@@ -34,6 +35,13 @@ sudo install -d -m 700 -o botd -g botd /var/lib/bot /var/lib/bot/backups
 [ -e /etc/bot/bot.env ] || echo '# Defaults in server/src/config.ts. One NAME=value per line.' | sudo install -m 640 -g botd /dev/stdin /etc/bot/bot.env
 sudo cp -r --no-preserve=ownership "$build" "/srv/bot/releases/$release"
 sudo chmod -R u=rwX,go=rX "/srv/bot/releases/$release"
+
+# Without a login yet (a first install) there is no model to ask.
+if sudo test -e /var/lib/bot/credentials.json && ! (cd / && sudo -u botd sh -c 'set -a; . /etc/bot/bot.env; set +a; exec /usr/bin/node "$@"' eval "/srv/bot/releases/$release/server/scripts/eval.ts" "$@"); then
+	sudo rm -rf -- "/srv/bot/releases/$release"
+	die "a avaliação não aprovou; a produção não foi tocada"
+fi
+
 sudo install -m 644 deploy/bot.service /etc/systemd/system/bot.service
 sudo install -m 755 deploy/bot /usr/local/bin/bot
 if sudo test -e /etc/bot/tunnel.token; then sudo install -m 644 deploy/bot-tunnel.service /etc/systemd/system/bot-tunnel.service; fi

@@ -77,8 +77,10 @@ cd server && npm run check   # lint, tipos e testes
 
 Ao terminar, mostre a prova: o resultado do comando, do teste ou do `bot stats`, não só a descrição da mudança.
 
-Mudou prompt, ferramenta do bot ou modelo? Rode `deploy/eval.sh` (casos fixos no modelo real) antes de publicar, e
-transforme cada erro de comportamento do bot num caso novo.
+O modelo real gasta a assinatura. No dia a dia, use só o `npm run check`, que não o chama. Junte várias mudanças num
+deploy só: é ele que faz a avaliação com o modelo (casos fixos), e só se mudou algo que o modelo recebe, no máximo 3 vezes
+por dia. Não rode `deploy/eval.sh`, `deploy/live-test.sh` nem `--force` por conta própria. Transforme cada erro de
+comportamento do bot num caso novo.
 
 `deploy/deploy.sh` repete tudo numa cópia limpa do commit, procura dados pessoais e publica. `deploy/live-test.sh`
 confere o modelo real num banco temporário. O `deploy/check-private.sh` também roda antes de cada `git push`; num clone

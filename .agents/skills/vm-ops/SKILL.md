@@ -68,17 +68,25 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 - **Publicar:** `deploy/deploy.sh`, com tudo commitado. Também instala do zero. Em ordem:
   1. procura segredos e dados pessoais (`deploy/check-private.sh`), extrai o commit numa pasta limpa e roda lint,
      tipos e testes (se algo falhar, para aqui);
-  2. copia o banco para `/var/lib/bot/backups`;
-  3. troca o link, reinicia e espera o `bot up`;
-  4. se não subir, volta o código para a versão anterior. O banco não volta sozinho.
+  2. avalia com o modelo real, se for preciso (abaixo); se reprovar, para aqui;
+  3. copia o banco para `/var/lib/bot/backups`;
+  4. troca o link, reinicia e espera o `bot up`;
+  5. se não subir, volta o código para a versão anterior. O banco não volta sozinho.
 
   A interrupção é só a do reinício; mensagens no meio são retomadas. Ficam 3 versões e 5 cópias do banco.
 - **GitHub:** o deploy envia o commit para `origin`. O `gh` e a chave SSH podem alcançar outros repositórios da
   conta: use-os só neste. Os commits usam o e-mail anônimo do GitHub.
 - **Testar com o modelo real:** `deploy/live-test.sh ["pergunta"]`. Usa a versão publicada e o login da produção, num
   banco temporário. Gasta um pouco da assinatura.
-- **Avaliar com o modelo real:** `deploy/eval.sh [vezes]` roda os casos de `server/scripts/eval.ts`, com nota automática,
-  no código local (antes de publicar). Use ao mudar um prompt, uma ferramenta ou o modelo. Gasta um pouco da assinatura.
+- **Avaliação com o modelo real:** casos fixos com correção automática (`server/scripts/eval.ts`). O deploy a roda entre os
+  testes e a troca de versão.
+  - Só roda se mudou o que o modelo recebe (prompt, ferramentas, formato da mensagem, modelo) ou os casos. Para saber, monta
+    um pedido com o provider falso e compara o hash com o da última aprovação (`eval-gate.ts`). O que muda só o resultado
+    das ferramentas não conta: isso é dos testes comuns.
+  - No máximo 3 vezes em 24 h, contando as de `deploy/eval.sh`. Passou disso, o deploy para; `--force` ignora o limite.
+  - Cada caso roda uma vez; o que falha roda mais duas e só passa se acertar as duas.
+  - Mostra o gasto no fim. O histórico fica em `/var/lib/bot/evals.json`.
+  - `deploy/eval.sh` avalia o código local, com as mesmas regras, para experimentar um prompt antes do deploy.
 - **Administrar:** `bot <comando>`, de qualquer pasta, age sobre a produção.
 - **Logs e estado:** `journalctl -u bot`, `systemctl status bot`.
 - **Medidas:** `bot stats [dias]`. Para outras perguntas, consulte as tabelas `obs_*` com o `sqlite3` em modo só
