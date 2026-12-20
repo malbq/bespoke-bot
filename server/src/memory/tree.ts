@@ -184,7 +184,7 @@ export class MemoryTree {
 		const lines = view.map((n) => this.renderNode(n));
 		return [
 			"<memoria>",
-			"Memória desta conversa, da mais antiga para a mais nova. Cada linha diz quem falou. Linhas com “msgs” resumem várias mensagens: use memory_open com o #id para ver o que está embaixo, e memory_search para procurar por data ou texto.",
+			"Memória desta conversa, da mais antiga para a mais nova. Cada linha diz quem falou. Linhas com “msgs” resumem várias mensagens: use memory_zoom com o #id para ver o que está embaixo, e memory_date para procurar por data ou texto.",
 			...lines,
 			"</memoria>",
 		].join("\n");

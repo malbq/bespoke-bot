@@ -103,7 +103,7 @@ O OptMem usa a mesma árvore para notas; aqui ela vale para a conversa toda.
    - Um modelo mais barato escreve só as linhas longas e os resumos.
    - Se ele falhar, o texto é cortado.
    - Uma linha que não começa com o nome do autor é descartada.
-6. **Zoom.** O modelo tem ferramentas para abrir um resumo nos filhos e para buscar por data (`memory_search`).
+6. **Zoom.** O modelo tem ferramentas para abrir um resumo nos filhos e para buscar por data (`memory_date`).
 
 O que o modelo vê a cada chamada está no segundo diagrama do `README.md`. Há três registros:
 

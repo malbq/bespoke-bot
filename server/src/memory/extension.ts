@@ -59,7 +59,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 	const { tree } = options;
 
 	const open = defineTool({
-		name: "memory_open",
+		name: "memory_zoom",
 		description:
 			"Abre um resumo da memória (#id) e mostra o que está embaixo dele: dois resumos menores ou, numa linha, a mensagem original inteira.",
 		parameters: obj({ id: str({ description: "O id da linha, como 2.16 ou #2.16" }) }),
@@ -74,7 +74,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 	});
 
 	const search = defineTool({
-		name: "memory_search",
+		name: "memory_date",
 		description: "Procura mensagens antigas desta conversa por período e, se quiser, por um trecho de texto. Devolve as linhas originais.",
 		parameters: obj({
 			from: str({
@@ -106,7 +106,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 			section(
 				"memoria",
 				() =>
-					"Quando a conversa fica longa, as mensagens antigas viram linhas e resumos no bloco <memoria>. Se precisar de um detalhe que só aparece resumido, use memory_open ou memory_search antes de responder; não invente.",
+					"Quando a conversa fica longa, as mensagens antigas viram linhas e resumos no bloco <memoria>. Se precisar de um detalhe que só aparece resumido, use memory_zoom ou memory_date antes de responder; não invente.",
 				{ tag: false },
 			),
 		],
