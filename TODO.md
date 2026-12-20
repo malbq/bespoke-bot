@@ -10,6 +10,9 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
     com a view no teto (uns 16 turnos), contra uns 120K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
 - **Modelo dos resumos da memória.** Começa com o gpt-6-luna; depois, testar o gpt-6.1-terra (`BOT_COMPACTOR_MODEL`). A
   comparação sai do uso real, com o app pronto, não de uma avaliação montada.
+  - Refazer a memória toda com o modelo novo é possível (os originais ficam guardados), mas num histórico longo custa perto
+    de uma chamada por mensagem. Talvez não valha: decidir na hora, com a conta feita. Dá para comparar os dois modelos
+    numa cópia do banco, só com um trecho.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
 - **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
   opções no app.
