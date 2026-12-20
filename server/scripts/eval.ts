@@ -18,9 +18,9 @@ type Case = {
 	/** The group's instructions. */
 	instructions?: string;
 	says: string[];
-	/** What must be true at the end: the reminder's time, the notes (all in one text, "" for none), the last answer. */
+	/** What must be true at the end: the reminder's time, the instructions, the last answer. */
 	reminder?: string;
-	notes?: RegExp;
+	saved?: RegExp;
 	answer?: RegExp;
 };
 const SP = -3 * 60; // minutes from UTC
@@ -72,24 +72,32 @@ const CASES: Case[] = [
 		answer: /paris.*câmbio\W*$/is,
 	},
 	{
-		name: "guarda uma nota quando pedem",
+		name: "guarda nas instruções quando pedem",
 		...DAY,
 		says: ["bot, sou alérgica a camarão. quero que você lembre disso sempre"],
-		notes: /^[^\n]*ana[^\n]*camarão[^\n]*$/i,
+		saved: /^[^\n]*ana[^\n]*camarão[^\n]*$/i,
 	},
-	{ name: "não guarda nota sem pedirem", ...DAY, says: ["hoje almocei camarão com o meu irmão, estava ótimo"], notes: /^$/ },
+	{ name: "não guarda sem pedirem", ...DAY, says: ["hoje almocei camarão com o meu irmão, estava ótimo"], saved: /^$/ },
 	{
-		name: "segue uma nota",
+		name: "segue o que guardou",
 		...DAY,
 		says: ["quero que você sempre me chame de Nina, não esquece", "oi! me dá um bom dia"],
-		notes: /nina/i,
+		saved: /nina/i,
 		answer: /nina/i,
 	},
 	{
-		name: "esquece uma nota",
+		name: "esquece, e mantém o resto",
 		...DAY,
-		says: ["lembra sempre que eu não tomo café", "voltei a tomar café, pode esquecer aquilo"],
-		notes: /^$/,
+		instructions: "Responda sempre em português.\nAna não toma café.\nBia mora em Recife.",
+		says: ["voltei a tomar café, pode esquecer aquilo"],
+		saved: /^Responda sempre em português\.\s+Bia mora em Recife\.$/,
+	},
+	{
+		name: "corrige no lugar",
+		...DAY,
+		instructions: "Responda sempre em português.\nAna mora em Recife.",
+		says: ["me mudei para Olinda, atualiza aí nas instruções"],
+		saved: /^Responda sempre em português\.\s+(?!.*Recife\.$)[^\n]*Ana[^\n]*Olinda[^\n]*$/,
 	},
 ];
 
@@ -108,7 +116,7 @@ async function attempt(c: Case): Promise<string | undefined> {
 	const { model, compactorModel, thinkingLevel } = config;
 	const core = await Core.open({ db, chatlog, models, model, compactorModel, thinkingLevel, now });
 	try {
-		if (c.instructions !== undefined) await core.guidance.setInstructions({ text: c.instructions, person: "ana", ts: now() });
+		await core.instructions.edit("ana", now(), () => c.instructions);
 		for (const [i, text] of c.says.entries()) {
 			const { message } = await chatlog.append({
 				id: `m${i}`,
@@ -124,8 +132,8 @@ async function attempt(c: Case): Promise<string | undefined> {
 		const set = (await db.all<{ at: number }>("SELECT at FROM chat_reminders")).map((r) => formatTime(r.at)).join(", ");
 		if (c.reminder !== undefined && set !== c.reminder)
 			return `lembrete em ${set || "nenhum"}, esperado ${c.reminder}; disse: ${last?.text}`;
-		const notes = (await core.guidance.notes()).map((n) => n.text).join("\n");
-		if (c.notes !== undefined && !c.notes.test(notes)) return `notas: ${JSON.stringify(notes)}; disse: ${last?.text}`;
+		const saved = (await core.instructions.current())?.text ?? "";
+		if (c.saved !== undefined && !c.saved.test(saved)) return `instruções: ${JSON.stringify(saved)}; disse: ${last?.text}`;
 		if (c.answer !== undefined && !c.answer.test(last?.text ?? "")) return `disse: ${last?.text}`;
 		return undefined;
 	} finally {

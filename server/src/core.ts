@@ -32,7 +32,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { int, obj, str } from "@earendil-works/pi-schema";
 import { BOT, type ChatLog, type ChatMessage } from "./chatlog.ts";
 import type { Db } from "./db.ts";
-import { createGuidanceExtension, Guidance } from "./guidance.ts";
+import { createInstructionsExtension, Instructions } from "./instructions.ts";
 import { Compactor, type Report } from "./memory/compactor.ts";
 import { createMemoryExtension } from "./memory/extension.ts";
 import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
@@ -96,7 +96,7 @@ export class Core {
 	readonly conversation: Conversation;
 	readonly tree: MemoryTree;
 	readonly obs: Obs;
-	readonly guidance: Guidance;
+	readonly instructions: Instructions;
 	readonly #chatlog: ChatLog;
 	readonly #reminders: Reminders;
 	readonly #report: Report;
@@ -111,7 +111,7 @@ export class Core {
 		conversation: Conversation;
 		tree: MemoryTree;
 		obs: Obs;
-		guidance: Guidance;
+		instructions: Instructions;
 		chatlog: ChatLog;
 		reminders: Reminders;
 		report: Report;
@@ -120,7 +120,7 @@ export class Core {
 		this.conversation = parts.conversation;
 		this.tree = parts.tree;
 		this.obs = parts.obs;
-		this.guidance = parts.guidance;
+		this.instructions = parts.instructions;
 		this.#chatlog = parts.chatlog;
 		this.#reminders = parts.reminders;
 		this.#report = parts.report;
@@ -138,7 +138,7 @@ export class Core {
 		const tree = new MemoryTree(db);
 		await tree.init();
 		const compactor = new Compactor(models, options.compactorModel, report);
-		const guidance = new Guidance(db);
+		const instructions = new Instructions(db);
 
 		// Set once the Harness is open; tools, tasks and reminders run only after that.
 		let core: Core | undefined;
@@ -173,28 +173,28 @@ export class Core {
 		const text = (t: string, isError = false) => ({ output: [{ type: "text" as const, text: t }], isError });
 
 		const remind = defineTool({
-			name: "lembrete_criar",
+			name: "reminder_create",
 			description: "Marca um lembrete: na hora, o bot manda o texto no chat. Use quando alguém pedir para ser lembrado de algo.",
 			parameters: obj({
-				quando: str({
+				at: str({
 					description:
 						"Data e hora com o deslocamento do fuso de quem pediu, como 2026-12-20T09:00-03:00, ou em UTC, como 2026-12-20T12:00Z",
 				}),
-				texto: str({ description: "O que lembrar, como será enviado, com o nome de quem pediu se for o caso" }),
+				text: str({ description: "O que lembrar, como será enviado, com o nome de quem pediu se for o caso" }),
 			}),
 			replay: "safe",
 			execute: async (args, api) => {
-				const at = parseInstant(args.quando);
+				const at = parseInstant(args.at);
 				if (Number.isNaN(at)) return text("Data inválida; use data e hora com Z ou deslocamento, como 2026-12-20T09:00-03:00.", true);
 				const offset = await chatlog.askerOffset();
 				if (at <= api.now()) return text(`Esse horário já passou (agora são ${formatTime(api.now(), offset)}).`, true);
-				const { id } = await reminders.add(String(api.taskId), at, args.texto.trim());
+				const { id } = await reminders.add(String(api.taskId), at, args.text.trim());
 				return text(`Lembrete ${id} marcado para ${formatTime(at, offset)}.`);
 			},
 		});
 
 		const list = defineTool({
-			name: "lembretes",
+			name: "reminder_list",
 			description: "Lista os lembretes pendentes, com o id de cada um.",
 			parameters: obj({}),
 			execute: async () => {
@@ -206,8 +206,8 @@ export class Core {
 		});
 
 		const cancel = defineTool({
-			name: "lembrete_cancelar",
-			description: "Cancela um lembrete pendente pelo id (veja a ferramenta lembretes).",
+			name: "reminder_cancel",
+			description: "Cancela um lembrete pendente pelo id (veja reminder_list).",
 			parameters: obj({ id: int() }),
 			execute: async (args) =>
 				(await reminders.cancel(args.id)) ? text(`Lembrete ${args.id} cancelado.`) : text(`Não há lembrete pendente ${args.id}.`, true),
@@ -256,7 +256,7 @@ export class Core {
 		const viewCap = options.viewCapBytes ?? viewCapBytes(trigger);
 		const registry = createRegistry();
 		registry.install(Persona);
-		registry.install(createGuidanceExtension(guidance));
+		registry.install(createInstructionsExtension(instructions));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs }));
 
 		const harness = await Harness.open(
@@ -292,7 +292,7 @@ export class Core {
 		if (agent.model?.provider !== model.provider || agent.model?.modelId !== model.modelId || agent.thinkingLevel !== thinkingLevel) {
 			await conversation.configure({ model, thinkingLevel }, CONTEXT);
 		}
-		core = new Core({ harness, conversation, tree, obs, guidance, chatlog, reminders, report });
+		core = new Core({ harness, conversation, tree, obs, instructions, chatlog, reminders, report });
 		await core.#watchRuns();
 		await obs.event(
 			"start",

@@ -82,13 +82,12 @@ O servidor mede a si mesmo no próprio banco: tokens, cache, custo equivalente e
 tempo de espera por resposta, compactações da memória, ferramentas, erros e o uso da assinatura. São só números e
 identificadores, nunca o texto das mensagens. `bot stats` mostra o resumo.
 
-### Instruções, notas e lembretes
+### Instruções e lembretes
 
-O chat é um só, com todas as pessoas. Três coisas ficam fora da conversa, em tabelas próprias:
+O chat é um só, com todas as pessoas. Duas coisas ficam fora da conversa, em tabelas próprias:
 
-- **Instruções do grupo:** um texto que qualquer pessoa edita pelo app e que vai no prompt do sistema.
-- **Notas:** o que alguém pediu ao bot, no chat, para lembrar sempre. O próprio bot escreve, corrige e apaga. Também vão
-  no prompt, então nunca viram resumo.
+- **Instruções do grupo:** um texto comum que vai no prompt do sistema, como um `AGENTS.md` do bot. Qualquer pessoa edita
+  pelo app, e o bot também edita quando alguém pede no chat ("lembra disso sempre"). Nunca vira resumo.
 - **Lembretes:** disparam na hora marcada, ou assim que o serviço volta, se ele estava fora do ar.
 
 ## Requisitos
@@ -137,7 +136,7 @@ server/
   src/main.ts        serviço: núcleo + gateway
   src/cli.ts         CLI de administração
   src/core.ts        núcleo pi-durable: entrada, respostas, prompt
-  src/reminders.ts   lembretes; src/guidance.ts cuida das instruções e notas
+  src/reminders.ts   lembretes; src/instructions.ts cuida das instruções do grupo
   src/memory/        memória em árvore de resumos
   src/gateway.ts     WebSocket + Noise, sync, push
   src/protocol.ts    mensagens entre app e servidor

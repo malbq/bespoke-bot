@@ -12,8 +12,8 @@ nesta VM: nada de Android SDK, Gradle ou emulador aqui. O deploy da VM só publi
 Decisões de escopo:
 
 - Um chat só. O app não cria nem gerencia chats, e não muda modelo nem nível de raciocínio.
-- O app tem um campo para as instruções do grupo (mensagem `instructions`), que qualquer pessoa edita, e mostra quem
-  escreveu e quando.
+- O app tem um editor de texto para as instruções do grupo (mensagem `instructions`), que qualquer pessoa edita e o bot
+  também. Mostra quem escreveu por último e quando, e trata o `conflict`.
 - O app mostra quando o bot está respondendo (mensagem `answering`), para todos. Não mostra pessoas digitando.
 - O app mostra o uso da assinatura do ChatGPT (mensagem `plan`): percentual e hora de renovação de cada janela, e de
   quando é a medida.

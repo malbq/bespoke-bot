@@ -217,16 +217,19 @@ describe("gateway", () => {
 		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
 		await a.next((m) => m.type === "answering" && m.on === false);
 		assert.ok(!a.inbox.some((m) => m.type === "instructions"), "nothing to show before someone writes it");
-		a.send({ type: "instructions", text: " Seja breve. " });
+		a.send({ type: "instructions", version: 0, text: " Seja breve. " });
 		for (const c of [a, b]) {
 			const now = await c.next((m) => m.type === "instructions");
-			assert.deepEqual([now.text, now.person], ["Seja breve.", "ana"]);
+			assert.deepEqual([now.version, now.text, now.person], [1, "Seja breve.", "ana"]);
 			assert.match(String(now.at), /Z$/);
 		}
 		for (const text of [undefined, 7, "x".repeat(8_001)]) {
-			a.send({ type: "instructions", text });
+			a.send({ type: "instructions", version: 1, text });
 			assert.equal((await a.next((m) => m.type === "error")).error, "instructions");
 		}
+		// Bia still had the empty text open: saving over what she did not see is refused.
+		b.send({ type: "instructions", version: 0, text: "Seja prolixo." });
+		assert.equal((await b.next((m) => m.type === "error")).error, "conflict");
 		b.close();
 		const again = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
 		assert.equal((await again.next((m) => m.type === "instructions")).text, "Seja breve.");
@@ -289,7 +292,7 @@ describe("gateway", () => {
 		const field = fc.oneof(fc.jsonValue(), fc.constantFrom("", -1, 2 ** 53));
 		// No valid `send` here: it would ask the bot for an answer.
 		const message = fc.record(
-			{ type, id: field, seq: field, after: field, token: field, text: fc.constantFrom("", " ", null, 7) },
+			{ type, id: field, version: field, seq: field, after: field, token: field, text: fc.constantFrom("", " ", null, 7) },
 			{ requiredKeys: [] },
 		);
 		try {

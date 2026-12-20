@@ -72,7 +72,7 @@ describe("observability", () => {
 		const r = await rig("basic");
 		const failure: FauxResponseStep = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "400 bad request" });
 		r.faux.setResponses([
-			fauxAssistantMessage([fauxToolCall("lembretes", {})], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("reminder_list", {})], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Nenhum segredo."),
 		]);
 		await r.say("segredo: quais lembretes?");
@@ -104,7 +104,7 @@ describe("observability", () => {
 		assert.match(requests[2].error!, /400/);
 		assert.deepEqual(
 			(await r.db.all<{ name: string; failed: number }>("SELECT name, failed FROM obs_tools")).map((t) => ({ ...t })),
-			[{ name: "lembretes", failed: 0 }],
+			[{ name: "reminder_list", failed: 0 }],
 		);
 		const answers = await r.db.all<{ outcome: string; wait_ms: number }>("SELECT outcome, wait_ms FROM obs_answers ORDER BY id");
 		assert.deepEqual(
@@ -119,8 +119,8 @@ describe("observability", () => {
 		const text = await stats(r.db, 7);
 		assert.match(text, /1 de 2; espera/);
 		assert.match(text, /faux-1 \(medium\) · respostas/);
-		assert.match(text, /lembretes\s+1\s+0/);
-		assert.match(text, /instruções: 0 caracteres; notas: 0 de 100/);
+		assert.match(text, /reminder_list\s+1\s+0/);
+		assert.match(text, / 0 de 8\.000 caracteres/);
 		assert.match(text, /Partidas do serviço: 1/);
 		await r.core.close();
 	});

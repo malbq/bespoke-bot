@@ -13,8 +13,6 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
   opções no app.
 - **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade do gatilho).
   Ajustar com os números do `bot stats`.
-- **Notas:** hoje são uma lista curta, escrita quando alguém pede. Com o uso, ver se vale o app mostrar e editar a lista
-  e se ela precisa crescer para algo no estilo do OptMem.
 
 ## Depende do dono do projeto
 
@@ -23,7 +21,7 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 ## Próximos passos
 
 1. **Avaliações (evals).** As medidas já mostram custo, cache, espera, compactações e falhas (`bot stats`). O
-   `deploy/eval.sh` já tem os casos de data e hora, instruções e notas. Faltam casos para comparar:
+   `deploy/eval.sh` já tem os casos de data e hora e de instruções do grupo. Faltam casos para comparar:
    - respostas do bot entre modelos e depois de uma compactação, e os prompts da persona e do compactor;
    - `AGENTS.md` e skills: o que não melhora o resultado de um agente de código, sai.
 

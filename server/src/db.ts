@@ -53,12 +53,6 @@ CREATE TABLE IF NOT EXISTS chat_instructions (
 	person TEXT NOT NULL,
 	ts INTEGER NOT NULL
 );
--- What people asked the bot to always remember.
-CREATE TABLE IF NOT EXISTS chat_notes (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	text TEXT NOT NULL UNIQUE,
-	ts INTEGER NOT NULL
-);
 CREATE INDEX IF NOT EXISTS chat_messages_pending ON chat_messages(submitted) WHERE submitted = 0;
 -- Measurements (obs.ts). Times in ms; tokens as the provider counts them; input excludes the cached part.
 CREATE TABLE IF NOT EXISTS obs_requests (
@@ -128,29 +122,10 @@ CREATE TABLE IF NOT EXISTS obs_limits (
 );
 `;
 
-/** From databases with several chats, of which only the first was ever used, to the one chat. */
-const ONE_CHAT = {
-	before: `
-ALTER TABLE chat_messages RENAME TO old_messages;
-DROP INDEX chat_messages_pending;
-DROP INDEX obs_requests_chat;
-DROP TABLE chat_reminders;
-ALTER TABLE obs_requests DROP COLUMN chat;
-ALTER TABLE obs_compactions DROP COLUMN chat;
-ALTER TABLE obs_tools DROP COLUMN chat;
-ALTER TABLE obs_answers DROP COLUMN chat;
-`,
-	after: `
-INSERT INTO chat_messages (seq, id, author, text, ts, submitted, utc_offset)
-	SELECT seq, id, author, text, ts, submitted, utc_offset FROM old_messages;
-DROP TABLE old_messages;
-DROP TABLE chat_chats;
-`,
-};
-
 export async function openDb(path: string): Promise<Db> {
 	const db = await openNodeSqliteDatabase(path);
-	const old = (await db.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'chat_chats'")) !== undefined;
-	await db.exec(old ? `BEGIN; ${ONE_CHAT.before} ${SCHEMA} ${ONE_CHAT.after} COMMIT;` : SCHEMA);
+	await db.exec(SCHEMA);
+	// From the short time when notes were apart from the instructions.
+	await db.exec("DROP TABLE IF EXISTS chat_notes");
 	return db;
 }

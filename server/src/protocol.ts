@@ -19,8 +19,9 @@ export type ClientMessage =
 	| { type: "ack"; seq: number }
 	/** Asks for what came after `after`, the last seq the app has: the first thing to send on a connection. */
 	| { type: "sync"; after: number }
-	/** Replaces the group's instructions to the bot; empty clears them. */
-	| { type: "instructions"; text: string }
+	/** Replaces the group's instructions to the bot; empty clears them. `version`: the one it was edited from, 0 when
+	 * there was none. If another was saved meanwhile, by a person or the bot, the answer is the error `conflict`. */
+	| { type: "instructions"; version: number; text: string }
 	| { type: "push"; token: string | null };
 
 export type ServerMessage =
@@ -30,10 +31,10 @@ export type ServerMessage =
 	| { type: "synced"; seq: number; more: boolean }
 	/** The bot is working on an answer, or stopped. After the handshake and when it changes; off comes after the answer. */
 	| { type: "answering"; on: boolean }
-	/** The group's instructions and who wrote them, after the handshake (if anyone ever did) and when they change. */
-	| { type: "instructions"; text: string; person: string; at: Instant }
+	/** The group's instructions and who wrote them (a person, or `bot`), after the handshake (if anyone ever did) and when they change. */
+	| { type: "instructions"; version: number; text: string; person: string; at: Instant }
 	/** Use of the ChatGPT plan as of the bot's last request (`at`), after the handshake and when it changes. */
 	| { type: "plan"; at: Instant; name: string | null; windows: PlanWindow[] }
-	| { type: "error"; id?: string; error: "json" | "type" | "id" | "text" | "at" | "instructions" };
+	| { type: "error"; id?: string; error: "json" | "type" | "id" | "text" | "at" | "instructions" | "conflict" };
 
 type PlanWindow = { minutes: number; percent: number; resetAt: Instant };

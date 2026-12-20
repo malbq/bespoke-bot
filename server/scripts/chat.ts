@@ -27,6 +27,8 @@ const input = createInterface({ input: process.stdin, output: process.stdout, pr
 let transport: Transport | undefined;
 let me = person;
 let closing = false;
+/** Of the instructions as last shown. */
+let version = 0;
 /** The log up to now, until it is all here: only its end is shown. */
 let backlog: string[] | undefined = [];
 const sent = new Set<string>();
@@ -75,8 +77,10 @@ ws.on("message", (data) => {
 		backlog = undefined;
 	} else if (m.type === "answering") {
 		if (m.on) print("(o bot está respondendo)");
-	} else if (m.type === "instructions") print(`(instruções, por ${m.person}: ${m.text || "nenhuma"})`);
-	else if (m.type === "error") print(`erro: ${m.error}`);
+	} else if (m.type === "instructions") {
+		version = m.version;
+		print(`(instruções, por ${m.person}: ${m.text || "nenhuma"})`);
+	} else if (m.type === "error") print(`erro: ${m.error}`);
 });
 ws.on("error", (error) => {
 	console.error(`sem conexão com o serviço: ${error.message || (error as NodeJS.ErrnoException).code}`);
@@ -91,7 +95,7 @@ ws.on("close", () => {
 input.on("line", (line) => {
 	const text = line.trim();
 	if (text === "/sair") return input.close();
-	if (text.startsWith("/instrucoes")) send({ type: "instructions", text: text.slice(11) });
+	if (text.startsWith("/instrucoes")) send({ type: "instructions", version, text: text.slice(11) });
 	else if (text !== "") {
 		const id = crypto.randomUUID();
 		sent.add(id);

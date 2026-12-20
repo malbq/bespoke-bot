@@ -4,7 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ChatLog, ChatMessage, Device } from "./chatlog.ts";
 import type { Core } from "./core.ts";
-import { INSTRUCTIONS_CHARS, type Instructions } from "./guidance.ts";
+import { INSTRUCTIONS_CHARS, type InstructionsVersion } from "./instructions.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, MAX_MESSAGE, NoiseError, Responder, type Transport } from "./noise.ts";
 import type { ClientMessage, Hello, Instant, ServerMessage, Welcome } from "./protocol.ts";
@@ -89,7 +89,7 @@ export class Gateway {
 		this.#unsubscribe = [
 			core.onMessage((message) => this.#deliver(message)),
 			core.onAnswering((on) => this.#broadcast({ type: "answering", on })),
-			core.guidance.onInstructions((instructions) => this.#broadcast(wireInstructions(instructions))),
+			core.instructions.onChange((instructions) => this.#broadcast(wireInstructions(instructions))),
 			core.obs.onLimits(() => void this.#sendPlan(this.#sessions)),
 		];
 		this.#heartbeat = setInterval(() => void this.#tick(), this.#limits.heartbeatMs);
@@ -208,7 +208,7 @@ export class Gateway {
 	async #greet(session: Session) {
 		const { core } = this.#options;
 		this.#send(session, { type: "answering", on: core.answering });
-		const instructions = await core.guidance.instructions();
+		const instructions = await core.instructions.current();
 		if (instructions !== undefined) this.#send(session, wireInstructions(instructions));
 		await this.#sendPlan([session]);
 	}
@@ -276,11 +276,15 @@ export class Gateway {
 			case "sync":
 				return this.#sync(session, seqOf(msg.after) ?? 0);
 			case "instructions": {
-				if (typeof msg.text !== "string" || msg.text.length > INSTRUCTIONS_CHARS) {
+				const { text } = msg;
+				const version = seqOf(msg.version);
+				if (typeof text !== "string" || text.length > INSTRUCTIONS_CHARS || version === undefined) {
 					return this.#send(session, { type: "error", error: "instructions" });
 				}
-				// The new text goes to every session, this one included.
-				return core.guidance.setInstructions({ text: msg.text.trim(), person, ts: Date.now() });
+				// The new version goes to every session, this one included.
+				const saved = await core.instructions.edit(person, Date.now(), (now) => (now.version === version ? text : undefined));
+				if (!saved) this.#send(session, { type: "error", error: "conflict" });
+				return;
 			}
 			case "push": {
 				const token = msg.token === null ? null : str(msg.token, 4096);
@@ -367,4 +371,10 @@ const wire = (m: ChatMessage): ServerMessage => ({
 	text: m.text,
 	ts: iso(m.ts),
 });
-const wireInstructions = ({ text, person, ts }: Instructions): ServerMessage => ({ type: "instructions", text, person, at: iso(ts) });
+const wireInstructions = ({ version, text, person, ts }: InstructionsVersion): ServerMessage => ({
+	type: "instructions",
+	version,
+	text,
+	person,
+	at: iso(ts),
+});

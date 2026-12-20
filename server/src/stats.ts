@@ -1,6 +1,6 @@
 // The text of `bot stats`: what the obs_ tables say about the last days.
 import type { Db } from "./db.ts";
-import { Guidance, MAX_NOTES } from "./guidance.ts";
+import { INSTRUCTIONS_CHARS, Instructions } from "./instructions.ts";
 import { lastLimits } from "./obs.ts";
 import { formatTime } from "./time.ts";
 
@@ -145,12 +145,8 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 	);
 
 	// In the prompt of every request, so worth watching as it grows.
-	const guidance = new Guidance(db);
-	const notes = await guidance.notes();
-	section(
-		"Orientações no prompt",
-		`  instruções: ${int((await guidance.instructions())?.text.length ?? 0)} caracteres; notas: ${notes.length} de ${MAX_NOTES}, ${int(notes.reduce((n, x) => n + x.text.length, 0))} caracteres`,
-	);
+	const instructions = await new Instructions(db).current();
+	section("Instruções do grupo, no prompt", `  ${int(instructions?.text.length ?? 0)} de ${int(INSTRUCTIONS_CHARS)} caracteres`);
 
 	const limits = await lastLimits(db);
 	if (limits !== undefined) {

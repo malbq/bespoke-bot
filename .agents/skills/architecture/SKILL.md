@@ -103,7 +103,7 @@ O OptMem usa a mesma árvore para notas; aqui ela vale para a conversa toda.
    - Um modelo mais barato escreve só as linhas longas e os resumos.
    - Se ele falhar, o texto é cortado.
    - Uma linha que não começa com o nome do autor é descartada.
-6. **Zoom.** O modelo tem ferramentas para abrir um resumo nos filhos e para buscar por data (`memoria_buscar`).
+6. **Zoom.** O modelo tem ferramentas para abrir um resumo nos filhos e para buscar por data (`memory_search`).
 
 O que o modelo vê a cada chamada está no segundo diagrama do `README.md`. Há três registros:
 
@@ -153,10 +153,10 @@ gpt-6.3-astra e gpt-6-luna, têm 272K.
   mudar. Ela não usa `defineDoc()`, porque o `beforeCompact` não pode fazer commit.
 - **Um chat só.** Vários chats, chats especializados e ramificações chegaram a ser escritos e saíram: não havia uso.
   O bot responde a toda mensagem, e o que chega enquanto ele responde entra na mesma resposta.
-- **Instruções e notas no prompt, fora da memória.** Resumo perde detalhe, e o que alguém pediu para valer sempre não
-  pode se perder. As instruções são um texto do grupo, editado no app. As notas são o começo de um sistema de notas,
-  mais simples que o do OptMem: lista curta, sem árvore, escrita só quando alguém pede.
-- Ferramentas, no começo, são só memória (zoom e busca por data), lembretes e notas. Sem bash e sem acesso a arquivos:
+- **Instruções do grupo no prompt, fora da memória.** Resumo perde detalhe, e o que alguém pediu para valer sempre não
+  pode se perder. É um texto só, como um `AGENTS.md`, que as pessoas e o bot editam. Uma lista de notas à parte chegou a
+  existir e saiu: eram dois lugares para a mesma coisa.
+- Ferramentas, no começo, são só memória (zoom e busca por data), lembretes e edição das instruções. Sem bash e sem acesso a arquivos:
   menos coisa para dar errado num bot que lê mensagens de várias pessoas.
 
 ## Infraestrutura

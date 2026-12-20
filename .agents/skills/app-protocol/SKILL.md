@@ -49,8 +49,9 @@ App → VM:
   (`2026-12-19T22:30:15-03:00`): diz ao bot o que é "amanhã às 9h" para quem escreveu. A VM usa só o deslocamento; a
   hora da mensagem (`ts`) é a do relógio dela.
 - `ack { seq }`: o aparelho guardou tudo até `seq`. O que ele não confirma em 10 s vai por push.
-- `instructions { text }`: troca as instruções do grupo, até 8000 caracteres; vazio apaga. Vale a última gravação. A VM
-  guarda as versões anteriores e devolve a nova a todos, inclusive a quem mandou.
+- `instructions { version, text }`: troca as instruções do grupo, até 8000 caracteres; vazio apaga. `version` é a versão
+  que a pessoa abriu para editar (0 se não havia). A VM devolve a nova a todos, inclusive a quem mandou; se outra foi
+  gravada nesse meio-tempo, recusa com `conflict`, e o app mostra a atual antes de a pessoa salvar de novo.
 - `push { token }`: token do FCM do aparelho.
 
 VM → app:
@@ -62,8 +63,8 @@ VM → app:
 - `answering { on }`: o bot está trabalhando numa resposta, ou parou. Segue o trabalho real, com ferramentas e novas
   tentativas, inclusive o retomado depois de um reinício. Vem depois do handshake e quando muda; `on: false` chega
   depois da resposta. Sem conexão, o app trata como parado.
-- `instructions { text, person, at }`: as instruções do grupo, quem escreveu e quando. Vem depois do handshake, se
-  alguém já escreveu, e quando muda.
+- `instructions { version, text, person, at }`: as instruções do grupo, quem escreveu (`bot` se foi ele) e quando. Vem
+  depois do handshake, se alguém já escreveu, e quando muda.
 - `plan { at, name, windows: [{ minutes, percent, resetAt }] }`: uso da assinatura do ChatGPT, hoje numa janela de 5 h
   e numa de 7 dias. Vem depois do handshake e quando muda. Vale para o instante `at`, o da última resposta do modelo;
   não vem se ainda não houve nenhuma. Com `resetAt` no passado, a janela já renovou e o percentual não vale mais.
@@ -72,7 +73,7 @@ VM → app:
   - `id`: sem id, ou id já usado por outra pessoa;
   - `text`: vazio ou longo demais;
   - `at`: sem hora, ou hora sem deslocamento;
-  - `instructions`: texto longo demais.
+  - `instructions`: texto longo demais, ou sem versão; `conflict`: as instruções mudaram desde a versão editada.
 
 `seq` só cresce, e o app deduplica por ele. Uma mensagem ao vivo pode chegar antes do fim do `sync`: o app só avança o
 "último `seq` que eu tenho" (o que vai no `ack` e no próximo `sync`) quando chega um `synced` sem `more`; dali em diante,

@@ -59,7 +59,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 	const { tree } = options;
 
 	const open = defineTool({
-		name: "memoria_abrir",
+		name: "memory_open",
 		description:
 			"Abre um resumo da memória (#id) e mostra o que está embaixo dele: dois resumos menores ou, numa linha, a mensagem original inteira.",
 		parameters: obj({ id: str({ description: "O id da linha, como 2.16 ou #2.16" }) }),
@@ -74,26 +74,26 @@ export function createMemoryExtension(options: MemoryOptions) {
 	});
 
 	const search = defineTool({
-		name: "memoria_buscar",
+		name: "memory_search",
 		description: "Procura mensagens antigas desta conversa por período e, se quiser, por um trecho de texto. Devolve as linhas originais.",
 		parameters: obj({
-			de: str({
+			from: str({
 				description:
 					"Início: data e hora com Z ou com o deslocamento de quem pediu. Um dia inteiro começa à meia-noite da pessoa, como 2026-12-01T00:00-03:00",
 			}),
-			ate: opt(str({ description: "Fim, no mesmo formato; padrão: agora" })),
-			texto: opt(str({ description: "Trecho que a mensagem contém" })),
-			limite: opt(int({ minimum: 1, maximum: 100 })),
+			to: opt(str({ description: "Fim, no mesmo formato; padrão: agora" })),
+			query: opt(str({ description: "Trecho que a mensagem contém" })),
+			limit: opt(int({ minimum: 1, maximum: 100 })),
 		}),
 		execute: async (args, api) => {
-			const from = parseInstant(args.de);
-			const to = args.ate ? parseInstant(args.ate) : api.now();
+			const from = parseInstant(args.from);
+			const to = args.to ? parseInstant(args.to) : api.now();
 			if (Number.isNaN(from) || Number.isNaN(to))
 				return {
 					output: [{ type: "text", text: "Data inválida; use data e hora com Z ou deslocamento, como 2026-12-01T00:00-03:00." }],
 					isError: true,
 				};
-			const found = await tree.search(String(api.conversationId), from, to, args.texto, args.limite ?? 40);
+			const found = await tree.search(String(api.conversationId), from, to, args.query, args.limit ?? 40);
 			const text = found.length === 0 ? "Nada encontrado." : found.map((n) => `${tree.renderNode(n)}\n  ${n.full_text ?? ""}`).join("\n");
 			return { output: [{ type: "text", text }] };
 		},
@@ -106,7 +106,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 			section(
 				"memoria",
 				() =>
-					"Quando a conversa fica longa, as mensagens antigas viram linhas e resumos no bloco <memoria>. Se precisar de um detalhe que só aparece resumido, use memoria_abrir ou memoria_buscar antes de responder; não invente.",
+					"Quando a conversa fica longa, as mensagens antigas viram linhas e resumos no bloco <memoria>. Se precisar de um detalhe que só aparece resumido, use memory_open ou memory_search antes de responder; não invente.",
 				{ tag: false },
 			),
 		],

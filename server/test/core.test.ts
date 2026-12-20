@@ -17,7 +17,7 @@ import {
 import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
 import { Core, triggerTokens, viewCapBytes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
-import { MAX_NOTES } from "../src/guidance.ts";
+import { applyEdit, INSTRUCTIONS_CHARS } from "../src/instructions.ts";
 
 type Rig = { db: Db; chatlog: ChatLog; core: Core; faux: FauxProviderHandle; seen: ChatMessage[]; path: string };
 
@@ -202,7 +202,7 @@ describe("core", () => {
 		await r.chatlog.addPerson("ana");
 		const local = new Date(Date.now() + 1_500).toISOString();
 		r.faux.setResponses([
-			fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: local, texto: "Ana: tomar água" }), { stopReason: "toolUse" }),
+			fauxAssistantMessage(fauxToolCall("reminder_create", { at: local, text: "Ana: tomar água" }), { stopReason: "toolUse" }),
 			fauxAssistantMessage(fauxText("Combinado.")),
 		]);
 		await r.core.receive(await say(r, "ana", "me lembra de tomar água daqui a pouco"));
@@ -227,11 +227,11 @@ describe("core", () => {
 		r.faux.setResponses([
 			(context) => {
 				prompt = JSON.stringify(context);
-				return fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: "2099-01-01T09:00", texto: "sem fuso" }), {
+				return fauxAssistantMessage(fauxToolCall("reminder_create", { at: "2099-01-01T09:00", text: "sem fuso" }), {
 					stopReason: "toolUse",
 				});
 			},
-			fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: "2099-01-01T09:00-03:00", texto: "com fuso" }), {
+			fauxAssistantMessage(fauxToolCall("reminder_create", { at: "2099-01-01T09:00-03:00", text: "com fuso" }), {
 				stopReason: "toolUse",
 			}),
 			fauxAssistantMessage("Pronto."),
@@ -253,7 +253,7 @@ describe("core", () => {
 		await first.chatlog.addPerson("ana");
 		const local = new Date(Date.now() + 2_000).toISOString();
 		first.faux.setResponses([
-			fauxAssistantMessage(fauxToolCall("lembrete_criar", { quando: local, texto: "reunião" }), { stopReason: "toolUse" }),
+			fauxAssistantMessage(fauxToolCall("reminder_create", { at: local, text: "reunião" }), { stopReason: "toolUse" }),
 			fauxAssistantMessage(fauxText("Marcado.")),
 		]);
 		await first.core.receive(await say(first, "ana", "me lembra da reunião"));
@@ -277,13 +277,10 @@ describe("core", () => {
 		const at = new Date(Date.now() + 700).toISOString();
 		first.faux.setResponses([
 			fauxAssistantMessage(
-				[
-					fauxToolCall("lembrete_criar", { quando: at, texto: "atrasado" }),
-					fauxToolCall("lembrete_criar", { quando: at, texto: "desistiu" }),
-				],
+				[fauxToolCall("reminder_create", { at, text: "atrasado" }), fauxToolCall("reminder_create", { at, text: "desistiu" })],
 				{ stopReason: "toolUse" },
 			),
-			fauxAssistantMessage(fauxToolCall("lembrete_cancelar", { id: 2 }), { stopReason: "toolUse" }),
+			fauxAssistantMessage(fauxToolCall("reminder_cancel", { id: 2 }), { stopReason: "toolUse" }),
 			fauxAssistantMessage("Feito."),
 		]);
 		await first.core.receive(await say(first, "ana", "dois lembretes, cancela o segundo"));
@@ -312,7 +309,7 @@ describe("core", () => {
 		r.faux.setResponses([
 			() => {
 				assert.equal(r.core.answering, true);
-				return fauxAssistantMessage(fauxToolCall("lembretes", {}), { stopReason: "toolUse" });
+				return fauxAssistantMessage(fauxToolCall("reminder_list", {}), { stopReason: "toolUse" });
 			},
 			fauxAssistantMessage("Nenhum."),
 		]);
@@ -323,7 +320,7 @@ describe("core", () => {
 		await r.core.close();
 	});
 
-	it("follows the group's instructions and the notes in every request, also after a compaction", async () => {
+	it("follows the group's instructions, which the bot edits too, in every request and after a compaction", async () => {
 		const r = await rig({ keepRecentTokens: 1 });
 		await r.chatlog.addPerson("ana");
 		const prompts: string[] = [];
@@ -333,12 +330,16 @@ describe("core", () => {
 				prompts.push(JSON.stringify(context));
 				return fauxAssistantMessage(...answer);
 			};
-		const note = { texto: "Ana é alérgica a amendoim" };
+		const edit = (...edits: { old?: string; new: string }[]) =>
+			capture(
+				edits.map((e) => fauxToolCall("instructions_edit", e)),
+				{ stopReason: "toolUse" },
+			);
 		r.faux.setResponses([
-			capture([fauxToolCall("nota_guardar", note), fauxToolCall("nota_guardar", note)], { stopReason: "toolUse" }),
+			edit({ new: "Ana é alérgica a amendoim." }, { new: "Ana não toma café." }),
 			capture("Guardei."),
 			capture("Oi."),
-			capture(fauxToolCall("nota_apagar", { id: 1 }), { stopReason: "toolUse" }),
+			edit({ old: "Ana é alérgica a amendoim.", new: "" }, { old: "não está lá", new: "x" }),
 			capture("Esqueci."),
 			capture("Nada."),
 		]);
@@ -346,40 +347,40 @@ describe("core", () => {
 			await r.core.receive(await say(r, "ana", text));
 			await r.core.harness.waitForIdle(BG);
 		};
-		await ask("lembra sempre da minha alergia");
-		assert.doesNotMatch(prompts[0], /Instruções que o grupo|lembrar sempre:/);
-		assert.deepEqual(
-			(await r.core.guidance.notes()).map((n) => n.text),
-			[note.texto],
-		);
-		await r.core.guidance.setInstructions({ text: "Nada de emoji.", person: "ana", ts: Date.now() });
-		await r.core.harness.waitForTask(await r.core.conversation.compact(undefined, BG), BG);
-		await r.core.harness.waitForIdle(BG);
+		const compact = async () => {
+			await r.core.harness.waitForTask(await r.core.conversation.compact(undefined, BG), BG);
+			await r.core.harness.waitForIdle(BG);
+		};
+		await r.core.instructions.edit("ana", 1, () => "Nada de emoji.");
+		await ask("lembra sempre da minha alergia, e que não tomo café");
+		assert.match(prompts[0], /Nada de emoji\./);
+		// Two edits at once: neither is lost.
+		const both = (await r.core.instructions.current())!;
+		assert.deepEqual(both.text.split("\n").sort(), ["Ana não toma café.", "Ana é alérgica a amendoim.", "Nada de emoji."]);
+		assert.equal(both.person, BOT);
+		await compact();
 		await ask("oi");
-		assert.match(prompts[2], /Nada de emoji\./);
-		assert.match(prompts[2], /#1 Ana é alérgica a amendoim/);
+		assert.match(prompts[2], /Nada de emoji\.\\nAna/);
 
 		await ask("pode esquecer a alergia");
-		await r.core.guidance.setInstructions({ text: "", person: "ana", ts: Date.now() });
-		await r.core.harness.waitForTask(await r.core.conversation.compact(undefined, BG), BG);
-		await r.core.harness.waitForIdle(BG);
+		assert.match(prompts[4], /Esse trecho não está nas instruções/);
+		assert.equal((await r.core.instructions.current())!.text, "Nada de emoji.\nAna não toma café.");
+		await r.core.instructions.edit("ana", 2, () => "");
+		await compact();
 		await ask("e agora?");
-		assert.doesNotMatch(prompts[5], /Nada de emoji|#1 Ana/);
+		assert.doesNotMatch(prompts[5], /Nada de emoji|Instruções que o grupo/);
 		await r.core.close();
 	});
 
-	it("keeps the notes few: rewrites one, refuses one too many", async () => {
-		const r = await rig();
-		const { guidance } = r.core;
-		for (let i = 1; i <= MAX_NOTES; i++) assert.equal(await guidance.saveNote(`nota ${i}`, i), i);
-		assert.equal(await guidance.saveNote("uma a mais", 0), undefined);
-		assert.equal(await guidance.saveNote("nota 3, corrigida", 0, 3), 3);
-		assert.equal(await guidance.saveNote("não existe", 0, 999), undefined);
-		assert.equal(await guidance.deleteNote(1), true);
-		assert.equal(await guidance.deleteNote(1), false);
-		assert.equal((await guidance.notes()).length, MAX_NOTES - 1);
-		assert.equal((await guidance.notes())[1].text, "nota 3, corrigida");
-		await r.core.close();
+	it("edits the instructions like a file: one exact place, or the end", () => {
+		const text = "um\ndois\ntrês dois";
+		assert.deepEqual(applyEdit("", { new: "um" }), { text: "um" });
+		assert.deepEqual(applyEdit(text, { new: "quatro" }), { text: `${text}\nquatro` });
+		assert.deepEqual(applyEdit(text, { old: "um\ndois", new: "1\n2" }), { text: "1\n2\ntrês dois" });
+		assert.deepEqual(applyEdit(text, { old: "um", new: "" }), { text: "dois\ntrês dois" });
+		assert.deepEqual(applyEdit(text, { old: "três ", new: "" }), { text: "um\ndois\ndois" });
+		for (const edit of [{ old: "dois", new: "2" }, { old: "cinco", new: "5" }, { new: " " }, { new: "x".repeat(INSTRUCTIONS_CHARS) }])
+			assert.ok("problem" in applyEdit(text, edit), JSON.stringify(edit).slice(0, 60));
 	});
 
 	it("tells the chat when the model fails, and when the login is what is missing", async () => {

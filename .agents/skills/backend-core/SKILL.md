@@ -1,6 +1,6 @@
 ---
 name: backend-core
-description: Como o núcleo do bot funciona (pi-durable, entrada e entrega de mensagens, sinal de resposta, lembretes, instruções e notas, memória UniiChat, compactação, observabilidade, banco SQLite), notas da API do pi-durable 1.10.0 e padrões de teste com o provider faux. Use ao mexer em server/src/core.ts, reminders.ts, guidance.ts, chatlog.ts, db.ts, obs.ts, stats.ts, memory/ ou nos testes do núcleo.
+description: Como o núcleo do bot funciona (pi-durable, entrada e entrega de mensagens, sinal de resposta, lembretes, instruções do grupo, memória UniiChat, compactação, observabilidade, banco SQLite), notas da API do pi-durable 1.10.0 e padrões de teste com o provider faux. Use ao mexer em server/src/core.ts, reminders.ts, instructions.ts, chatlog.ts, db.ts, obs.ts, stats.ts, memory/ ou nos testes do núcleo.
 ---
 
 # Núcleo do backend
@@ -10,7 +10,7 @@ description: Como o núcleo do bot funciona (pi-durable, entrada e entrega de me
 `src/db.ts`: um arquivo SQLite (`bot.sqlite`, na pasta `BOT_DATA`) e uma conexão (`openNodeSqliteDatabase`, com WAL e busy_timeout).
 
 - O pi-durable entra com `SqliteStorage.open(db, { prefix: "pi_" })`.
-- As tabelas do host são `chat_*` (log, pessoas, aparelhos, pareamento, lembretes, instruções, notas), `mem_*` (memória) e `obs_*` (medidas).
+- As tabelas do host são `chat_*` (log, pessoas, aparelhos, pareamento, lembretes, instruções), `mem_*` (memória) e `obs_*` (medidas).
 - `harness.close()` fecha o banco junto. Nos testes, reabra o banco pelo caminho depois de `core.close()`.
 - Só o serviço abre o Harness (um escritor). O CLI abre o mesmo SQLite só para `chat_*` e para ler `obs_*`.
 
@@ -48,21 +48,23 @@ Em seguida chama `markSubmitted`. `recover()` reenvia o que não foi submetido, 
 
 Tabela `chat_reminders` e um timer nosso, sem nada do pi-durable.
 
-- Ferramentas `lembrete_criar`, `lembretes` e `lembrete_cancelar` (em `core.ts`). O id da tarefa da ferramenta é a chave que
+- Ferramentas `reminder_create`, `reminder_list` e `reminder_cancel` (em `core.ts`). O id da tarefa da ferramenta é a chave que
   impede um segundo lembrete quando a chamada se repete.
 - O timer dorme até o próximo, no máximo 1 minuto por vez: um relógio que pula ou uma entrega que falhou esperam só isso.
 - `start()` manda primeiro o que venceu com o serviço parado.
 - A entrega grava `lembrete:<id>` no log e uma entrada no transcript, as duas idempotentes, e só então marca `sent`.
 
-## Instruções e notas (`src/guidance.ts`)
+## Instruções do grupo (`src/instructions.ts`)
 
-Seções do prompt lidas do banco a cada chamada. Ficam fora da conversa, então a compactação não as resume. Quando mudam, o
-pi-durable acrescenta só a seção que mudou, e o cache do resto continua valendo.
+Um texto comum, até 8000 caracteres, numa seção do prompt lida do banco a cada chamada. Fica fora da conversa, então a
+compactação não o resume. Quando muda, o pi-durable acrescenta só essa seção, e o cache do resto continua valendo.
 
-- **Instruções** (`chat_instructions`): um texto do grupo, editado pelo app. Cada gravação é uma linha nova; vale a última.
-- **Notas** (`chat_notes`): ferramentas `nota_guardar` (cria ou, com `id`, reescreve) e `nota_apagar`. O bot só guarda
-  quando alguém pede. Até 100 notas de 500 caracteres, porque vão em toda chamada; cheia a lista, ele pergunta o que tirar.
-- O `bot stats` mostra o tamanho das duas.
+- As pessoas editam pelo app (mensagem `instructions`). O bot edita com a ferramenta `instructions_edit { old?, new }`, como
+  num arquivo: troca um trecho exato e único, ou acrescenta no fim. Só quando alguém pede.
+- `chat_instructions`: cada gravação é uma versão nova, com o autor (`bot` quando foi ele); vale a última.
+- `edit()` lê e grava numa transação, então duas edições ao mesmo tempo não se perdem. Pelo app, a versão de onde a pessoa
+  partiu precisa ser a atual.
+- O `bot stats` mostra o tamanho.
 
 ## Prompt e modelo
 
@@ -147,7 +149,7 @@ Casos cobertos:
 - lembrete que sobrevive a reinício;
 - lembrete vencido com o serviço parado, e cancelado;
 - sinal de resposta;
-- instruções e notas no prompt, também depois de compactar;
+- instruções no prompt, editadas pelo bot, também depois de compactar;
 - aviso de falha;
 - compactação na memória;
 - medidas de respostas, ferramentas, falhas e compactações, e o texto do `bot stats`.
