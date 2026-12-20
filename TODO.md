@@ -14,6 +14,11 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
   - Refazer a memória toda com o modelo novo é possível (os originais ficam guardados), mas num histórico longo custa perto
     de uma chamada por mensagem. Talvez não valha: decidir na hora, com a conta feita. Dá para comparar os dois modelos
     numa cópia do banco, só com um trecho.
+- **Integrações por MCP** (skill `architecture`). Proposta: começar por Outlook e OneDrive, só leitura, antes do app. Em
+  aberto:
+  - quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código);
+  - envio e outras ações que mudam algo: só depois do app, com confirmação na tela;
+  - rodar na VM o servidor da Microsoft, que é da comunidade, com acesso ao e-mail.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
 - **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
   opções no app.

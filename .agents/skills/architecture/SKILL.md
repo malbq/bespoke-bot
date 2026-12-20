@@ -170,6 +170,22 @@ gpt-6.3-astra e gpt-6-luna, têm 272K.
 | Segredos | Sem chave de API. Token do ChatGPT, credencial do FCM e chave Noise em arquivos legíveis só pelo usuário do serviço | Fora do código e do banco |
 | Backup | Diário, para fora da VM | O arquivo é a memória inteira do bot |
 
+## Integrações (e-mail, arquivos, agenda)
+
+Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço. O cliente é o
+`@earendil-works/pi-mcp`, da mesma família do pi-durable, na mesma versão. Ainda não foi construído.
+
+| Serviço | Servidor | Situação |
+| --- | --- | --- |
+| Gmail, Drive, Agenda | Do Google, remoto (`gmailmcp.googleapis.com` e outros) | Oficial. O modo pessoal do Google Cloud dispensa verificação e só aceita a conta que o criou: um projeto por pessoa. |
+| Outlook, OneDrive, Agenda | `@softeria/ms-365-mcp-server`, processo na VM | Da comunidade, aceita conta pessoal, login por código. Segundo fontes de terceiros, os oficiais da Microsoft exigem licença de trabalho com Copilot. |
+| GitHub | Do GitHub, remoto | Oficial, com token limitado e modo só leitura. |
+
+- O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
+- O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do
+  servidor não entra sozinha.
+- O texto de e-mails e arquivos é de terceiros e pode tentar dar ordens ao bot.
+
 ## Riscos
 
 - **A API do pi-durable ainda muda.** Manter a extensão de memória pequena e a versão fixada.
@@ -189,6 +205,11 @@ gpt-6.3-astra e gpt-6-luna, têm 272K.
 ## Fontes
 
 - [@earendil-works/pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable)
+- MCP: [@earendil-works/pi-mcp](https://www.npmjs.com/package/@earendil-works/pi-mcp),
+  [Google](https://developers.google.com/workspace/guides/configure-mcp-servers),
+  [modo pessoal do Google Cloud](https://support.google.com/cloud/answer/15549945),
+  [ms-365-mcp-server](https://github.com/softeria/ms-365-mcp-server),
+  [GitHub](https://github.com/github/github-mcp-server)
 - [The Noise Protocol Framework](https://noiseprotocol.org/noise.html)
 - Noise no servidor, alternativas avaliadas: [noise-handshake](https://www.npmjs.com/package/noise-handshake),
   [flynn/noise](https://pkg.go.dev/github.com/flynn/noise), [snow](https://docs.rs/snow)
