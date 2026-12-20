@@ -8,8 +8,9 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
   inclinação é gpt-6.3-astra nas respostas e gpt-6-luna no compactor.
   - O gpt-6.3-astra tem janela de 272K: gatilho em 217K, view de até 109K e folga de uns 49K entre compactações
     com a view no teto (uns 16 turnos), contra uns 120K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
-- **Modelo dos resumos da memória.** Começa com o gpt-6-luna; depois, testar o gpt-6.1-terra (`BOT_COMPACTOR_MODEL`). A
-  comparação sai do uso real, com o app pronto, não de uma avaliação montada.
+- **Modelo dos resumos da memória.** Inclinação: começar o uso real com o gpt-6.1-terra (`BOT_COMPACTOR_MODEL`) e passar ao
+  gpt-6-luna se o uso da assinatura subir rápido demais. Nesse sentido não é preciso refazer nada. A escolha sai do uso
+  real, com o app pronto, não de uma avaliação montada.
   - Refazer a memória toda com o modelo novo é possível (os originais ficam guardados), mas num histórico longo custa perto
     de uma chamada por mensagem. Talvez não valha: decidir na hora, com a conta feita. Dá para comparar os dois modelos
     numa cópia do banco, só com um trecho.
