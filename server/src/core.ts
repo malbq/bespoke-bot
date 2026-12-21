@@ -54,6 +54,8 @@ type CoreOptions = {
 	viewCapBytes?: number;
 	/** The folder of files the bot may read; without it, no file tools. */
 	files?: string;
+	/** The Linux user the file tools run as (through sudo); without it, the service's own user. */
+	filesUser?: string;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
 	now?: () => number;
@@ -103,6 +105,7 @@ export class Core {
 	readonly #chatlog: ChatLog;
 	readonly #reminders: Reminders;
 	readonly #report: Report;
+	readonly #closeFiles?: () => Promise<void>;
 	readonly #listeners = new Set<(message: ChatMessage) => void>();
 	readonly #answeringListeners = new Set<(on: boolean) => void>();
 	#answering = false;
@@ -118,6 +121,7 @@ export class Core {
 		chatlog: ChatLog;
 		reminders: Reminders;
 		report: Report;
+		closeFiles?: () => Promise<void>;
 	}) {
 		this.harness = parts.harness;
 		this.conversation = parts.conversation;
@@ -127,6 +131,7 @@ export class Core {
 		this.#chatlog = parts.chatlog;
 		this.#reminders = parts.reminders;
 		this.#report = parts.report;
+		this.#closeFiles = parts.closeFiles;
 	}
 
 	static async open(options: CoreOptions): Promise<Core> {
@@ -262,7 +267,7 @@ export class Core {
 		registry.install(createInstructionsExtension(instructions));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs }));
 		if (options.files !== undefined) registry.install(createFilesExtension(options.files));
-		const env = options.files === undefined ? undefined : filesEnv(options.files);
+		const files = options.files === undefined ? undefined : filesEnv(options.files, options.filesUser, (text) => log(`files: ${text}`));
 
 		const harness = await Harness.open(
 			await SqliteStorage.open(db, { prefix: "pi_" }),
@@ -270,7 +275,7 @@ export class Core {
 				models,
 				registry,
 				identity: { attribution: null },
-				env: env && (() => env),
+				env: files && (() => files.env),
 				now: options.now,
 				settings: () => ({
 					compaction: {
@@ -298,7 +303,7 @@ export class Core {
 		if (agent.model?.provider !== model.provider || agent.model?.modelId !== model.modelId || agent.thinkingLevel !== thinkingLevel) {
 			await conversation.configure({ model, thinkingLevel }, CONTEXT);
 		}
-		core = new Core({ harness, conversation, tree, obs, instructions, chatlog, reminders, report });
+		core = new Core({ harness, conversation, tree, obs, instructions, chatlog, reminders, report, closeFiles: files?.close });
 		await core.#watchRuns();
 		await obs.event(
 			"start",
@@ -416,5 +421,6 @@ export class Core {
 		await this.#reminders.close();
 		this.obs.close();
 		await this.harness.close(CONTEXT);
+		await this.#closeFiles?.();
 	}
 }

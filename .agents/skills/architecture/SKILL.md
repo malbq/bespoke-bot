@@ -182,8 +182,7 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
 | GitHub | Do GitHub, remoto | Oficial, com token limitado e modo só leitura. |
 
 - Arquivos: o que importa fica no Dropbox, sincronizado numa pasta da VM pelo cliente oficial (não pelo `rclone`), e o
-  bot lê direto do disco, com o `read` e o `bash` do pi-durable, e não com ferramentas próprias. Sem OneDrive. O disco
-  da VM cresce para caber a conta.
+  bot lê direto do disco, com o `read` e o `bash` do pi-durable. Sem OneDrive. O disco da VM cresce para caber a conta.
   O serviço roda com `ProtectHome=yes`, então a pasta fica fora de `/home` e entra só para leitura.
 - O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
 - O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do
@@ -200,9 +199,6 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
   encaixa no pi-durable sem adaptador. Por isso o bot usa só a assinatura do ChatGPT. Fontes:
   [central de ajuda](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
   e [termos do Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
-- **`read` e `bash` sem isolamento.** Rodam como o serviço, com acesso ao token do ChatGPT, ao banco, à chave Noise e à
-  internet. Um arquivo ou e-mail com instruções escondidas pode levar o modelo a vazar isso. Escolha do dono do projeto,
-  pela simplicidade; um `bubblewrap` só com a pasta, sem rede, foi testado e descartado.
 - **Bibliotecas Noise sem auditoria.** Os vetores de teste reduzem o risco de erro de implementação, não o eliminam.
 - **Compactação que bloqueia.** Se a compactação em segundo plano atrasar ou falhar, o pi-durable faz uma que
   bloqueia; se essa também falhar, a geração falha. Turnos com muita ferramenta encurtam o ciclo.

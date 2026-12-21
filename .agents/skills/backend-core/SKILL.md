@@ -69,8 +69,8 @@ compactação não o resume. Quando muda, o pi-durable acrescenta só essa seç�
 ## Arquivos (`src/files.ts`)
 
 Com `BOT_FILES`, o bot ganha o `read` e o `bash` do próprio pi-durable, que começam nessa pasta (o Dropbox), e uma
-seção do prompt que diz onde ela está. Sem a variável, nada disso existe. Para PDF, o `bash` usa o `pdftotext` (pacote
-`poppler-utils`). As ferramentas rodam com os direitos do serviço, sem isolamento (ver Riscos na skill `architecture`).
+seção do prompt que diz onde ela está. Sem a variável, nada disso existe. As duas rodam no daemon do `pi-env`, iniciado
+como `BOT_FILES_USER`: o que esse usuário do Linux não lê, elas também não.
 
 ## Prompt e modelo
 

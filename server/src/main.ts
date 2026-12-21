@@ -30,6 +30,7 @@ core = await Core.open({
 	compactorModel: config.compactorModel,
 	thinkingLevel: config.thinkingLevel,
 	files: config.files,
+	filesUser: config.filesUser,
 	report: log,
 });
 const gateway = await Gateway.start({

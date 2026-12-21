@@ -14,6 +14,9 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   `dropbox`, pasta `/var/lib/dropbox/Dropbox`, `UMask=0027` para o grupo `dropbox` ler. Ele mesmo se atualiza.
   Estado e pastas excluídas: `sudo -u dropbox HOME=/var/lib/dropbox dropbox status` (e `exclude`). Login novo: o link
   aparece em `journalctl -u dropbox`.
+- As ferramentas de arquivo do bot rodam como `botfiles` (usuário de sistema, no grupo `dropbox`), pelo `sudo`:
+  `/etc/sudoers.d/bot-files` deixa o `botd` rodar comandos só como ele. Por isso a unidade não tem `NoNewPrivileges`.
+  O `botfiles` lê o Dropbox e não lê `/var/lib/bot`.
 - SSH só por uma VPN; nenhuma porta aberta para a internet.
 - O usuário `dev` (com sudo) desenvolve em `~/bot`.
 - Instalado: Node 24 (NodeSource), cloudflared (repositório da Cloudflare), sqlite3, build-essential, git e
@@ -46,7 +49,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | `BOT_MODEL` | openai-codex/gpt-6-luna (fase de testes) |
 | `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6-luna |
 | `BOT_THINKING` | medium |
-| `BOT_FILES` | nenhuma; em produção, `/var/lib/dropbox/Dropbox` (o `botd` lê pelo grupo `dropbox`) |
+| `BOT_FILES` | nenhuma; em produção, `/var/lib/dropbox/Dropbox` |
+| `BOT_FILES_USER` | nenhum; em produção, `botfiles` |
 
 ## Credenciais e chave
 

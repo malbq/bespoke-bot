@@ -363,6 +363,7 @@ describe("core", () => {
 		assert.deepEqual(offered, [[], ["read", "bash"]]);
 		assert.match(prompts[0], /pão, leite/);
 		assert.match(prompts[0], /lista\.txt\\n/);
+		await r.core.close(); // the files daemon would keep the test process alive
 	});
 
 	it("follows the group's instructions, which the bot edits too, in every request and after a compaction", async () => {

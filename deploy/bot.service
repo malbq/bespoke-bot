@@ -18,7 +18,6 @@ UMask=0077
 # Development happens on the same machine: production wins when memory or CPU run short.
 CPUWeight=1000
 OOMScoreAdjust=-500
-NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
