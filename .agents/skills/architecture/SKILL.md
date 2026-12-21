@@ -178,9 +178,11 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
 | Serviço | Servidor | Situação |
 | --- | --- | --- |
 | Gmail, Drive, Agenda | Do Google, remoto (`gmailmcp.googleapis.com` e outros) | Oficial. O modo pessoal do Google Cloud dispensa verificação e só aceita a conta que o criou: um projeto por pessoa. |
-| Outlook, OneDrive, Agenda | `@softeria/ms-365-mcp-server`, processo na VM | Da comunidade, aceita conta pessoal, login por código. Segundo fontes de terceiros, os oficiais da Microsoft exigem licença de trabalho com Copilot. |
+| Outlook, Agenda | `@softeria/ms-365-mcp-server`, processo na VM | Da comunidade, aceita conta pessoal, login por código. Segundo fontes de terceiros, os oficiais da Microsoft exigem licença de trabalho com Copilot. |
 | GitHub | Do GitHub, remoto | Oficial, com token limitado e modo só leitura. |
 
+- Arquivos: o que importa fica no Dropbox, sincronizado numa pasta da VM, e o bot lê direto do disco. Sem OneDrive.
+  O serviço roda com `ProtectHome=yes`, então a pasta fica fora de `/home` e entra só para leitura.
 - O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
 - O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do
   servidor não entra sozinha.
