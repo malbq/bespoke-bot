@@ -11,12 +11,14 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 - Disco maior: no host, `incus config device override <remote>:bot root size=<N>GiB` (ou `device set`, se o `root` já
   for da instância); dentro da VM, `sudo growpart /dev/sda 2 && sudo resize2fs /dev/sda2`.
 - Dropbox: cliente oficial sem tela, no serviço `dropbox` (unidade em `/etc/systemd/system`, fora do deploy), usuário
-  `dropbox`, pasta `/var/lib/dropbox/Dropbox`, `UMask=0027` para o grupo `dropbox` ler. Ele mesmo se atualiza.
+  `dropbox`, pasta `/var/lib/dropbox/Dropbox`, `UMask=0007` para o grupo `dropbox` ler e alterar. As pastas têm setgid
+  (`g+s`), para tudo o que se cria nelas ser do grupo. Ele mesmo se atualiza.
   Estado e pastas excluídas: `sudo -u dropbox HOME=/var/lib/dropbox dropbox status` (e `exclude`). Login novo: o link
   aparece em `journalctl -u dropbox`.
 - As ferramentas de arquivo do bot rodam como `botfiles` (usuário de sistema, no grupo `dropbox`), pelo `sudo`:
   `/etc/sudoers.d/bot-files` deixa o `botd` rodar comandos só como ele. Por isso a unidade não tem `NoNewPrivileges`.
-  O `botfiles` lê o Dropbox e não lê `/var/lib/bot`.
+  O `botfiles` lê e altera o Dropbox e não lê `/var/lib/bot`. A unidade do bot abre só o Dropbox para escrita
+  (`ReadWritePaths`). `.bot-inbox`, na raiz, recebe os arquivos do chat.
 - SSH só por uma VPN; nenhuma porta aberta para a internet.
 - O usuário `dev` (com sudo) desenvolve em `~/bot`.
 - Instalado: Node 24 (NodeSource), cloudflared (repositório da Cloudflare), sqlite3, build-essential, git e

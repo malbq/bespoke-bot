@@ -182,8 +182,12 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
 | GitHub | Do GitHub, remoto | Oficial, com token limitado e modo só leitura. |
 
 - Arquivos: o que importa fica no Dropbox, sincronizado numa pasta da VM pelo cliente oficial (não pelo `rclone`), e o
-  bot lê direto do disco, com o `read` e o `bash` do pi-durable. Sem OneDrive. O disco da VM cresce para caber a conta.
-  O serviço roda com `ProtectHome=yes`, então a pasta fica fora de `/home` e entra só para leitura.
+  bot lê e organiza direto no disco, com o `read` e o `bash` do pi-durable. Sem OneDrive. O disco da VM cresce para
+  caber a conta. O serviço roda com `ProtectHome=yes`, então a pasta fica fora de `/home`; é a única em que ele escreve
+  além dos próprios dados.
+- Todo arquivo que o bot recebe no chat vai para `.bot-inbox`, na raiz do Dropbox, e fica lá até alguém pedir para ele
+  organizar. Assim os anexos não precisam de armazenamento nem de prazo de guarda próprios: o Dropbox guarda, mostra nos
+  outros aparelhos e mantém versões e apagados por um tempo, o que cobre um engano do bot ao organizar.
 - O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
 - O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do
   servidor não entra sozinha.

@@ -115,7 +115,7 @@ Configuração por variáveis de ambiente:
 | `BOT_MODEL` | `openai-codex/gpt-6-luna` | Modelo das respostas |
 | `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6-luna` | Modelo dos resumos |
 | `BOT_THINKING` | `medium` | Nível de raciocínio |
-| `BOT_FILES` | nenhuma | Pasta de arquivos que o bot pode ler (o Dropbox); sem ela, o bot não tem ferramentas de arquivo |
+| `BOT_FILES` | nenhuma | Pasta de arquivos que o bot lê e organiza (o Dropbox); sem ela, o bot não tem ferramentas de arquivo |
 | `BOT_FILES_USER` | nenhum | Usuário do Linux com que as ferramentas de arquivo rodam (pelo `sudo`); sem ele, o do serviço |
 | `BOT_PUBLIC_URL` | nenhum | Endereço do WebSocket visto de fora (`wss://…`), que vai no QR Code de pareamento |
 

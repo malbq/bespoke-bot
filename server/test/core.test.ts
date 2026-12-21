@@ -1,6 +1,6 @@
 // End to end through pi-durable with pi-ai's faux provider: no network, no account.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -324,7 +324,7 @@ describe("core", () => {
 		await r.core.close();
 	});
 
-	it("reads the group's files only when the folder is set", async () => {
+	it("reads and organizes the group's files only when the folder is set", async () => {
 		const folder = join(dir, "arquivos");
 		await mkdir(folder);
 		await writeFile(join(folder, "lista.txt"), "pão, leite");
@@ -355,6 +355,7 @@ describe("core", () => {
 					stopReason: "toolUse",
 				});
 			},
+			() => fauxAssistantMessage(fauxToolCall("bash", { command: "mkdir Mercado && mv lista.txt Mercado/" }), { stopReason: "toolUse" }),
 			(context) => {
 				prompts.push(JSON.stringify(context.messages));
 				return fauxAssistantMessage("Pão e leite.");
@@ -365,6 +366,8 @@ describe("core", () => {
 		assert.deepEqual(offered, [[], ["read", "bash"]]);
 		assert.match(prompts[0], /pão, leite/);
 		assert.match(prompts[0], /lista\.txt\\n/);
+		assert.match(prompts[0], /mandam no chat ficam em [^"]*arquivos\/\.bot-inbox\./);
+		assert.equal(await readFile(join(folder, "Mercado", "lista.txt"), "utf8"), "pão, leite");
 		await r.core.close(); // the files daemon would keep the test process alive
 	});
 

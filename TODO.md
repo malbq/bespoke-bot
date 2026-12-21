@@ -50,9 +50,11 @@ Decididos no desenho do app (skill `android-app`). Ao fazer cada um, atualize a 
 
 1. **Anexos no protocolo:** foto (câmera ou galeria), arquivo, localização e áudio gravado.
    - Frames de no máximo 64 KB: envio e recebimento em partes, com retomada depois de queda.
-   - A VM guarda o original para o grupo baixar e ouvir; definir limites de tamanho e por quanto tempo guarda.
-   - Foto vai ao modelo como imagem (o pi-ai já tem `ImageContent`). Arquivo: decidir como o bot lê (ferramenta de
-     arquivos, texto extraído). Localização pode ser texto.
+   - O original vai para `.bot-inbox`, no Dropbox (skill `architecture`), de onde o grupo baixa e ouve. O gateway
+     grava como `botd` (no grupo `dropbox`) e precisa deixar o arquivo legível pelo grupo, porque o serviço tem
+     `UMask=0077`. Falta o limite de tamanho; a recomendação é 25 MB.
+   - Foto vai ao modelo como imagem (o pi-ai já tem `ImageContent`). Outro arquivo: o modelo recebe quem mandou e o
+     caminho, e lê com as ferramentas de arquivo. Localização vai como texto.
    - Push de mensagem com anexo: só o aviso, o arquivo baixa depois.
 2. **Áudio direto ao gpt-6.3-astra**, sem transcrição (exceção à regra do gpt-6-luna, no `AGENTS.md`).
    - Falta suporte no pi-ai 1.10.0: não tem conteúdo de áudio e marca o gpt-6.3-astra como só texto e imagem.

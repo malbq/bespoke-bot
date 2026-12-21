@@ -19,6 +19,8 @@ UMask=0077
 CPUWeight=1000
 OOMScoreAdjust=-500
 ProtectSystem=strict
+# The group's files (BOT_FILES): the bot organizes them when asked. "-": nothing to open where there is no Dropbox.
+ReadWritePaths=-/var/lib/dropbox/Dropbox
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
