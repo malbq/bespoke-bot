@@ -6,6 +6,7 @@
 //   { "cmd": "pair" }                       → { "code": "1234-5678", "link": "bot://pair?…" }   for someone new
 //   { "cmd": "pair", "person": 1 }          → the same, for another device of person 1
 //   { "cmd": "reply", "texts": ["Oi."] }    → { "ok": true }   the bot's next answers
+//   { "cmd": "plan", "limits": {…} }        → { "ok": true }   the subscription's usage (PlanLimits), sent as `plan`
 // The link points at ws://127.0.0.1:<port>; `"url": "ws://10.0.2.2:<port>"` in `pair` changes it (emulator).
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,7 +28,13 @@ const faux = fauxProvider({ models: [{ id: "faux-1", contextWindow: 500_000 }] }
 const models = createModels();
 models.setProvider(faux.provider);
 const model = faux.getModel();
-const core = await Core.open({ db, chatlog, models, model: { provider: model.provider, modelId: model.id } });
+const core = await Core.open({
+	db,
+	chatlog,
+	models,
+	model: { provider: model.provider, modelId: model.id },
+	chatFiles: join(dir, "files"),
+});
 const key = generateKeyPair();
 const gateway = await Gateway.start({ core, chatlog, key, port: 0, push: () => {}, limits: { ackMs: 200 } });
 
@@ -52,6 +59,9 @@ for await (const line of input) {
 		out({ code, link: pairingLink(command.url ?? `ws://127.0.0.1:${gateway.port}`, key.publicKey, code) });
 	} else if (command.cmd === "reply") {
 		faux.setResponses(command.texts.map((text: string) => fauxAssistantMessage(text)));
+		out({ ok: true });
+	} else if (command.cmd === "plan") {
+		await core.obs.limits(command.limits);
 		out({ ok: true });
 	} else out({ error: `unknown command ${command.cmd}` });
 }

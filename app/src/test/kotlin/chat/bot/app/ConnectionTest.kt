@@ -147,6 +147,44 @@ class ConnectionTest {
     }
 
     @Test
+    fun filesGoUpInPartsAndComeDownWhole() = runBlocking {
+        val ana = join("Ana")
+        val bia = join("Bia")
+        // Bigger than a window of parts, and not a multiple of a part.
+        val bytes = ByteArray(PART_BYTES * 11 + 123).also { java.util.Random(7).nextBytes(it) }
+        val picked = Files.createTempFile("foto", ".jpg").toFile().apply { writeBytes(bytes) }
+        val sent = ana.store.adopt(picked, "foto.jpg", "image/jpeg")
+        testServer.reply("Bonita foto.")
+        ana.chat.send("Olha", listOf(sent))
+
+        val arrived = within { bia.store.items.first { list -> list.any { it.files.isNotEmpty() } } }.first { it.files.isNotEmpty() }
+        assertEquals("Olha", arrived.text)
+        assertEquals(listOf(FileInfo(sent.id, "foto.jpg", "image/jpeg", bytes.size.toLong())), arrived.files)
+        bia.chat.fetch(arrived.files.single())
+        within { while (!bia.store.has(arrived.files.single())) delay(20) }
+        assertTrue(bytes.contentEquals(bia.store.file(sent.id).readBytes()))
+        // Ana's own message is confirmed, with the file still hers on the phone.
+        within { ana.store.items.first { list -> list.any { it.id == arrived.id && it.seq != null } } }
+        assertTrue(ana.store.has(sent))
+    }
+
+    /** Someone paired and online, with a store and a chat as in the app. */
+    private class Member(val store: ChatStore, val chat: Chat)
+
+    private suspend fun join(name: String): Member {
+        val pairing = testServer.pair()
+        val store = ChatStore(Files.createTempDirectory("chat").toFile())
+        var hello = Hello(pair = pairing.code, name = name)
+        val connection = connection(X25519.generatePrivate(), store, pairing.server) { hello }
+        var me = ""
+        val chat = Chat(store, connection, scope) { me }
+        connection.start()
+        me = (within { connection.online() } as ConnectionState.Online).person
+        hello = Hello()
+        return Member(store, chat)
+    }
+
+    @Test
     fun refusesANameSomeoneHas() = runBlocking {
         val ana = testServer.pair()
         val first = connection(X25519.generatePrivate(), MemoryInbox(), ana.server) { Hello(pair = ana.code, name = "Ana") }

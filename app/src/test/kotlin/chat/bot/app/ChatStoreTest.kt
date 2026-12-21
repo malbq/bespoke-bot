@@ -13,7 +13,7 @@ class ChatStoreTest {
     fun ordersKeepsAndReloads() = runBlocking {
         val dir = Files.createTempDirectory("chat").toFile()
         val store = ChatStore(dir)
-        val mine = store.write("ana", "Oi.", at)
+        val mine = store.write("ana", "Oi.", now = at)
         store.store(ServerMessage.Msg(2, "bot:1", "bot", "Olá.", "2026-12-21T13:00:01Z"))
         // Unconfirmed messages stay at the end, after the bot's.
         assertEquals(listOf("bot:1", mine.id), store.items.value.map { it.id })
@@ -35,7 +35,7 @@ class ChatStoreTest {
     @Test
     fun aRefusedMessageIsNotResent() = runBlocking {
         val store = ChatStore(Files.createTempDirectory("chat").toFile())
-        val mine = store.write("ana", "x".repeat(10), at)
+        val mine = store.write("ana", "x".repeat(10), now = at)
         store.refuse(mine.id, "text")
         assertEquals(emptyList<ChatItem>(), store.unconfirmed())
         assertEquals("text", store.items.value.single().error)

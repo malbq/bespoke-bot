@@ -1,0 +1,199 @@
+package chat.bot.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Text
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// What the screens share: times as people read them, the bar on top, buttons and fields.
+
+internal val PT: Locale = Locale.forLanguageTag("pt-BR")
+internal val HOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", PT)
+internal val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d 'de' MMMM", PT)
+internal val DAY_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", PT)
+private val WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", PT)
+
+/** Local time is the screen's job: the VM and the store speak ISO 8601 with an offset. */
+internal fun local(at: String) = OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault())
+
+/** A moment as people say it, near today: "hoje às 14:10", "ontem às 21:20", "sáb. às 09:00", "3 de março às 08:00". */
+internal fun spoken(at: String, today: LocalDate = LocalDate.now()): String {
+    val time = local(at)
+    val day = time.toLocalDate()
+    val hour = time.format(HOUR)
+    return when {
+        day == today -> "hoje às $hour"
+        day == today.minusDays(1) -> "ontem às $hour"
+        day == today.plusDays(1) -> "amanhã às $hour"
+        day.isAfter(today) && day.isBefore(today.plusDays(7)) -> "${day.format(WEEKDAY)} às $hour"
+        else -> "${day.format(DAY)} às $hour"
+    }
+}
+
+/** The bar on top of a screen: a title, a note under it, and room for a button on each side. */
+@Composable
+internal fun ScreenBar(
+    title: String,
+    note: String? = null,
+    noteColor: Color = LocalPalette.current.warnInk,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .shadow(3.dp, ambientColor = p.shadow, spotColor = p.shadow)
+            .background(p.bar)
+            .statusBarsPadding()
+            .height(56.dp)
+            .padding(start = if (leading == null) 18.dp else 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(title, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            if (note != null) Text(note, color = noteColor, fontSize = 12.sp)
+        }
+        trailing?.invoke()
+    }
+}
+
+/** An icon that does something, with the name a screen reader says. */
+@Composable
+internal fun IconAction(
+    d: String,
+    description: String,
+    modifier: Modifier = Modifier,
+    width: Dp = 48.dp,
+    height: Dp = 48.dp,
+    color: Color = LocalPalette.current.icon,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .size(width, height)
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { LineIcon(d, color) }
+}
+
+/** The raised gray button: send, enter, save. */
+@Composable
+internal fun GoButton(
+    modifier: Modifier,
+    description: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val p = LocalPalette.current
+    Box(
+        modifier
+            .alpha(if (enabled) 1f else 0.5f)
+            .shadow(1.dp, RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(4.dp))
+            .background(p.go)
+            .clickable(interactionSource = null, indication = ripple(color = p.onGo), enabled = enabled, role = Role.Button) {
+                onClick()
+            }
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+@Composable
+internal fun GoText(text: String) {
+    Text(text, color = LocalPalette.current.onGo, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, color = LocalPalette.current.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+}
+
+/** A sunken text field. One line, [height] tall, unless [singleLine] is false: then it grows from [height]. */
+@Composable
+internal fun BoxField(
+    value: String,
+    onValue: (String) -> Unit,
+    description: String,
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp,
+    singleLine: Boolean = true,
+    enabled: Boolean = true,
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
+    actions: KeyboardActions = KeyboardActions.Default,
+    fontSize: Int = 16,
+) {
+    val p = LocalPalette.current
+    BasicTextField(
+        value,
+        onValue,
+        modifier
+            .fillMaxWidth()
+            .then(if (singleLine) Modifier.height(height) else Modifier)
+            .clip(RoundedCornerShape(4.dp))
+            .background(p.field)
+            .border(1.dp, p.fieldEdge, RoundedCornerShape(4.dp))
+            .semantics { contentDescription = description },
+        enabled = enabled,
+        singleLine = singleLine,
+        textStyle = TextStyle(color = p.ink, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, lineHeight = (fontSize * 1.45).sp),
+        cursorBrush = SolidColor(p.ink),
+        keyboardOptions = keyboard,
+        keyboardActions = actions,
+        decorationBox = { field ->
+            Box(
+                Modifier.padding(horizontal = 14.dp, vertical = if (singleLine) 0.dp else 10.dp),
+                if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+            ) { field() }
+        },
+    )
+}
+
+/** Sizes as people read them: "180 KB", "2,4 MB". */
+internal fun sizeText(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${(bytes + 1023) / 1024} KB"
+    else -> String.format(PT, "%.1f MB", bytes / (1024.0 * 1024.0))
+}

@@ -21,6 +21,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Lint runs in `./gradlew check`; a warning fails it too. Off: the checks that fail by themselves as time passes.
+    lint {
+        warningsAsErrors = true
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+    }
 }
 
 dependencies {

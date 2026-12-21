@@ -30,7 +30,7 @@ fun parsePairingLink(text: String): Pairing? {
     if (uri.scheme != "bot" || uri.host != "pair") return null
     val params = uri.rawQuery.orEmpty().split('&').mapNotNull { part ->
         val pair = part.split('=', limit = 2)
-        if (pair.size == 2) URLDecoder.decode(pair[0], Charsets.UTF_8) to URLDecoder.decode(pair[1], Charsets.UTF_8) else null
+        if (pair.size == 2) URLDecoder.decode(pair[0], "UTF-8") to URLDecoder.decode(pair[1], "UTF-8") else null
     }.toMap()
     if (params["v"] != "1") return null
     val url = params["url"]?.takeIf { it.startsWith("wss://") || it.startsWith("ws://") } ?: return null

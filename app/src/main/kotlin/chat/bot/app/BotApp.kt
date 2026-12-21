@@ -2,6 +2,7 @@ package chat.bot.app
 
 import android.app.Application
 import android.util.Log
+import androidx.core.content.edit
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,17 @@ class BotApp : Application() {
     /** Null until the VM has accepted this device. */
     val chat: StateFlow<Chat?> = _chat.asStateFlow()
     val entry: StateFlow<Entry> = _entry.asStateFlow()
+
+    private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private val _showUsage by lazy { MutableStateFlow(settings.getBoolean("show_usage", true)) }
+
+    /** Whether the chat shows the usage bars under the field; a choice of this phone only. */
+    val showUsage: StateFlow<Boolean> get() = _showUsage
+
+    fun showUsage(on: Boolean) {
+        _showUsage.value = on
+        settings.edit { putBoolean("show_usage", on) }
+    }
 
     override fun onCreate() {
         super.onCreate()

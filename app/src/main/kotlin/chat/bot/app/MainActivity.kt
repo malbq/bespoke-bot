@@ -8,6 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as BotApp
@@ -20,9 +23,16 @@ class MainActivity : ComponentActivity() {
             BotTheme {
                 val chat by app.chat.collectAsState()
                 val entry by app.entry.collectAsState()
+                val showUsage by app.showUsage.collectAsState()
+                var config by rememberSaveable { mutableStateOf(false) }
                 when (val current = chat) {
                     null -> EntryScreen(entry, app::pair)
-                    else -> ChatScreen(current)
+                    else ->
+                        if (config) {
+                            ConfigScreen(current, showUsage, app::showUsage) { config = false }
+                        } else {
+                            ChatScreen(current, showUsage) { config = true }
+                        }
                 }
             }
         }

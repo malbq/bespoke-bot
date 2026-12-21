@@ -5,8 +5,8 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 
 # App Android
 
-O app está começando: hoje pareia pelo QR Code (ou pelo link dele, digitado ou colado), conversa no chat e guarda as
-mensagens no aparelho. Faltam as configurações, os anexos e o push.
+O app pareia pelo QR Code (ou pelo link dele, digitado ou colado), conversa no chat com anexos, guarda mensagens e
+arquivos no aparelho e tem a tela de configurações. Falta o push, e o ícone é provisório.
 Ele fica neste mesmo repositório, na pasta `app/`, ao lado de `server/`: o protocolo e os vetores de teste do Noise são
 os mesmos dos dois lados. Ele é feito em outra máquina, num clone do repositório, não na VM: nada de Android SDK, Gradle
 ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
@@ -19,12 +19,14 @@ ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
   `android` das cmdline-tools (`android sdk`, `android emulator`, `android run`, `android screen capture`), sempre
   com `--no-metrics`. O `sdkmanager` foi descontinuado. Não rodar `android init`: instala skills em todas as pastas de
   agentes da máquina.
-- Testes: `cd app && ./gradlew test`. O `NoiseTest` lê `../server/test/fixtures/cacophony-ik-sha256.json`. O
+- Conferência: `cd app && ./gradlew check`, que roda os testes e o lint do Android; um aviso do lint também falha. O
+  lint pega o que o teste na JVM não vê, como uma API que não existe no `minSdk`. O `NoiseTest` lê `../server/test/fixtures/cacophony-ik-sha256.json`. O
   `ConnectionTest` conversa com o gateway de verdade: `app/testserver/server.ts` sobe o núcleo com o provider faux,
   numa pasta temporária e numa porta livre, e por isso precisa de `npm ci` em `server/` (o teste faz o link de
   `node_modules`). Um servidor por teste: o grupo é um só, e um teste veria as mensagens do outro.
 - No emulador: rode `node app/testserver/server.ts` (imprime porta e chave) e mande no stdin, uma linha por comando,
-  `{"cmd":"pair","url":"ws://10.0.2.2:<porta>"}`, que dá o link do QR Code. Pareie a versão de desenvolvimento com
+  `{"cmd":"pair","url":"ws://10.0.2.2:<porta>"}`, que dá o link do QR Code, e `{"cmd":"plan","limits":{…}}`, que
+  manda um uso da assinatura (os campos de `PlanLimits` em `server/src/obs.ts`). Pareie a versão de desenvolvimento com
   `adb shell am start -n chat.bot.app/.MainActivity --es link '<link>' --es name Ana`. Só a versão de desenvolvimento
   aceita esse intent e `ws://` sem TLS, e só para 10.0.2.2 (`src/debug/`). Para testar o campo do link, o
   `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre eles: de uma vez, o teclado perde
@@ -32,10 +34,18 @@ ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
   traseira em cena virtual), mas mostrar um QR a ele não é prático: `-virtualscene-poster wall=<png>` põe a imagem
   numa parede da cena, e a câmera só anda com Alt e as teclas na janela do emulador. A leitura de um QR de verdade se
   confere num celular.
+- Anexos no emulador: a câmera é o app de câmera dele (cena virtual); para a galeria e o arquivo, `adb push` de uma
+  imagem para `/sdcard/Pictures` e de um PDF para `/sdcard/Download`, com o broadcast
+  `android.intent.action.MEDIA_SCANNER_SCAN_FILE`; a localização chega com `adb emu geo fix <lon> <lat>` enquanto o
+  app espera; o microfone grava. Para ver anexos de outra pessoa, um script em Node pareia com o mesmo `noise.ts` do
+  servidor e manda `upload` e `send`.
 - Peças: `Connection` (WebSocket, Noise, reconexão com espera crescente, `sync` e `ack`), `ChatStore` (mensagens num
-  arquivo de linhas JSON, a última linha de um `id` vale, e os nomes das pessoas), `Chat` (reenvia o que não foi
-  confirmado a cada conexão), `DeviceKey` (chave do aparelho cifrada pelo Keystore), `Pairing` (o link do QR Code),
-  `BotApp` (pareamento e o chat enquanto o processo vive).
+  arquivo de linhas JSON, a última linha de um `id` vale, os nomes das pessoas e os arquivos em `files/<id>`), `Chat`
+  (reenvia o que não foi confirmado a cada conexão, com os arquivos antes; sobe e baixa em partes), `DeviceKey` (chave
+  do aparelho cifrada pelo Keystore), `Pairing` (o link do QR Code), `BotApp` (pareamento, o chat enquanto o processo
+  vive e a chave "Mostrar uso no chat"). Telas: `EntryScreen`, `ChatScreen`, `ConfigScreen`; anexos no aparelho
+  (escolher, gravar, mostrar, tocar, abrir) em `Attach.kt`; o que as telas dividem em `Ui.kt`; ícones de linha em
+  `Icons.kt`.
 - O chat só abre quando a VM aceita o pareamento: até lá a entrada mostra "Entrando…", e uma recusa (`bad_code`,
   `name`, `try_later`, `version`) volta para ela com o aviso e o nome ainda escrito. Assim o app sempre sabe o id da
   pessoa antes de ela escrever.
@@ -44,7 +54,12 @@ ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
   com o mesmo `id`.
 - `applicationId` `chat.bot.app` é provisório: escolher o definitivo antes do primeiro envio ao Google Play, quando
   ele deixa de poder mudar.
-- `allowBackup` desligado: a chave do aparelho, cifrada pelo Keystore, não serve em outro aparelho.
+- Sem backup nem transferência entre aparelhos (`allowBackup` e as regras em `res/xml/no_backup*.xml`): a chave do
+  aparelho, cifrada pelo Keystore, não serve em outro aparelho.
+- Ícone provisório: vetor adaptativo cinza (um balão com três pontos), com versão monocromática. Para trocar, basta um
+  SVG com o símbolo na área central de 66 por 66 da grade de 108, de preferência de uma cor só; o fundo é a cor
+  `go` da paleta. A tela de abertura é a do Android 12 ou mais: o ícone sobre o `bg` da paleta, que se repete em
+  `res/values*/colors.xml` (mude junto com `Theme.kt`).
 
 Decisões de escopo:
 
@@ -53,12 +68,22 @@ Decisões de escopo:
 - Configurações numa tela só: o nome da pessoa (editável), as instruções do grupo (mensagem `instructions`), o resumo
   do uso da assinatura (mensagem `plan`) e uma chave para mostrar esse uso no chat.
 - Instruções do grupo: qualquer pessoa edita, e o bot também. A tela mostra quem escreveu por último e quando. Um
-  conflito de versões não volta para a pessoa resolver: o bot junta as duas versões e o app só avisa que juntou.
+  conflito de versões não volta para a pessoa resolver: o bot junta as duas versões e o app só avisa que juntou. Só
+  se o bot não conseguir juntar (`conflict`) a tela troca o texto pela versão atual e pede para salvar de novo.
 - Uso da assinatura: nas configurações, percentual e hora de renovação das janelas de 5 h e 7 dias, e de quando é a
-  medida. Com a chave ligada, o chat mostra embaixo do campo de texto só duas barras finas e juntas, sem texto: verde
-  para 5 h, azul para 7 dias. A chave é do aparelho, não vai para a VM.
+  medida. Com a chave ligada, o chat mostra embaixo do campo de texto só duas barras finas e juntas, sem texto, em dois
+  cinzas: a de 5 h em cima. A chave é do aparelho, não vai para a VM.
 - Anexos, como num app de mensagens: foto da câmera (atalho no campo de texto), galeria, arquivo, localização e áudio
-  gravado (o microfone vira o botão de enviar quando há texto). O protocolo já tem os anexos (seção "Anexos" da skill `app-protocol`); a localização vai como texto na mensagem.
+  gravado (o microfone vira o botão de enviar quando há texto). O protocolo está na seção "Anexos" da skill `app-protocol`.
+  O clipe abre as quatro opções acima do campo.
+  - Cada anexo vai na hora, numa mensagem só dele, sem legenda nem prévia. Até 25 MB.
+  - A foto é tirada pelo app de câmera do aparelho, e a galeria e o arquivo usam os seletores do sistema: o app não
+    pede permissão de câmera nem de arquivos. Pede a do microfone e a da localização na hora do uso.
+  - Áudio em AAC num `.m4a` (64 kbps), um dos formatos que o modelo aceita.
+  - Localização vai como texto: coordenadas e um link do mapa.
+  - Fotos e áudios baixam sozinhos; outros arquivos, ao tocar. O que baixou fica no aparelho. Tocar num arquivo abre
+    outro app com uma cópia com o nome original (o app mostra o nome que recebe).
+  - A lista acompanha uma mensagem nova quando já está no fim ou quando a mensagem é da própria pessoa.
 - Áudio vai direto ao gpt-6.3-astra, sem transcrição, e o grupo ouve o original no app. É o que o Codex faz: conteúdo
   `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e 20 min), só para modelos com entrada de áudio,
   que na assinatura hoje é só o gpt-6.3-astra. A escolha se confirma medindo o uso da assinatura e a qualidade das

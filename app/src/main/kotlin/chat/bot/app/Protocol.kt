@@ -27,8 +27,21 @@ data class Welcome(val ok: Boolean, val person: String? = null, val device: Stri
 
 @Serializable
 sealed interface ClientMessage {
+    /** `files`: ids of complete uploads, at most 10; with them, `text` may be empty. */
     @Serializable @SerialName("send")
-    data class Send(val id: String, val text: String, val at: String) : ClientMessage
+    data class Send(val id: String, val text: String, val at: String, val files: List<String>? = null) : ClientMessage
+
+    /**
+     * One part of a file, up to [PART_BYTES] before base64, at most [FILE_BYTES] in all. The first part fixes `name`,
+     * `mime` and `size`; the VM writes a part only where its bytes end and answers `uploaded`.
+     */
+    @Serializable @SerialName("upload")
+    data class Upload(val id: String, val name: String, val mime: String, val size: Long, val offset: Long, val data: String) :
+        ClientMessage
+
+    /** Asks for up to [PART_BYTES] of a file in a message, from `offset`. */
+    @Serializable @SerialName("download")
+    data class Download(val id: String, val offset: Long) : ClientMessage
 
     @Serializable @SerialName("ack")
     data class Ack(val seq: Long) : ClientMessage
@@ -61,8 +74,23 @@ sealed interface ServerMessage {
      * big for a frame.
      */
     @Serializable @SerialName("msg")
-    data class Msg(val seq: Long, val id: String, val author: String, val text: String, val ts: String, val cut: Boolean = false) :
-        ServerMessage
+    data class Msg(
+        val seq: Long,
+        val id: String,
+        val author: String,
+        val text: String,
+        val ts: String,
+        val cut: Boolean = false,
+        val files: List<FileInfo> = emptyList(),
+    ) : ServerMessage
+
+    /** How many bytes of the upload `id` the VM holds: the next part starts there. Complete at the file's size. */
+    @Serializable @SerialName("uploaded")
+    data class Uploaded(val id: String, val size: Long) : ServerMessage
+
+    /** Bytes of a file from `offset`, base64; `size`: the whole file's. */
+    @Serializable @SerialName("part")
+    data class Part(val id: String, val offset: Long, val size: Long, val data: String) : ServerMessage
 
     @Serializable @SerialName("synced")
     data class Synced(val seq: Long, val more: Boolean) : ServerMessage
@@ -80,6 +108,16 @@ sealed interface ServerMessage {
     @Serializable @SerialName("error")
     data class Error(val id: String? = null, val error: String) : ServerMessage
 }
+
+/** A file in a message: photo, audio or any other. */
+@Serializable
+data class FileInfo(val id: String, val name: String, val mime: String, val size: Long)
+
+/** Up to this many bytes go in one `upload` or `part`, before base64. */
+const val PART_BYTES = 32 * 1024
+
+/** The biggest file the VM takes. */
+const val FILE_BYTES = 25L * 1024 * 1024
 
 /** The id stays; the name is what the person chose, and the app shows it on old messages too. */
 @Serializable

@@ -25,17 +25,20 @@ data class ChatItem(
     val cut: Boolean = false,
     /** The VM refused it (`error` with this id): text too long, for instance. */
     val error: String? = null,
+    val files: List<FileInfo> = emptyList(),
 )
 
 /**
  * The chat on the phone: an append-only file of [ChatItem] lines, the last line of an id winning, the last synced
- * `seq` and the people in files of their own. Small enough to read whole at start.
+ * `seq` and the people in files of their own. Small enough to read whole at start. Attachments, sent or downloaded,
+ * are kept as `files/<id>`: like the VM, the phone keeps what it has seen.
  */
 class ChatStore(private val dir: File) : Inbox {
     private val lock = Mutex()
     private val log = File(dir, "messages.jsonl")
     private val seqFile = File(dir, "last-seq")
     private val peopleFile = File(dir, "people.json")
+    private val filesDir = File(dir, "files")
     private val peopleSerializer = MapSerializer(String.serializer(), String.serializer())
     private val byId = LinkedHashMap<String, ChatItem>()
     private var last = 0L
@@ -63,10 +66,38 @@ class ChatStore(private val dir: File) : Inbox {
     }
 
     /** Keeps a message this app is sending, before it goes out; it is resent until the VM confirms it. */
-    suspend fun write(author: String, text: String, now: OffsetDateTime = OffsetDateTime.now()): ChatItem = lock.withLock {
-        val item = ChatItem(UUID.randomUUID().toString(), author, text, now.toString())
+    suspend fun write(
+        author: String,
+        text: String,
+        files: List<FileInfo> = emptyList(),
+        now: OffsetDateTime = OffsetDateTime.now(),
+    ): ChatItem = lock.withLock {
+        val item = ChatItem(UUID.randomUUID().toString(), author, text, now.toString(), files = files)
         save(item)
         item
+    }
+
+    /** Where a file is kept on the phone; it may not be there yet. */
+    fun file(id: String) = File(filesDir, id)
+
+    fun has(file: FileInfo) = file(file.id).let { it.exists() && it.length() == file.size }
+
+    /** Takes a file this app is about to send: moved into the store, under a new id. */
+    fun adopt(source: File, name: String, mime: String): FileInfo {
+        val info = FileInfo(UUID.randomUUID().toString(), name, mime, source.length())
+        filesDir.mkdirs()
+        val target = file(info.id)
+        if (!source.renameTo(target)) {
+            source.copyTo(target)
+            source.delete()
+        }
+        return info
+    }
+
+    /** A downloaded file, written whole elsewhere first. */
+    fun keep(id: String, downloaded: File) {
+        filesDir.mkdirs()
+        check(downloaded.renameTo(file(id))) { "could not keep $id" }
     }
 
     /** This app's messages the VM has not confirmed, oldest first. */
@@ -81,7 +112,7 @@ class ChatStore(private val dir: File) : Inbox {
     override suspend fun store(message: ServerMessage.Msg) {
         lock.withLock {
             if (byId[message.id]?.seq == message.seq) return
-            save(ChatItem(message.id, message.author, message.text, message.ts, message.seq, message.cut))
+            save(ChatItem(message.id, message.author, message.text, message.ts, message.seq, message.cut, files = message.files))
         }
     }
 
