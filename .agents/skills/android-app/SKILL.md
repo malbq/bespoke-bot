@@ -5,8 +5,8 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 
 # App Android
 
-O app está começando: hoje pareia pelo link do QR Code (digitado ou colado; a câmera falta), conversa no chat e guarda as mensagens
-no aparelho. Faltam a câmera, as configurações, os anexos e o push.
+O app está começando: hoje pareia pelo QR Code (ou pelo link dele, digitado ou colado), conversa no chat e guarda as
+mensagens no aparelho. Faltam as configurações, os anexos e o push.
 Ele fica neste mesmo repositório, na pasta `app/`, ao lado de `server/`: o protocolo e os vetores de teste do Noise são
 os mesmos dos dois lados. Ele é feito em outra máquina, num clone do repositório, não na VM: nada de Android SDK, Gradle
 ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
@@ -28,7 +28,10 @@ ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
   `adb shell am start -n chat.bot.app/.MainActivity --es link '<link>' --es name Ana`. Só a versão de desenvolvimento
   aceita esse intent e `ws://` sem TLS, e só para 10.0.2.2 (`src/debug/`). Para testar o campo do link, o
   `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre eles: de uma vez, o teclado perde
-  o resto. A área de transferência do emulador não acompanha a do desktop.
+  o resto. A área de transferência do emulador não acompanha a do desktop. O leitor de QR abre no emulador (câmera
+  traseira em cena virtual), mas mostrar um QR a ele não é prático: `-virtualscene-poster wall=<png>` põe a imagem
+  numa parede da cena, e a câmera só anda com Alt e as teclas na janela do emulador. A leitura de um QR de verdade se
+  confere num celular.
 - Peças: `Connection` (WebSocket, Noise, reconexão com espera crescente, `sync` e `ack`), `ChatStore` (mensagens num
   arquivo de linhas JSON, a última linha de um `id` vale, e os nomes das pessoas), `Chat` (reenvia o que não foi
   confirmado a cada conexão), `DeviceKey` (chave do aparelho cifrada pelo Keystore), `Pairing` (o link do QR Code),
@@ -64,6 +67,10 @@ Decisões de escopo:
 - Visual com volume, mas contido: sombra e relevo leves em botões, balões e campos, sem textura no fundo, sem cards
   nem caixas em volta das seções, sem ícones decorativos e sem textos de instrução. Nada de Material plano. Tema claro
   e escuro seguindo o aparelho, sem opção no app.
+- Leitura do QR Code pelo leitor do Google Play Services (`play-services-code-scanner`): a tela da câmera é dele, e o
+  app não pede permissão de câmera nem guarda imagem. O Play Services já é exigido pelo FCM. O módulo baixa junto com
+  o app (`barcode_ui` no manifesto). Uma tela de câmera própria (CameraX com ML Kit) ficou de fora: mais código e
+  permissão de câmera para uma tela que a pessoa usa uma vez.
 - Entrada: o campo "Seu nome", o campo "Link de pareamento" (o link que `bot pair` mostra em texto, para quando a
   câmera não lê) e um botão só: "Ler o QR Code" com o campo do link vazio, "Entrar" quando ele tem algo.
 - Hora local só na tela: o app recebe e guarda instantes UTC e mostra na hora do aparelho. Cada mensagem enviada leva a

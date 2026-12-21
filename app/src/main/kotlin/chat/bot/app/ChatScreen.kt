@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -375,12 +376,13 @@ private val PAIRING_ERRORS = mapOf(
 )
 
 /**
- * The name, the link from `bot pair` (typed or pasted: the camera is still to do) and one button: "Ler o QR Code"
- * while the link field is empty, "Entrar" once it has something.
+ * The name, the link from `bot pair` (for when the camera cannot read the QR Code) and one button: "Ler o QR Code"
+ * while the link field is empty, "Entrar" once it has something. What the QR Code says goes to the link field.
  */
 @Composable
 fun EntryScreen(entry: Entry, onPair: (Pairing) -> Unit) {
     val p = LocalPalette.current
+    val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf("") }
     var link by rememberSaveable { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -397,6 +399,15 @@ fun EntryScreen(entry: Entry, onPair: (Pairing) -> Unit) {
         }
         if (problem == null && pairing != null) onPair(pairing.copy(name = name.trim()))
     }
+
+    fun scan() = scanQrCode(
+        context,
+        onText = {
+            link = it
+            enter()
+        },
+        onFail = { problem = "Não deu para abrir a câmera. Escreva o link que aparece embaixo do QR Code." },
+    )
 
     Column(
         Modifier.fillMaxSize().background(p.bg).imePadding().padding(start = 28.dp, end = 28.dp, bottom = 40.dp),
@@ -421,11 +432,13 @@ fun EntryScreen(entry: Entry, onPair: (Pairing) -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .alpha(if (canEnter) 1f else 0.5f)
+                .alpha(if (joining) 0.5f else 1f)
                 .shadow(1.dp, RoundedCornerShape(10.dp))
                 .clip(RoundedCornerShape(10.dp))
                 .background(p.go)
-                .clickable(enabled = canEnter, role = Role.Button, indication = ripple(color = Color.White), interactionSource = null) { enter() },
+                .clickable(enabled = !joining, role = Role.Button, indication = ripple(color = Color.White), interactionSource = null) {
+                    if (link.isBlank()) scan() else enter()
+                },
             contentAlignment = Alignment.Center,
         ) {
             val label = when {

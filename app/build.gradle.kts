@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.noise.java)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
+    implementation(libs.code.scanner)
 
     testImplementation(libs.junit)
 }
