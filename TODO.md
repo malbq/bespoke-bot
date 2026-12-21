@@ -4,10 +4,6 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Sem decisão
 
-- **Modelo das respostas em produção.** Na fase de testes, o gpt-6-luna. A escolha sai da observabilidade; a
-  inclinação é o gpt-6.3-astra.
-  - O gpt-6.3-astra tem janela de 272K: gatilho em 217K, view de até 109K e folga de uns 49K entre compactações
-    com a view no teto (uns 16 turnos), contra uns 120K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
 - **Integrações por MCP** (skill `architecture`): Google (e-mail da esposa do dono, talvez o Drive) e GitHub. Em aberto:
   - quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código);
   - envio e outras ações que mudam algo: só depois do app, com confirmação na tela.
@@ -46,13 +42,11 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 Decididos no desenho do app (skill `android-app`). Ao fazer cada um, atualize a skill `app-protocol` e
 `server/src/protocol.ts`, e avise o que mudou no protocolo para o app acompanhar.
 
-1. **Áudio direto ao gpt-6.3-astra**, sem transcrição (exceção à regra do gpt-6-luna, no `AGENTS.md`).
+1. **Áudio direto ao gpt-6.3-astra**, o modelo das respostas, sem transcrição.
    - Falta suporte no pi-ai 1.10.0: não tem conteúdo de áudio e marca o gpt-6.3-astra como só texto e imagem.
-     Contribuir com o pi-ai, corrigir localmente ou esperar uma versão nova.
+     Proposta: pedir a mudança ao pi-ai e, até sair, uma correção local pequena.
    - Formato como o Codex manda: conteúdo `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e
-     20 min). O app grava num desses.
-   - Mensagem com áudio vai ao gpt-6.3-astra mesmo com o resto em gpt-6-luna. Separar essas chamadas nas medidas
-     (`obs_*`, `bot stats`) para ver o gasto da assinatura e avaliar a qualidade.
+     20 min). O app grava num desses. Conferir com o modelo real se a assinatura aceita.
 
 ## Antes de abrir o repositório
 

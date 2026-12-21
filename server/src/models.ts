@@ -5,6 +5,9 @@ import { FileCredentialStore } from "./credentials.ts";
 import type { PlanLimits } from "./obs.ts";
 
 export const PROVIDER = "openai-codex";
+/** The model of the automated tests with the real model (evaluation, live test): the one that spends least. The app
+ * uses BOT_MODEL. */
+export const TEST_MODEL = { provider: PROVIDER, modelId: "gpt-6-luna" };
 
 /** The plan's use from the provider's response headers; undefined when they are missing. */
 export function planLimits(headers: Record<string, string>): PlanLimits | undefined {

@@ -9,7 +9,7 @@ import { BOT, ChatLog } from "../src/chatlog.ts";
 import { loadConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
-import { subscriptionModels } from "../src/models.ts";
+import { subscriptionModels, TEST_MODEL } from "../src/models.ts";
 import type { PlanLimits } from "../src/obs.ts";
 import { formatTime } from "../src/time.ts";
 import { decide, type EvalRun, fingerprint } from "./eval-gate.ts";
@@ -106,7 +106,7 @@ const CASES: Case[] = [
 
 const force = process.argv.includes("--force");
 const config = loadConfig();
-const current = await fingerprint({ cases: CASES, model: config.model, thinking: config.thinkingLevel });
+const current = await fingerprint({ cases: CASES, model: TEST_MODEL, thinking: config.thinkingLevel });
 /** Beside the credentials it spends, so every copy of the code shares one count. */
 const historyPath = join(dirname(config.credentialsPath), "evals.json");
 const history: EvalRun[] = JSON.parse(await readFile(historyPath, "utf8").catch(() => "[]"));
@@ -134,8 +134,15 @@ async function attempt(c: Case): Promise<string | undefined> {
 	const db = await openDb(join(dir, "bot.sqlite"));
 	const chatlog = new ChatLog(db);
 	const ana = String((await chatlog.addPerson("ana"))?.id);
-	const { model, compactorModel, thinkingLevel } = config;
-	const core = await Core.open({ db, chatlog, models, model, compactorModel, thinkingLevel, now });
+	const core = await Core.open({
+		db,
+		chatlog,
+		models,
+		model: TEST_MODEL,
+		compactorModel: TEST_MODEL,
+		thinkingLevel: config.thinkingLevel,
+		now,
+	});
 	try {
 		await core.instructions.edit(ana, now(), () => c.instructions);
 		for (const [i, text] of c.says.entries()) {
@@ -185,6 +192,6 @@ history.push({ at: new Date().toISOString(), fingerprint: current, passed });
 await writeFile(historyPath, JSON.stringify(history.slice(-50), null, "\t"), { mode: 0o600 });
 const n = (x: number) => x.toLocaleString("pt-BR");
 console.log(
-	`${results.filter((r) => r.ok).length} de ${CASES.length}, com ${config.model.modelId}. Gasto: ${n(spent.calls)} chamadas, ${n(spent.input)} tokens de entrada (${n(spent.cached)} do cache), ${n(spent.output)} de saída${plan ? `; assinatura em ${plan.shortPercent}% da janela curta e ${plan.longPercent}% da longa` : ""}`,
+	`${results.filter((r) => r.ok).length} de ${CASES.length}, com ${TEST_MODEL.modelId}. Gasto: ${n(spent.calls)} chamadas, ${n(spent.input)} tokens de entrada (${n(spent.cached)} do cache), ${n(spent.output)} de saída${plan ? `; assinatura em ${plan.shortPercent}% da janela curta e ${plan.longPercent}% da longa` : ""}`,
 );
 process.exitCode = passed ? 0 : 1;

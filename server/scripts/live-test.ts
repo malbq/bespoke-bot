@@ -8,7 +8,7 @@ import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
 import { loadConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
-import { subscriptionModels } from "../src/models.ts";
+import { subscriptionModels, TEST_MODEL } from "../src/models.ts";
 import { stats } from "../src/stats.ts";
 
 const text = process.argv.slice(2).join(" ") || "Responda só com a palavra: funcionando";
@@ -22,8 +22,8 @@ core = await Core.open({
 	db,
 	chatlog,
 	models,
-	model: config.model,
-	compactorModel: config.compactorModel,
+	model: TEST_MODEL,
+	compactorModel: TEST_MODEL,
 	thinkingLevel: config.thinkingLevel,
 	report: (message, error) => console.error(message, error ?? ""),
 });
@@ -39,7 +39,7 @@ try {
 	const { message } = await chatlog.append({ id: "live-test", author: tester, text, ts: started });
 	await core.receive(message);
 	const reply = await answer;
-	console.log(`${config.model.modelId}, ${((Date.now() - started) / 1000).toFixed(1)} s: ${reply.text}`);
+	console.log(`${TEST_MODEL.modelId}, ${((Date.now() - started) / 1000).toFixed(1)} s: ${reply.text}`);
 	await core.harness.waitForIdle(BACKGROUND_CONTEXT);
 	console.log(`\n${await stats(db, 1)}`);
 	if (reply.id.startsWith("falha:")) process.exitCode = 1;

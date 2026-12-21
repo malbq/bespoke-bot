@@ -112,7 +112,7 @@ Configuração por variáveis de ambiente:
 | --- | --- | --- |
 | `BOT_DATA` | `/var/lib/bot` | Pasta do banco, do token da assinatura e da chave Noise do servidor |
 | `BOT_LISTEN` | `127.0.0.1:8787` | Endereço do WebSocket |
-| `BOT_MODEL` | `openai-codex/gpt-6-luna` | Modelo das respostas |
+| `BOT_MODEL` | `openai-codex/gpt-6.3-astra` | Modelo das respostas (os testes automáticos com o modelo real usam sempre o gpt-6-luna) |
 | `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6.1-terra` | Modelo dos resumos |
 | `BOT_THINKING` | `medium` | Nível de raciocínio |
 | `BOT_FILES` | nenhuma | Pasta de arquivos que o bot lê e organiza (o Dropbox); sem ela, o bot não tem ferramentas de arquivo |
