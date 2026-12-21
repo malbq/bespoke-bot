@@ -18,8 +18,6 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
   - quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código);
   - envio e outras ações que mudam algo: só depois do app, com confirmação na tela;
   - rodar na VM o servidor da Microsoft, que é da comunidade, com acesso ao e-mail.
-- **Dropbox na VM**, com o cliente oficial (skill `architecture`). Antes do login, aumentar o disco da VM para caber a
-  conta inteira com folga: ele sincroniza tudo e só depois se excluem pastas. Depois, as ferramentas de leitura do bot.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
 - **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
   opções no app.

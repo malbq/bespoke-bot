@@ -115,6 +115,7 @@ Configuração por variáveis de ambiente:
 | `BOT_MODEL` | `openai-codex/gpt-6-luna` | Modelo das respostas |
 | `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6-luna` | Modelo dos resumos |
 | `BOT_THINKING` | `medium` | Nível de raciocínio |
+| `BOT_FILES` | nenhuma | Pasta de arquivos que o bot pode ler (o Dropbox); sem ela, o bot não tem ferramentas de arquivo |
 
 Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas variáveis:
 

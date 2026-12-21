@@ -1,10 +1,11 @@
 // End to end through pi-durable with pi-ai's faux provider: no network, no account.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
+import type { Context } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import {
 	type FauxProviderHandle,
@@ -30,7 +31,7 @@ after(async () => {
 });
 
 let n = 0;
-async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRecentTokens?: number } = {}): Promise<Rig> {
+async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRecentTokens?: number; files?: string } = {}): Promise<Rig> {
 	const path = options.path ?? join(dir, `t${++n}.sqlite`);
 	const db = await openDb(path);
 	const chatlog = new ChatLog(db);
@@ -43,6 +44,7 @@ async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRece
 		chatlog,
 		models,
 		model: { provider: model.provider, modelId: model.id },
+		files: options.files,
 		compaction:
 			options.keepRecentTokens === undefined
 				? undefined
@@ -318,6 +320,46 @@ describe("core", () => {
 		await until(() => (events.length === 3 ? true : undefined));
 		assert.deepEqual(events, [true, "Nenhum.", false]);
 		await r.core.close();
+	});
+
+	it("reads the group's files only when the folder is set", async () => {
+		const folder = join(dir, "arquivos");
+		await mkdir(folder);
+		await writeFile(join(folder, "lista.txt"), "pão, leite");
+		// Tools reach the model in the system messages, as pi-durable declares them.
+		const tools = (context: Context) =>
+			context.messages
+				.flatMap((m) => (m.role === "system" ? (m.toolsAdded ?? []) : []))
+				.map((t) => t.name)
+				.filter((n) => n.startsWith("file_"));
+
+		const without = await rig();
+		const offered: string[][] = [];
+		without.faux.setResponses([
+			(context) => {
+				offered.push(tools(context));
+				return fauxAssistantMessage("ok");
+			},
+		]);
+		await without.core.receive(await say(without, "ana", "oi"));
+		await firstBotMessages(without);
+
+		const r = await rig({ files: folder });
+		const prompts: string[] = [];
+		r.faux.setResponses([
+			(context) => {
+				offered.push(tools(context));
+				return fauxAssistantMessage([fauxToolCall("file_read", { path: "lista.txt" })], { stopReason: "toolUse" });
+			},
+			(context) => {
+				prompts.push(JSON.stringify(context.messages));
+				return fauxAssistantMessage("Pão e leite.");
+			},
+		]);
+		await r.core.receive(await say(r, "ana", "o que tem na lista?"));
+		assert.equal((await firstBotMessages(r))[0].text, "Pão e leite.");
+		assert.deepEqual(offered, [[], ["file_list", "file_search", "file_read"]]);
+		assert.match(prompts[0], /pão, leite/);
 	});
 
 	it("follows the group's instructions, which the bot edits too, in every request and after a compaction", async () => {

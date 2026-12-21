@@ -11,6 +11,8 @@ type Config = {
 	model: ModelRef;
 	compactorModel: ModelRef;
 	thinkingLevel: "minimal" | "low" | "medium" | "high" | "xhigh";
+	/** The folder the bot reads files from (the Dropbox); without it, the bot has no file tools. */
+	files?: string;
 };
 
 function modelRef(value: string, fallback: string): ModelRef {
@@ -33,5 +35,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		model: modelRef(env.BOT_MODEL ?? "", "openai-codex/gpt-6-luna"),
 		compactorModel: modelRef(env.BOT_COMPACTOR_MODEL ?? "", "openai-codex/gpt-6-luna"),
 		thinkingLevel: thinking as Config["thinkingLevel"],
+		files: env.BOT_FILES || undefined,
 	};
 }

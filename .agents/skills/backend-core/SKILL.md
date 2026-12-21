@@ -66,6 +66,16 @@ compactação não o resume. Quando muda, o pi-durable acrescenta só essa seç�
   partiu precisa ser a atual.
 - O `bot stats` mostra o tamanho.
 
+## Arquivos (`src/files.ts`)
+
+Ferramentas `file_list`, `file_search` e `file_read`, só de leitura, sobre a pasta de `BOT_FILES` (o Dropbox). Sem a
+variável, não existem.
+
+- Caminho relativo à pasta. Nada fora dela, nem por link simbólico; as entradas `.dropbox*` ficam ocultas.
+- `file_read`: texto UTF-8 ou PDF (pelo `pdftotext`, do pacote `poppler-utils`), 20 mil caracteres por vez, com `offset`
+  para continuar. Outros formatos (imagens, docx) ainda não.
+- A busca é pelo nome, com todas as palavras, sem maiúsculas nem acentos.
+
 ## Prompt e modelo
 
 - Seção `persona`: nome, pessoas e "responde a todas".

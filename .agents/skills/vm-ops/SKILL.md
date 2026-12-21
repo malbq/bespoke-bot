@@ -46,6 +46,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | `BOT_MODEL` | openai-codex/gpt-6-luna (fase de testes) |
 | `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6-luna |
 | `BOT_THINKING` | medium |
+| `BOT_FILES` | nenhuma; em produção, `/var/lib/dropbox/Dropbox` (o `botd` lê pelo grupo `dropbox`) |
 
 ## Credenciais e chave
 

@@ -32,6 +32,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { int, obj, str } from "@earendil-works/pi-schema";
 import { BOT, type ChatLog, type ChatMessage } from "./chatlog.ts";
 import type { Db } from "./db.ts";
+import { createFilesExtension, Files } from "./files.ts";
 import { createInstructionsExtension, Instructions } from "./instructions.ts";
 import { Compactor, type Report } from "./memory/compactor.ts";
 import { createMemoryExtension } from "./memory/extension.ts";
@@ -51,6 +52,8 @@ type CoreOptions = {
 	thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 	/** Bytes the memory view may take. Default: half the compaction trigger (see `viewCapBytes`). */
 	viewCapBytes?: number;
+	/** The folder of files the bot may read; without it, no file tools. */
+	files?: string;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
 	now?: () => number;
@@ -258,6 +261,7 @@ export class Core {
 		registry.install(Persona);
 		registry.install(createInstructionsExtension(instructions));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs }));
+		if (options.files !== undefined) registry.install(createFilesExtension(new Files(options.files, () => chatlog.askerOffset())));
 
 		const harness = await Harness.open(
 			await SqliteStorage.open(db, { prefix: "pi_" }),
