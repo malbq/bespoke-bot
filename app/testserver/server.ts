@@ -1,0 +1,57 @@
+// The real gateway, for the app's end-to-end tests: a core on the faux provider, in a temporary folder, on a free
+// port. Never the production database, key or port. Needs `npm ci` in server/.
+//
+// Prints one JSON line when ready: { port, key } (the VM's public key, hex). Then reads commands, one JSON per line,
+// and answers each with one JSON line:
+//   { "cmd": "pair" }                       → { "code": "1234-5678", "link": "bot://pair?…" }   for someone new
+//   { "cmd": "pair", "person": 1 }          → the same, for another device of person 1
+//   { "cmd": "reply", "texts": ["Oi."] }    → { "ok": true }   the bot's next answers
+// The link points at ws://127.0.0.1:<port>; `"url": "ws://10.0.2.2:<port>"` in `pair` changes it (emulator).
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { ChatLog } from "../../server/src/chatlog.ts";
+import { Core } from "../../server/src/core.ts";
+import { openDb } from "../../server/src/db.ts";
+import { Gateway } from "../../server/src/gateway.ts";
+import { generateKeyPair } from "../../server/src/noise.ts";
+import { pairingLink } from "../../server/src/pairing.ts";
+
+const dir = await mkdtemp(join(tmpdir(), "bot-app-test-"));
+const db = await openDb(join(dir, "bot.sqlite"));
+const chatlog = new ChatLog(db);
+const faux = fauxProvider({ models: [{ id: "faux-1", contextWindow: 500_000 }] });
+const models = createModels();
+models.setProvider(faux.provider);
+const model = faux.getModel();
+const core = await Core.open({ db, chatlog, models, model: { provider: model.provider, modelId: model.id } });
+const key = generateKeyPair();
+const gateway = await Gateway.start({ core, chatlog, key, port: 0, push: () => {}, limits: { ackMs: 200 } });
+
+const out = (value: object) => process.stdout.write(`${JSON.stringify(value)}\n`);
+out({ port: gateway.port, key: key.publicKey.toString("hex") });
+
+async function stop() {
+	await gateway.close();
+	await core.close();
+	await rm(dir, { recursive: true, force: true });
+	process.exit(0);
+}
+process.on("SIGTERM", stop);
+
+// stdin closing means the test is over.
+const input = createInterface({ input: process.stdin });
+input.on("close", stop);
+for await (const line of input) {
+	const command = JSON.parse(line);
+	if (command.cmd === "pair") {
+		const code = await chatlog.createPairingCode(command.person);
+		out({ code, link: pairingLink(command.url ?? `ws://127.0.0.1:${gateway.port}`, key.publicKey, code) });
+	} else if (command.cmd === "reply") {
+		faux.setResponses(command.texts.map((text: string) => fauxAssistantMessage(text)));
+		out({ ok: true });
+	} else out({ error: `unknown command ${command.cmd}` });
+}

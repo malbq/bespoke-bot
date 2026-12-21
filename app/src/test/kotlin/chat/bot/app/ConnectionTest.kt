@@ -1,0 +1,224 @@
+package chat.bot.app
+
+import java.io.BufferedReader
+import java.io.File
+import java.nio.file.Files
+import java.time.OffsetDateTime
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The real gateway (app/testserver/server.ts, on the faux provider) against this app's connection. */
+class ConnectionTest {
+    private class MemoryInbox : Inbox {
+        private val lock = Mutex()
+        val messages = sortedMapOf<Long, ServerMessage.Msg>()
+        val confirmed = mutableMapOf<String, Long>()
+        var last = 0L
+
+        override suspend fun lastSeq() = lock.withLock { last }
+
+        override suspend fun store(message: ServerMessage.Msg) {
+            lock.withLock { messages[message.seq] = message }
+        }
+
+        override suspend fun confirm(id: String, seq: Long) {
+            lock.withLock { confirmed[id] = seq }
+        }
+
+        override suspend fun setLastSeq(seq: Long) {
+            lock.withLock { last = seq }
+        }
+    }
+
+    private val stranger get() = Server("ws://127.0.0.1:${testServer.port}", testServer.key)
+
+    private fun connection(key: ByteArray, inbox: Inbox, server: Server, hello: () -> Hello) =
+        Connection(server, key, inbox, scope, hello)
+
+    private suspend fun <T> within(block: suspend () -> T): T = withTimeout(10_000) { block() }
+
+    private suspend fun Connection.online(): ConnectionState =
+        state.first { it is ConnectionState.Online || it is ConnectionState.Refused }
+
+    private suspend fun waitFor(inbox: MemoryInbox, condition: (MemoryInbox) -> Boolean) {
+        while (!condition(inbox)) delay(20)
+    }
+
+    /** The next `people` that [check] accepts, listened to from now: events are not replayed. */
+    private fun CoroutineScope.people(connection: Connection, check: (List<Person>) -> Boolean) =
+        async(start = CoroutineStart.UNDISPATCHED) {
+            connection.events.filterIsInstance<ServerMessage.People>().first { check(it.people) }.people
+        }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Test
+    fun pairsFromTheLinkTalksAndSyncsAfterReconnecting() = runBlocking {
+        val key = X25519.generatePrivate()
+        // Read the way the app reads the QR Code: the server's own link, parsed here.
+        val pairing = testServer.pair()
+        val inbox = MemoryInbox()
+        val first = connection(key, inbox, pairing.server) { Hello(pair = pairing.code, name = "Ana") }
+        val joined = people(first) { list -> list.any { it.name == "Ana" } }
+        first.start()
+        val online = within { first.online() }
+        assertTrue("$online", online is ConnectionState.Online)
+        val ana = (online as ConnectionState.Online).person
+        assertEquals(listOf(Person(ana, "Ana")), within { joined.await() })
+
+        testServer.reply("Oi, Ana.")
+        val id = UUID.randomUUID().toString()
+        val answered = async(start = CoroutineStart.UNDISPATCHED) {
+            first.events.filterIsInstance<ServerMessage.Answering>().first { !it.on }
+        }
+        assertTrue(first.send(ClientMessage.Send(id, "Oi, bot.", OffsetDateTime.now().toString())))
+        within { waitFor(inbox) { box -> box.messages.values.any { it.author == "bot" } } }
+        within { answered.await() }
+        // Ana's own message comes back only as `ok`.
+        val mine = inbox.confirmed.getValue(id)
+        assertEquals(listOf("bot" to "Oi, Ana."), inbox.messages.values.map { it.author to it.text })
+        val bots = inbox.messages.lastKey()
+        assertTrue(mine < bots)
+        within { waitFor(inbox) { it.last == bots } }
+
+        // A new name reaches everyone; her id stays.
+        val renamed = people(first) { list -> list.any { it.name == "Ana Paula" } }
+        assertTrue(first.send(ClientMessage.Name("Ana Paula")))
+        assertEquals(listOf(Person(ana, "Ana Paula")), within { renamed.await() })
+        first.stop()
+
+        // A new install of the same key, with nothing kept: the sync brings everything, her message included.
+        val fresh = MemoryInbox()
+        val second = connection(key, fresh, pairing.server) { Hello() }
+        second.start()
+        assertTrue(within { second.online() } is ConnectionState.Online)
+        within { waitFor(fresh) { it.last == bots } }
+        assertEquals(
+            listOf(Triple(mine, ana, "Oi, bot."), Triple(bots, "bot", "Oi, Ana.")),
+            fresh.messages.values.map { Triple(it.seq, it.author, it.text) },
+        )
+        assertEquals(id, fresh.messages.getValue(mine).id)
+        second.stop()
+    }
+
+    @Test
+    fun sendsWhatWasWrittenOfflineOnceOnline() = runBlocking {
+        val key = X25519.generatePrivate()
+        val pairing = testServer.pair()
+        val store = ChatStore(Files.createTempDirectory("chat").toFile())
+        var hello = Hello(pair = pairing.code, name = "Bia")
+        val connection = connection(key, store, pairing.server) { hello }
+        var me = ""
+        // As in the app: the chat exists before the connection starts, so it hears `people` after the handshake.
+        val chat = Chat(store, connection, scope) { me }
+        connection.start()
+        val bia = (within { connection.online() } as ConnectionState.Online).person
+        within { store.people.first { it[bia] == "Bia" } }
+        connection.stop()
+        hello = Hello()
+        me = bia
+
+        testServer.reply("Anotado.")
+        chat.send("Comprar pão.")
+        within { store.items.first { it.size == 1 } }
+        connection.start()
+        val items = within { store.items.first { list -> list.size == 2 && list.all { it.seq != null } } }
+        assertEquals(listOf(bia to "Comprar pão.", "bot" to "Anotado."), items.map { it.author to it.text })
+        connection.stop()
+    }
+
+    @Test
+    fun refusesANameSomeoneHas() = runBlocking {
+        val ana = testServer.pair()
+        val first = connection(X25519.generatePrivate(), MemoryInbox(), ana.server) { Hello(pair = ana.code, name = "Ana") }
+        first.start()
+        assertTrue(within { first.online() } is ConnectionState.Online)
+        val other = testServer.pair()
+        val second = connection(X25519.generatePrivate(), MemoryInbox(), other.server) { Hello(pair = other.code, name = "ana") }
+        second.start()
+        assertEquals(ConnectionState.Refused("name"), within { second.online() })
+    }
+
+    @Test
+    fun refusesAnUnknownDevice() = runBlocking {
+        val unknown = connection(X25519.generatePrivate(), MemoryInbox(), stranger) { Hello() }
+        unknown.start()
+        assertEquals(ConnectionState.Refused("unknown_device"), within { unknown.online() })
+    }
+
+    @Test
+    fun refusesAWrongCode() = runBlocking {
+        val wrong = connection(X25519.generatePrivate(), MemoryInbox(), stranger) { Hello(pair = "0000-0000", name = "Caio") }
+        wrong.start()
+        assertEquals(ConnectionState.Refused("bad_code"), within { wrong.online() })
+    }
+
+    /** One per test: the chat is one group, and a test must not see another's messages. */
+    private val testServer = TestServer()
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        testServer.close()
+    }
+
+    /** `node app/testserver/server.ts`. */
+    class TestServer {
+        private val process: Process
+        private val output: BufferedReader
+        val port: Int
+        val key: ByteArray
+
+        init {
+            val dir = File("testserver").absoluteFile
+            val modules = File(dir, "node_modules").toPath()
+            val serverModules = File("../server/node_modules").absoluteFile
+            check(serverModules.isDirectory) { "run `npm ci` in server/ first: the test server is the real gateway" }
+            if (!Files.exists(modules)) Files.createSymbolicLink(modules, dir.toPath().relativize(serverModules.toPath()))
+            process = ProcessBuilder("node", "server.ts").directory(dir).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+            output = process.inputStream.bufferedReader()
+            val ready = Json.parseToJsonElement(output.readLine() ?: error("the test server did not start")).jsonObject
+            port = ready["port"]!!.jsonPrimitive.content.toInt()
+            key = ready["key"]!!.jsonPrimitive.content.hexToByteArray()
+        }
+
+        @Synchronized
+        private fun command(json: String): Map<String, String> {
+            process.outputStream.write("$json\n".encodeToByteArray())
+            process.outputStream.flush()
+            val answer = Json.parseToJsonElement(output.readLine()).jsonObject
+            return answer.mapValues { it.value.jsonPrimitive.content }
+        }
+
+        /** A pairing link for someone new, parsed as the app parses the QR Code. */
+        fun pair(): Pairing = parsePairingLink(command("""{"cmd":"pair"}""").getValue("link")) ?: error("not a pairing link")
+
+        fun reply(vararg texts: String) {
+            command("""{"cmd":"reply","texts":[${texts.joinToString(",") { Json.encodeToString(it) }}]}""")
+        }
+
+        fun close() {
+            process.outputStream.close()
+            process.waitFor()
+        }
+    }
+}

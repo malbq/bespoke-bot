@@ -1,0 +1,43 @@
+package chat.bot.app
+
+import java.nio.file.Files
+import java.time.OffsetDateTime
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ChatStoreTest {
+    private val at = OffsetDateTime.parse("2026-12-21T10:00:00-03:00")
+
+    @Test
+    fun ordersKeepsAndReloads() = runBlocking {
+        val dir = Files.createTempDirectory("chat").toFile()
+        val store = ChatStore(dir)
+        val mine = store.write("ana", "Oi.", at)
+        store.store(ServerMessage.Msg(2, "bot:1", "bot", "Olá.", "2026-12-21T13:00:01Z"))
+        // Unconfirmed messages stay at the end, after the bot's.
+        assertEquals(listOf("bot:1", mine.id), store.items.value.map { it.id })
+        assertEquals(listOf(mine.id), store.unconfirmed().map { it.id })
+
+        store.confirm(mine.id, 1)
+        // The same message again, from a sync: still one.
+        store.store(ServerMessage.Msg(1, mine.id, "ana", "Oi.", "2026-12-21T13:00:00Z"))
+        store.store(ServerMessage.Msg(2, "bot:1", "bot", "Olá.", "2026-12-21T13:00:01Z"))
+        store.setLastSeq(2)
+        assertEquals(listOf(mine.id, "bot:1"), store.items.value.map { it.id })
+        assertEquals(emptyList<ChatItem>(), store.unconfirmed())
+
+        val again = ChatStore(dir)
+        assertEquals(store.items.value, again.items.value)
+        assertEquals(2L, again.lastSeq())
+    }
+
+    @Test
+    fun aRefusedMessageIsNotResent() = runBlocking {
+        val store = ChatStore(Files.createTempDirectory("chat").toFile())
+        val mine = store.write("ana", "x".repeat(10), at)
+        store.refuse(mine.id, "text")
+        assertEquals(emptyList<ChatItem>(), store.unconfirmed())
+        assertEquals("text", store.items.value.single().error)
+    }
+}

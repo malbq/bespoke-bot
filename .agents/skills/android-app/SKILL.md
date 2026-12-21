@@ -5,7 +5,8 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 
 # App Android
 
-O app está começando: hoje tem o Noise (conferido com o vetor do cacophony), os tipos do protocolo e uma tela vazia.
+O app está começando: hoje pareia pelo link do QR Code (digitado ou colado; a câmera falta), conversa no chat e guarda as mensagens
+no aparelho. Faltam a câmera, as configurações, os anexos e o push.
 Ele fica neste mesmo repositório, na pasta `app/`, ao lado de `server/`: o protocolo e os vetores de teste do Noise são
 os mesmos dos dois lados. Ele é feito em outra máquina, num clone do repositório, não na VM: nada de Android SDK, Gradle
 ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
@@ -18,7 +19,26 @@ ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
   `android` das cmdline-tools (`android sdk`, `android emulator`, `android run`, `android screen capture`), sempre
   com `--no-metrics`. O `sdkmanager` foi descontinuado. Não rodar `android init`: instala skills em todas as pastas de
   agentes da máquina.
-- Testes: `cd app && ./gradlew test`. O `NoiseTest` lê `../server/test/fixtures/cacophony-ik-sha256.json`.
+- Testes: `cd app && ./gradlew test`. O `NoiseTest` lê `../server/test/fixtures/cacophony-ik-sha256.json`. O
+  `ConnectionTest` conversa com o gateway de verdade: `app/testserver/server.ts` sobe o núcleo com o provider faux,
+  numa pasta temporária e numa porta livre, e por isso precisa de `npm ci` em `server/` (o teste faz o link de
+  `node_modules`). Um servidor por teste: o grupo é um só, e um teste veria as mensagens do outro.
+- No emulador: rode `node app/testserver/server.ts` (imprime porta e chave) e mande no stdin, uma linha por comando,
+  `{"cmd":"pair","url":"ws://10.0.2.2:<porta>"}`, que dá o link do QR Code. Pareie a versão de desenvolvimento com
+  `adb shell am start -n chat.bot.app/.MainActivity --es link '<link>' --es name Ana`. Só a versão de desenvolvimento
+  aceita esse intent e `ws://` sem TLS, e só para 10.0.2.2 (`src/debug/`). Para testar o campo do link, o
+  `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre eles: de uma vez, o teclado perde
+  o resto. A área de transferência do emulador não acompanha a do desktop.
+- Peças: `Connection` (WebSocket, Noise, reconexão com espera crescente, `sync` e `ack`), `ChatStore` (mensagens num
+  arquivo de linhas JSON, a última linha de um `id` vale, e os nomes das pessoas), `Chat` (reenvia o que não foi
+  confirmado a cada conexão), `DeviceKey` (chave do aparelho cifrada pelo Keystore), `Pairing` (o link do QR Code),
+  `BotApp` (pareamento e o chat enquanto o processo vive).
+- O chat só abre quando a VM aceita o pareamento: até lá a entrada mostra "Entrando…", e uma recusa (`bad_code`,
+  `name`, `try_later`, `version`) volta para ela com o aviso e o nome ainda escrito. Assim o app sempre sabe o id da
+  pessoa antes de ela escrever.
+- Mensagens guardam o id do autor; o nome vem da última `people`, guardada no aparelho, e muda também nas antigas.
+  A VM não devolve a mensagem de quem mandou: responde `ok` com o `seq`, e uma sincronização do zero a traz como `msg`
+  com o mesmo `id`.
 - `applicationId` `chat.bot.app` é provisório: escolher o definitivo antes do primeiro envio ao Google Play, quando
   ele deixa de poder mudar.
 - `allowBackup` desligado: a chave do aparelho, cifrada pelo Keystore, não serve em outro aparelho.
@@ -44,7 +64,8 @@ Decisões de escopo:
 - Visual com volume, mas contido: sombra e relevo leves em botões, balões e campos, sem textura no fundo, sem cards
   nem caixas em volta das seções, sem ícones decorativos e sem textos de instrução. Nada de Material plano. Tema claro
   e escuro seguindo o aparelho, sem opção no app.
-- Entrada: só o campo "Seu nome" e o botão de ler o QR Code.
+- Entrada: o campo "Seu nome", o campo "Link de pareamento" (o link que `bot pair` mostra em texto, para quando a
+  câmera não lê) e um botão só: "Ler o QR Code" com o campo do link vazio, "Entrar" quando ele tem algo.
 - Hora local só na tela: o app recebe e guarda instantes UTC e mostra na hora do aparelho. Cada mensagem enviada leva a
   hora do aparelho com o deslocamento. Uma busca por data manda o início e o fim do dia local, com deslocamento.
 - Sem Play Integrity.
@@ -85,7 +106,8 @@ produção numa conta pessoal criada depois de 13/11/2023.
   Keystore, que não sai do aparelho.
 - Pareamento: a pessoa escreve o nome no app e lê um QR Code que `bot pair` mostra no terminal da VM. O QR traz o
   endereço, a chave pública da VM e o código de uso único; ninguém digita a chave. O app manda a chave pública dele e o
-  nome dentro da sessão Noise, e o gateway grava o aparelho com esse nome. O nome muda depois pelas configurações.
+  nome dentro da sessão Noise, e o gateway grava a pessoa com esse nome. O nome é da pessoa, não do aparelho; muda
+  depois pelas configurações.
 - A chave pública da VM vai no QR porque o Noise IK exige que o app a conheça antes de conectar: é ela que prova que
   do outro lado está a VM, e não a Cloudflare ou quem controlar o DNS. Só o endereço e o código não provam isso.
 - Revogar um aparelho: `bot revoke <id>` na VM.

@@ -20,6 +20,19 @@ class ProtocolTest {
             json("""{"type":"push","token":null}"""),
             json(protocolJson.encodeToString(ClientMessage.serializer(), ClientMessage.Push(null))),
         )
+        assertEquals(
+            json("""{"type":"name","name":"Ana Paula"}"""),
+            json(protocolJson.encodeToString(ClientMessage.serializer(), ClientMessage.Name("Ana Paula"))),
+        )
+    }
+
+    @Test
+    fun helloAlwaysCarriesTheVersion() {
+        assertEquals(json("""{"v":1}"""), json(protocolJson.encodeToString(Hello.serializer(), Hello())))
+        assertEquals(
+            json("""{"v":1,"pair":"12345678","name":"Ana"}"""),
+            json(protocolJson.encodeToString(Hello.serializer(), Hello(pair = "12345678", name = "Ana"))),
+        )
     }
 
     @Test
@@ -34,5 +47,14 @@ class ProtocolTest {
             """{"type":"plan","at":"2026-12-20T01:30:15.123Z","name":null,"windows":[{"minutes":300,"percent":12,"resetAt":"2026-12-20T05:00:00.000Z"}]}""",
         )
         assertEquals(12.0, (plan as ServerMessage.Plan).windows.single().percent, 0.0)
+    }
+
+    @Test
+    fun peopleDecode() {
+        val people = protocolJson.decodeFromString(
+            ServerMessage.serializer(),
+            """{"type":"people","people":[{"id":"1","name":"Ana"},{"id":"2","name":"Bia"}]}""",
+        )
+        assertEquals(ServerMessage.People(listOf(Person("1", "Ana"), Person("2", "Bia"))), people)
     }
 }

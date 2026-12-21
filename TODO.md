@@ -38,16 +38,8 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Para a sessão do app
 
-O backend já mudou; falta o app acompanhar (skill `app-protocol`, que é a definição que vale):
-
-- `app/src/main/kotlin/chat/bot/app/Protocol.kt` ainda tem o protocolo antigo. Trocar `label` por `name` no `Hello`;
-  acrescentar as mensagens `people` (VM → app) e `name` (app → VM), o erro `name` (no `Welcome` e no `error`) e o
-  pareamento pelo link `bot://pair?...` do QR Code. `author` e `person` agora são o id da pessoa, ou `bot`.
-- Skill `android-app`, seção "Quem pode entrar": "o gateway grava o aparelho com esse nome" passa a ser "o gateway
-  grava a pessoa com esse nome". O nome é da pessoa, não do aparelho; o aparelho não tem mais nome.
 - Anexos: `upload`, `uploaded`, `download`, `part`, `files` no `send` e no `msg`, e os erros `upload`, `files` e
   `file` (seção "Anexos" da skill `app-protocol`). Localização vai como texto na mensagem.
-- `bot pair` também mostra o link em texto, para colar no app quando a câmera não lê o QR (no emulador, por exemplo).
 
 ## Pedidos do app para o backend
 

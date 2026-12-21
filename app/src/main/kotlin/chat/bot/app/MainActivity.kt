@@ -1,30 +1,55 @@
 package chat.bot.app
 
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 
 class MainActivity : ComponentActivity() {
+    private val app get() = application as BotApp
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        debugPairing(intent)
         setContent {
-            MaterialTheme {
-                Scaffold { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                        Text("Bot")
-                    }
+            BotTheme {
+                val chat by app.chat.collectAsState()
+                val entry by app.entry.collectAsState()
+                when (val current = chat) {
+                    null -> EntryScreen(entry, app::pair)
+                    else -> ChatScreen(current)
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        debugPairing(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.chat.value?.connection?.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        app.chat.value?.connection?.stop()
+    }
+
+    /**
+     * A debug build also takes the pairing link and the name from the intent, for tests driven by adb:
+     * `adb shell am start -n chat.bot.app/.MainActivity --es link 'bot://pair?…' --es name Ana`.
+     */
+    private fun debugPairing(intent: Intent) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val pairing = parsePairingLink(intent.getStringExtra("link") ?: return) ?: return
+        app.pair(pairing.copy(name = intent.getStringExtra("name")))
     }
 }
