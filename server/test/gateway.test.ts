@@ -1,6 +1,6 @@
 // The gateway with a real WebSocket client speaking Noise IK, over a core on the faux provider.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -18,6 +18,8 @@ import { pairingLink } from "../src/pairing.ts";
 
 const EMPTY = Buffer.alloc(0);
 const AT = "2026-12-19T22:30:15.123-03:00";
+/** A 1×1 PNG. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 class Client {
 	ws!: WebSocket;
@@ -97,11 +99,14 @@ describe("gateway", () => {
 		const models = createModels();
 		models.setProvider(faux.provider);
 		const model = faux.getModel();
+		await mkdir(join(dir, "dropbox"));
 		core = await Core.open({
 			db,
 			chatlog,
 			models,
 			model: { provider: model.provider, modelId: model.id },
+			files: join(dir, "dropbox"),
+			uploads: join(dir, "uploads"),
 		});
 		server = generateKeyPair();
 		gateway = await Gateway.start({
@@ -377,7 +382,7 @@ describe("gateway", () => {
 		const open = await Gateway.start({ core, chatlog, key: server, port: 0, limits: { burst: 100_000 }, report: () => {} });
 		const c = await Client.connect(open.port, ana, server.publicKey, { v: 1 });
 		let round = 0;
-		const type = fc.constantFrom("ack", "sync", "instructions", "name", "push", "send", "?", "__proto__");
+		const type = fc.constantFrom("ack", "sync", "instructions", "name", "push", "send", "upload", "download", "?", "__proto__");
 		const field = fc.oneof(fc.jsonValue(), fc.constantFrom("", -1, 2 ** 53));
 		// No valid `send` here: it would ask the bot for an answer.
 		const message = fc.record(
@@ -408,6 +413,97 @@ describe("gateway", () => {
 			c.close();
 			await open.close();
 		}
+	});
+
+	it("takes files in parts, puts them in the inbox, shows photos to the bot and lets others download", async () => {
+		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
+		const png = Buffer.from(PNG, "base64");
+		const note = Buffer.from("x".repeat(40_000));
+		const upload = (c: Client, id: string, name: string, mime: string, bytes: Buffer, offset: number, end: number) =>
+			c.send({ type: "upload", id, name, mime, size: bytes.length, offset, data: bytes.subarray(offset, end).toString("base64") });
+		const uploaded = async (c: Client, id: string) =>
+			(await c.next((m) => (m.type === "uploaded" || m.type === "error") && m.id === id)).size;
+
+		// Parts in a row, one that does not start where the bytes end (as after a reconnect), and the rest.
+		upload(a, "f1", "nota.txt", "text/plain", note, 0, 32_768);
+		upload(a, "f1", "nota.txt", "text/plain", note, 0, 100);
+		assert.equal(await uploaded(a, "f1"), 32_768);
+		assert.equal(await uploaded(a, "f1"), 32_768);
+		upload(a, "f1", "nota.txt", "text/plain", note, 32_768, note.length);
+		assert.equal(await uploaded(a, "f1"), note.length);
+		upload(a, "f2", "../.foto.png", "image/png", png, 0, png.length);
+		assert.equal(await uploaded(a, "f2"), png.length);
+		// Too big, a part bigger than a frame holds, and someone else's file.
+		for (const [id, size, data] of [
+			["g1", 26 * 1024 * 1024, "eA=="],
+			["g2", 40_000, note.toString("base64")],
+		] as const) {
+			a.send({ type: "upload", id, name: "x", mime: "text/plain", size, offset: 0, data });
+			assert.equal((await a.next((m) => m.type === "error" && m.id === id)).error, "upload");
+		}
+		upload(b, "f1", "nota.txt", "text/plain", note, note.length, note.length);
+		assert.equal((await b.next((m) => m.type === "error" && m.id === "f1")).error, "upload");
+		// An incomplete upload, or one that does not exist, is not sent.
+		upload(a, "f3", "meia.txt", "text/plain", note, 0, 10);
+		await uploaded(a, "f3");
+		for (const files of [["f3"], ["nada"], ["f1", "f1"]]) {
+			a.send({ type: "send", id: "s0", text: "", at: AT, files });
+			assert.equal((await a.next((m) => m.type === "error" && m.id === "s0")).error, "files");
+		}
+
+		let prompt = "";
+		faux.setResponses([
+			(context) => {
+				prompt = JSON.stringify(context.messages);
+				return fauxAssistantMessage("Que foto bonita.");
+			},
+		]);
+		a.send({ type: "send", id: "s1", text: "", at: AT, files: ["f1", "f2"] });
+		const ok = await a.next((m) => m.type === "ok" && m.id === "s1");
+		const shown = await b.next((m) => m.type === "msg" && m.id === "s1");
+		assert.deepEqual(shown.files, [
+			{ id: "f1", name: "nota.txt", mime: "text/plain", size: note.length },
+			{ id: "f2", name: "_.foto.png", mime: "image/png", size: png.length },
+		]);
+		await b.next((m) => m.type === "msg" && m.text === "Que foto bonita.");
+		const inbox = join(dir, "dropbox", ".bot-inbox");
+		assert.deepEqual(await readFile(join(inbox, "nota.txt")), note);
+		assert.equal((await stat(join(inbox, "_.foto.png"))).mode & 0o777, 0o660);
+		assert.match(prompt, /\(anexo: [^)]*\.bot-inbox\/nota\.txt\)\\n\(anexo: [^)]*\.bot-inbox\/_\.foto\.png\)/);
+		assert.ok(prompt.includes(`"type":"image","data":"${PNG}"`), "the photo goes to the model as an image");
+		// A resend is the same message, and puts nothing new in the inbox; a sent file is not sent again.
+		a.send({ type: "send", id: "s1", text: "", at: AT, files: ["f1", "f2"] });
+		assert.equal((await a.next((m) => m.type === "ok" && m.id === "s1")).seq, ok.seq);
+		a.send({ type: "send", id: "s2", text: "de novo", at: AT, files: ["f1"] });
+		assert.equal((await a.next((m) => m.type === "error" && m.id === "s2")).error, "files");
+		// The same name again gets a number.
+		upload(a, "f4", "nota.txt", "text/plain", png, 0, png.length);
+		await uploaded(a, "f4");
+		faux.setResponses([fauxAssistantMessage("Outra nota.")]);
+		a.send({ type: "send", id: "s3", text: "outra", at: AT, files: ["f4"] });
+		await a.next((m) => m.type === "msg" && m.text === "Outra nota.");
+		assert.deepEqual(await readFile(join(inbox, "nota (2).txt")), png);
+
+		// Bia downloads in parts; after the bot organizes the file, it is gone from the chat.
+		const parts: Buffer[] = [];
+		for (let offset = 0; offset < note.length; ) {
+			b.send({ type: "download", id: "f1", offset });
+			const part = await b.next((m) => m.type === "part" && m.offset === offset);
+			assert.equal(part.size, note.length);
+			parts.push(Buffer.from(String(part.data), "base64"));
+			offset += parts.at(-1)!.length;
+		}
+		assert.deepEqual(Buffer.concat(parts), note);
+		await mkdir(join(dir, "dropbox", "Notas"));
+		await rename(join(inbox, "nota.txt"), join(dir, "dropbox", "Notas", "nota.txt"));
+		for (const id of ["f1", "f3", "nada"]) {
+			b.send({ type: "download", id, offset: 0 });
+			assert.equal((await b.next((m) => m.type === "error" && m.id === id)).error, "file");
+		}
+		await core.harness.waitForIdle(BG);
+		a.close();
+		b.close();
 	});
 
 	it("closes a revoked device", async () => {

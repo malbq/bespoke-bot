@@ -8,7 +8,10 @@
 //
 // Path of an answer: an `afterRun` hook asks for a `bot.deliver` task, which appends `bot:<entryId>` to the log
 // (idempotent by id), tells the listeners (gateway, push), and ends. A crash in between reruns the phase.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT as CONTEXT } from "@earendil-works/chord/context";
+import type { ImageContent } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
 import {
 	type Conversation,
@@ -28,8 +31,11 @@ import {
 	section,
 	ToolTask,
 } from "@earendil-works/pi-durable";
+import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
+import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { int, obj, str } from "@earendil-works/pi-schema";
+import { Attachments } from "./attachments.ts";
 import { BOT, type ChatLog, type ChatMessage } from "./chatlog.ts";
 import type { Db } from "./db.ts";
 import { createFilesExtension, filesEnv } from "./files.ts";
@@ -56,6 +62,8 @@ type CoreOptions = {
 	files?: string;
 	/** The Linux user the file tools run as (through sudo); without it, the service's own user. */
 	filesUser?: string;
+	/** Where uploads wait, in the bot's own data. With `files`, people can send files in the chat. */
+	uploads?: string;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
 	now?: () => number;
@@ -102,6 +110,9 @@ export class Core {
 	readonly tree: MemoryTree;
 	readonly obs: Obs;
 	readonly instructions: Instructions;
+	/** Files sent in the chat; undefined without the files' folder. */
+	readonly attachments?: Attachments;
+	readonly #picture?: (path: string, mime: string) => Promise<ImageContent | undefined>;
 	readonly #chatlog: ChatLog;
 	readonly #reminders: Reminders;
 	readonly #report: Report;
@@ -122,6 +133,8 @@ export class Core {
 		reminders: Reminders;
 		report: Report;
 		closeFiles?: () => Promise<void>;
+		attachments?: Attachments;
+		picture?: (path: string, mime: string) => Promise<ImageContent | undefined>;
 	}) {
 		this.harness = parts.harness;
 		this.conversation = parts.conversation;
@@ -132,6 +145,8 @@ export class Core {
 		this.#reminders = parts.reminders;
 		this.#report = parts.report;
 		this.#closeFiles = parts.closeFiles;
+		this.attachments = parts.attachments;
+		this.#picture = parts.picture;
 	}
 
 	static async open(options: CoreOptions): Promise<Core> {
@@ -285,7 +300,19 @@ export class Core {
 		registry.install(Persona);
 		registry.install(createInstructionsExtension(instructions));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs }));
-		if (options.files !== undefined) registry.install(createFilesExtension(options.files));
+		// Photos the bot sees, sent in the chat or read from the files, fit the model's limits.
+		const images = options.files === undefined ? undefined : await createNodePhotonImages();
+		const limits = imageLimits(models.getModel(model.provider, model.modelId));
+		const picture =
+			images &&
+			(async (path: string, mime: string): Promise<ImageContent | undefined> => {
+				const bytes = await readFile(path).catch(() => undefined);
+				const prepared = bytes && (await images.prepare(bytes, mime, limits));
+				return prepared && { type: "image", data: prepared.data, mimeType: prepared.mimeType };
+			});
+		if (options.files !== undefined) registry.install(createFilesExtension(options.files, images));
+		const attachments =
+			options.files !== undefined && options.uploads !== undefined ? new Attachments(chatlog, options.uploads, options.files) : undefined;
 		const files = options.files === undefined ? undefined : filesEnv(options.files, options.filesUser, (text) => log(`files: ${text}`));
 
 		const harness = await Harness.open(
@@ -322,7 +349,19 @@ export class Core {
 		if (agent.model?.provider !== model.provider || agent.model?.modelId !== model.modelId || agent.thinkingLevel !== thinkingLevel) {
 			await conversation.configure({ model, thinkingLevel }, CONTEXT);
 		}
-		core = new Core({ harness, conversation, tree, obs, instructions, chatlog, reminders, report, closeFiles: files?.close });
+		core = new Core({
+			harness,
+			conversation,
+			tree,
+			obs,
+			instructions,
+			chatlog,
+			reminders,
+			report,
+			closeFiles: files?.close,
+			attachments,
+			picture,
+		});
 		await core.#watchRuns();
 		await obs.event(
 			"start",
@@ -406,8 +445,17 @@ export class Core {
 	async receive(message: ChatMessage): Promise<void> {
 		// The model and the memory know people by the name they had when they wrote.
 		const author = await this.#chatlog.authorName(message.author);
-		const data: ChatEntryData = { author, text: message.text, ts: message.ts, messageId: message.id };
-		const content = `[${author} · ${formatTime(message.ts, message.utc_offset)}] ${message.text}`;
+		// Each file as a line with where it is; photos also as images, which the model sees at once.
+		const root = this.attachments?.root ?? "";
+		const sent = message.files.flatMap((f) => (f.path === null ? [] : [{ ...f, at: join(root, f.path) }]));
+		const text = [message.text, ...sent.map((f) => `(anexo: ${f.at})`)].filter((line) => line !== "").join("\n");
+		const data: ChatEntryData = { author, text, ts: message.ts, messageId: message.id };
+		const line = `[${author} · ${formatTime(message.ts, message.utc_offset)}] ${text}`;
+		const pictures = await Promise.all(
+			sent.filter((f) => f.mime.startsWith("image/")).map((f) => this.#picture?.(f.at, f.mime).catch(() => undefined)),
+		);
+		const images = pictures.filter((p) => p !== undefined);
+		const content = images.length === 0 ? line : [{ type: "text" as const, text: line }, ...images];
 		const submission = await this.conversation.submit(
 			{ type: "input", content, entry: { kind: CHAT_ENTRY, data }, requestId: message.id, whenBusy: "steer" },
 			CONTEXT,

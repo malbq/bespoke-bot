@@ -45,6 +45,8 @@ O backend já mudou; falta o app acompanhar (skill `app-protocol`, que é a defi
   pareamento pelo link `bot://pair?...` do QR Code. `author` e `person` agora são o id da pessoa, ou `bot`.
 - Skill `android-app`, seção "Quem pode entrar": "o gateway grava o aparelho com esse nome" passa a ser "o gateway
   grava a pessoa com esse nome". O nome é da pessoa, não do aparelho; o aparelho não tem mais nome.
+- Anexos: `upload`, `uploaded`, `download`, `part`, `files` no `send` e no `msg`, e os erros `upload`, `files` e
+  `file` (seção "Anexos" da skill `app-protocol`). Localização vai como texto na mensagem.
 - `bot pair` também mostra o link em texto, para colar no app quando a câmera não lê o QR (no emulador, por exemplo).
 
 ## Pedidos do app para o backend
@@ -52,15 +54,7 @@ O backend já mudou; falta o app acompanhar (skill `app-protocol`, que é a defi
 Decididos no desenho do app (skill `android-app`). Ao fazer cada um, atualize a skill `app-protocol` e
 `server/src/protocol.ts`, e avise o que mudou no protocolo para o app acompanhar.
 
-1. **Anexos no protocolo:** foto (câmera ou galeria), arquivo, localização e áudio gravado.
-   - Frames de no máximo 64 KB: envio e recebimento em partes, com retomada depois de queda.
-   - O original vai para `.bot-inbox`, no Dropbox (skill `architecture`), de onde o grupo baixa e ouve. O gateway
-     grava como `botd` (no grupo `dropbox`) e precisa deixar o arquivo legível pelo grupo, porque o serviço tem
-     `UMask=0077`. Até 25 MB por anexo.
-   - Foto vai ao modelo como imagem (o pi-ai já tem `ImageContent`). Outro arquivo: o modelo recebe quem mandou e o
-     caminho, e lê com as ferramentas de arquivo. Localização vai como texto.
-   - Push de mensagem com anexo: só o aviso, o arquivo baixa depois.
-2. **Áudio direto ao gpt-6.3-astra**, sem transcrição (exceção à regra do gpt-6-luna, no `AGENTS.md`).
+1. **Áudio direto ao gpt-6.3-astra**, sem transcrição (exceção à regra do gpt-6-luna, no `AGENTS.md`).
    - Falta suporte no pi-ai 1.10.0: não tem conteúdo de áudio e marca o gpt-6.3-astra como só texto e imagem.
      Contribuir com o pi-ai, corrigir localmente ou esperar uma versão nova.
    - Formato como o Codex manda: conteúdo `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e

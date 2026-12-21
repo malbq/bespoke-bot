@@ -14,8 +14,15 @@ export type Welcome =
 
 export type ClientMessage =
 	/** `id` comes from the app, so a resend is not a second message. `at`: the device's clock, with its offset, which
-	 * says what the person means by "tomorrow at nine". The VM orders messages by its own clock. */
-	| { type: "send"; id: string; text: string; at: Instant }
+	 * says what the person means by "tomorrow at nine". The VM orders messages by its own clock. `files`: ids of
+	 * complete uploads, at most 10; with them, `text` may be empty. */
+	| { type: "send"; id: string; text: string; at: Instant; files?: string[] }
+	/** One part of a file, up to 32 KiB before base64, at most 25 MiB in all. `id` comes from the app; the first part
+	 * fixes `name`, `mime` and `size`. The VM writes a part only where its bytes end, and answers `uploaded`, from which
+	 * the app goes on, also after a reconnect. Parts can follow one another without waiting. */
+	| { type: "upload"; id: string; name: string; mime: string; size: number; offset: number; data: string }
+	/** Asks for up to 32 KiB of a file in a message, from `offset`. */
+	| { type: "download"; id: string; offset: number }
 	/** The device stored everything up to `seq`. A message it does not confirm in time goes to it by push. */
 	| { type: "ack"; seq: number }
 	/** Asks for what came after `after`, the last seq the app has: the first thing to send on a connection. */
@@ -34,7 +41,11 @@ export type ServerMessage =
 	 * `bot`; the app shows each with the name the person has now. */
 	| { type: "people"; people: { id: string; name: string }[] }
 	/** Can arrive twice (a sync racing a live message): the app keeps them by seq. `cut`: too big for a frame. */
-	| { type: "msg"; seq: number; id: string; author: string; text: string; ts: Instant; cut?: true }
+	| { type: "msg"; seq: number; id: string; author: string; text: string; ts: Instant; cut?: true; files?: FileInfo[] }
+	/** How many bytes of the upload `id` the VM holds: the next part starts there. Complete when it equals the size. */
+	| { type: "uploaded"; id: string; size: number }
+	/** Bytes of a file from `offset`, base64; `size`: the whole file's. */
+	| { type: "part"; id: string; offset: number; size: number; data: string }
 	| { type: "synced"; seq: number; more: boolean }
 	/** The bot is working on an answer, or stopped. After the handshake and when it changes; off comes after the answer. */
 	| { type: "answering"; on: boolean }
@@ -42,6 +53,12 @@ export type ServerMessage =
 	| { type: "instructions"; version: number; text: string; person: string; at: Instant }
 	/** Use of the ChatGPT plan as of the bot's last request (`at`), after the handshake and when it changes. */
 	| { type: "plan"; at: Instant; name: string | null; windows: PlanWindow[] }
-	| { type: "error"; id?: string; error: "json" | "type" | "id" | "text" | "at" | "instructions" | "conflict" | "name" };
+	| {
+			type: "error";
+			id?: string;
+			error: "json" | "type" | "id" | "text" | "at" | "instructions" | "conflict" | "name" | "upload" | "files" | "file";
+	  };
+
+type FileInfo = { id: string; name: string; mime: string; size: number };
 
 type PlanWindow = { minutes: number; percent: number; resetAt: Instant };

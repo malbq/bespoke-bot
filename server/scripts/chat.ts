@@ -69,7 +69,8 @@ ws.on("message", (data) => {
 	const m = JSON.parse(transport.receive.decrypt(EMPTY, frame).toString()) as ServerMessage;
 	if (m.type === "msg") {
 		const time = new Date(m.ts).toLocaleTimeString("pt-BR", { timeStyle: "short" });
-		const line = `[${time}] ${nameOf(m.author)}: ${m.text}`;
+		const files = m.files?.length ? ` (anexos: ${m.files.map((f) => f.name).join(", ")})` : "";
+		const line = `[${time}] ${nameOf(m.author)}: ${m.text}${files}`;
 		if (backlog) backlog.push(line);
 		// What was typed here is already on the screen.
 		else if (!sent.has(m.id)) print(line);

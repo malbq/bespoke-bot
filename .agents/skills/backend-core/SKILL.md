@@ -73,6 +73,10 @@ seção do prompt que diz onde ela está e onde fica `.bot-inbox`, a pasta dos a
 nada disso existe. As duas rodam no daemon do `pi-env`, iniciado como `BOT_FILES_USER` com `umask 007`: o que esse
 usuário do Linux não lê, elas também não, e o que elas gravam o grupo `dropbox` lê e altera.
 
+Anexos (`src/attachments.ts`): os envios esperam em `uploads`, na pasta de dados do bot, e vão para `.bot-inbox` no
+`send` que os cita. O modelo recebe uma linha `(anexo: <caminho>)` por arquivo e as fotos como imagem, ajustadas aos
+limites do modelo pelo processador Photon do pi-durable, o mesmo do `read`. Sem `BOT_FILES`, não há anexos.
+
 ## Prompt e modelo
 
 - Seção `persona`: nome, pessoas e "responde a todas".

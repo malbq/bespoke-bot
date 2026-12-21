@@ -39,6 +39,18 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	submitted INTEGER NOT NULL DEFAULT 0,
 	utc_offset INTEGER           -- minutes, on the clock of the person who wrote it
 );
+-- Files sent in the chat (attachments.ts). An upload until a message carries it; then it is in BOT_FILES, at path.
+CREATE TABLE IF NOT EXISTS chat_files (
+	id TEXT PRIMARY KEY,         -- from the app
+	person INTEGER NOT NULL REFERENCES chat_people(id),
+	name TEXT NOT NULL,
+	mime TEXT NOT NULL,
+	size INTEGER NOT NULL,
+	message TEXT,                -- the id of the message that carries it
+	path TEXT,                   -- relative to BOT_FILES; the bot may move it later
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files (message);
 -- Reminders (reminders.ts). key: the request that set it, so a repeated one sets nothing new.
 CREATE TABLE IF NOT EXISTS chat_reminders (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,

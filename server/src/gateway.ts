@@ -2,6 +2,7 @@
 // The messages are in protocol.ts. A known key enters; an unknown one only with a valid pairing code.
 import type { IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
+import { MESSAGE_FILES, PART_BYTES } from "./attachments.ts";
 import type { ChatLog, ChatMessage, Device } from "./chatlog.ts";
 import type { Core } from "./core.ts";
 import { INSTRUCTIONS_CHARS, type InstructionsVersion } from "./instructions.ts";
@@ -239,39 +240,74 @@ export class Gateway {
 
 	async #frame(session: Session, frame: Buffer) {
 		const plain = session.transport.receive.decrypt(EMPTY, frame);
-		if (!this.#allow(session)) return session.ws.close(4008, "rate limit");
-		let msg: Untrusted<ClientMessage>;
+		let msg: Untrusted<ClientMessage> | undefined;
 		try {
-			msg = JSON.parse(plain.toString("utf8"));
-			if (typeof msg !== "object" || msg === null) throw new Error("not an object");
-		} catch {
-			return this.#send(session, { type: "error", error: "json" });
-		}
+			const value = JSON.parse(plain.toString("utf8"));
+			if (typeof value === "object" && value !== null) msg = value;
+		} catch {}
+		// File parts come in streams, each answered, and their size is bounded: they do not count.
+		if (msg?.type !== "upload" && msg?.type !== "download" && !this.#allow(session)) return session.ws.close(4008, "rate limit");
+		if (msg === undefined) return this.#send(session, { type: "error", error: "json" });
 		const { chatlog, core } = this.#options;
 		const person = String(session.device.person);
 		switch (msg.type) {
 			case "send": {
 				const id = str(msg.id, 64);
 				const text = typeof msg.text === "string" ? msg.text.trim() : "";
+				const files = msg.files === undefined ? [] : Array.isArray(msg.files) ? msg.files.map((f) => str(f, 64)) : [undefined];
 				if (id === undefined) return this.#send(session, { type: "error", error: "id" });
-				if (text === "" || text.length > this.#limits.textChars) return this.#send(session, { type: "error", id, error: "text" });
+				if ((text === "" && files.length === 0) || text.length > this.#limits.textChars) {
+					return this.#send(session, { type: "error", id, error: "text" });
+				}
+				const fileIds = files.filter((f) => f !== undefined);
+				if (fileIds.length < files.length || new Set(fileIds).size < files.length || files.length > MESSAGE_FILES) {
+					return this.#send(session, { type: "error", id, error: "files" });
+				}
 				const offset = offsetOf(str(msg.at, 64) ?? "");
 				if (offset === undefined) return this.#send(session, { type: "error", id, error: "at" });
 				if ((await chatlog.deviceByKey(session.device.public_key)) === undefined) return session.ws.close(4001, "revoked");
-				const { message, created } = await chatlog.append({
-					id,
-					author: person,
-					text,
-					ts: Date.now(),
-					utc_offset: offset,
-				});
+				// A resend finds its message, with the files it already placed.
+				let placed: { id: string; path: string }[] = [];
+				if (fileIds.length > 0 && (await chatlog.message(id)) === undefined) {
+					const done = await core.attachments?.place(session.device.person, fileIds);
+					if (done === undefined) return this.#send(session, { type: "error", id, error: "files" });
+					placed = done;
+				}
+				const { message, created } = await chatlog.append({ id, author: person, text, ts: Date.now(), utc_offset: offset }, placed);
 				if (message.author !== person) return this.#send(session, { type: "error", id, error: "id" });
 				this.#send(session, { type: "ok", id, seq: message.seq });
 				if (!created) return;
+				await core.attachments?.discard(fileIds);
 				this.#deliver(message, session);
 				// Errors leave the message unsubmitted; `recover()` hands it over at the next start.
 				core.receive(message).catch((error) => this.#report(`gateway: receive ${id}`, error));
 				return;
+			}
+			case "upload": {
+				const id = str(msg.id, 64);
+				const data = typeof msg.data === "string" ? Buffer.from(msg.data, "base64") : undefined;
+				const mime = typeof msg.mime === "string" && /^[\w.+-]{1,60}\/[\w.+-]{1,60}$/.test(msg.mime) ? msg.mime : undefined;
+				const name = str(msg.name, 255);
+				const size = seqOf(msg.size);
+				const offset = seqOf(msg.offset);
+				const fine = id && data && data.length <= PART_BYTES && mime && name && size !== undefined && offset !== undefined;
+				const held = fine ? await core.attachments?.upload(session.device.person, { id, name, mime, size, offset, data }) : undefined;
+				if (held === undefined) return this.#send(session, { type: "error", ...(id ? { id } : {}), error: "upload" });
+				return this.#send(session, { type: "uploaded", id: id as string, size: held });
+			}
+			case "download": {
+				const id = str(msg.id, 64);
+				const offset = seqOf(msg.offset);
+				const got = id && offset !== undefined ? await core.attachments?.part(id, offset) : undefined;
+				if (got === undefined || got.file.message === null)
+					return this.#send(session, { type: "error", ...(id ? { id } : {}), error: "file" });
+				return this.#send(session, {
+					type: "part",
+					id: got.file.id,
+					offset: offset as number,
+					size: got.file.size,
+					data: got.data.toString("base64"),
+				});
 			}
 			case "ack": {
 				const seq = seqOf(msg.seq);
@@ -399,6 +435,7 @@ const wire = (m: ChatMessage): ServerMessage => ({
 	author: m.author,
 	text: m.text,
 	ts: iso(m.ts),
+	...(m.files.length > 0 ? { files: m.files.map(({ id, name, mime, size }) => ({ id, name, mime, size })) } : {}),
 });
 const wireInstructions = ({ version, text, person, ts }: InstructionsVersion): ServerMessage => ({
 	type: "instructions",

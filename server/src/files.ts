@@ -3,11 +3,9 @@
 // user may not read (the bot's data, its token), the tools cannot read either.
 import { join } from "node:path";
 import { defineExtension, section } from "@earendil-works/pi-durable";
-import { createBashTool, createReadTool } from "@earendil-works/pi-durable/tools";
+import { createBashTool, createReadTool, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { Connection, localDaemon, RemoteExecutionEnv } from "@earendil-works/pi-env";
-
-/** What people send in the chat lands here, until someone asks the bot to put it in its place. */
-const INBOX = ".bot-inbox";
+import { INBOX } from "./attachments.ts";
 
 /**
  * Where the tools run: the daemon, as `user` through sudo, or as this process's own user without one. What it writes
@@ -24,12 +22,12 @@ export function filesEnv(root: string, user: string | undefined, log: (text: str
 	return { env: new RemoteExecutionEnv({ connection, id: "files", cwd: root }), close: () => connection.close() };
 }
 
-/** The tools `read` and `bash`, and a prompt section that says where the files are. */
-export function createFilesExtension(root: string) {
+/** The tools `read` and `bash`, and a prompt section that says where the files are. `images` fits photos to the model. */
+export function createFilesExtension(root: string, images?: ImageProcessor) {
 	const text = `Os arquivos do grupo (o Dropbox) ficam em ${root}. Os que as pessoas mandam no chat ficam em ${join(root, INBOX)}.`;
 	return defineExtension({
 		name: "files",
 		sections: [section("arquivos", () => text, { tag: false })],
-		tools: [createReadTool(), createBashTool()],
+		tools: [createReadTool({ images }), createBashTool()],
 	});
 }

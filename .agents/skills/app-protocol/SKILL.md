@@ -1,6 +1,6 @@
 ---
 name: app-protocol
-description: Protocolo entre o app e o gateway da VM (Noise IK sobre WebSocket, handshake, pareamento por QR Code, pessoas e nomes, mensagens JSON, sync/ack, instruções do grupo, push, limites, códigos de fechamento). Use ao mexer em server/src/gateway.ts ou server/src/noise.ts, ao escrever o cliente do app ou ao depurar conexões.
+description: Protocolo entre o app e o gateway da VM (Noise IK sobre WebSocket, handshake, pareamento por QR Code, pessoas e nomes, anexos, mensagens JSON, sync/ack, instruções do grupo, push, limites, códigos de fechamento). Use ao mexer em server/src/gateway.ts ou server/src/noise.ts, ao escrever o cliente do app ou ao depurar conexões.
 ---
 
 # Protocolo app ↔ VM
@@ -75,9 +75,12 @@ App → VM:
 
 - `sync { after }`: pede o que veio depois de `after`, o último `seq` que o app tem (0 num aparelho novo), em páginas.
   É a primeira mensagem de toda conexão.
-- `send { id, text, at }`: `id` é gerado pelo app e deduplica reenvios. `at` é a hora do aparelho com o deslocamento
-  (`2026-12-19T22:30:15-03:00`): diz ao bot o que é "amanhã às 9h" para quem escreveu. A VM usa só o deslocamento; a
-  hora da mensagem (`ts`) é a do relógio dela.
+- `send { id, text, at, files? }`: `id` é gerado pelo app e deduplica reenvios. `at` é a hora do aparelho com o
+  deslocamento (`2026-12-19T22:30:15-03:00`): diz ao bot o que é "amanhã às 9h" para quem escreveu. A VM usa só o
+  deslocamento; a hora da mensagem (`ts`) é a do relógio dela. `files`: ids de envios completos (ver "Anexos"); com
+  eles, `text` pode ser vazio.
+- `upload { id, name, mime, size, offset, data }`: uma parte de um anexo (ver "Anexos").
+- `download { id, offset }`: pede uma parte de um anexo.
 - `ack { seq }`: o aparelho guardou tudo até `seq`. O que ele não confirma em 10 s vai por push.
 - `instructions { version, text }`: troca as instruções do grupo, até 8000 caracteres; vazio apaga. `version` é a versão
   que a pessoa abriu para editar (0 se não havia). A VM devolve a nova a todos, inclusive a quem mandou. Se outra foi
@@ -92,7 +95,10 @@ VM → app:
 - `people { people: [{ id, name }] }`: todas as pessoas do chat. Vem depois do handshake e quando alguém entra ou
   troca de nome.
 - `ok { id, seq }`: o `send` foi gravado com esse `seq`.
-- `msg { seq, id, author, text, ts }`: `author` é o id de uma pessoa, ou `bot`, o agente. Ids do bot: `bot:<entryId>` (resposta),
+- `uploaded { id, size }`: quantos bytes do anexo a VM tem.
+- `part { id, offset, size, data }`: uma parte de um anexo pedido com `download`.
+- `msg { seq, id, author, text, ts, files? }`: `author` é o id de uma pessoa, ou `bot`, o agente. `files`:
+  `[{ id, name, mime, size }]`, os anexos, que o app baixa com `download`. Ids do bot: `bot:<entryId>` (resposta),
   `lembrete:<id>` e `falha:<msgId>` (aviso de falha). Com `cut: true`, o texto não coube no frame e foi cortado.
 - `synced { seq, more }`: fim de uma página de sync; com `more`, pedir de novo.
 - `answering { on }`: o bot está trabalhando numa resposta, ou parou. Segue o trabalho real, com ferramentas e novas
@@ -110,7 +116,10 @@ VM → app:
   - `at`: sem hora, ou hora sem deslocamento;
   - `instructions`: texto longo demais, ou sem versão; `conflict`: as instruções mudaram desde a versão editada e o
     modelo não conseguiu juntar;
-  - `name`: nome inválido ou de outra pessoa.
+  - `name`: nome inválido ou de outra pessoa;
+  - `upload`: parte inválida, arquivo grande demais, de outra pessoa ou já enviado, ou envios pendentes demais;
+  - `files`: o `send` cita um anexo que não existe, incompleto, de outra pessoa, já enviado, repetido, ou mais de 10;
+  - `file`: o `download` pede um anexo que não existe ou que não está mais onde foi posto.
 
 `seq` só cresce, e o app deduplica por ele. Uma mensagem ao vivo pode chegar antes do fim do `sync`: o app só avança o
 "último `seq` que eu tenho" (o que vai no `ack` e no próximo `sync`) quando chega um `synced` sem `more`; dali em diante,
@@ -118,11 +127,29 @@ a cada `msg`.
 
 Não há `ping` no protocolo: o WebSocket tem o dele, e um `sync` sempre tem resposta.
 
+## Anexos
+
+Foto, arquivo e áudio são arquivos; localização é texto, que o app escreve na mensagem.
+
+- Envio, em partes de até 32 KiB antes do base64: `upload { id, name, mime, size, offset, data }`. `id` é do app,
+  diferente do da mensagem. A primeira parte fixa `name`, `mime` e `size` (até 25 MiB). A VM só grava uma parte que
+  começa onde os bytes dela terminam e sempre responde `uploaded { id, size }`, com quantos bytes tem. O app manda
+  partes seguidas sem esperar e segue do `size` da última resposta; depois de uma queda, manda a próxima parte de onde
+  achava que estava e corrige pelo `uploaded`. Completo quando `size` é o do arquivo.
+- O envio espera, guardado na VM, até um `send` com `files`. Então o arquivo vai para `.bot-inbox`, no Dropbox, com o
+  nome que veio (sem barras nem ponto no começo; repetido ganha " (2)"). Cada pessoa tem até 10 envios pendentes.
+- O bot vê as fotos como imagem e recebe o caminho de cada arquivo. Áudio ele ainda não ouve.
+- Download, por quem quiser: `download { id, offset }`, respondido com `part { id, offset, size, data }`, até 32 KiB
+  em base64, com `size` do arquivo inteiro. Pedidos seguidos sem esperar valem. Quando o bot organiza o Dropbox e move
+  o arquivo, ele deixa de baixar pelo chat (`file`).
+- `upload` e `download` não contam no limite de frames.
+
 ## Limites e códigos de fechamento
 
 | Limite | Valor |
 | --- | --- |
 | Tamanho do texto | 16000 caracteres |
+| Anexo | 25 MiB, em partes de até 32 KiB; até 10 por mensagem e 10 envios pendentes por pessoa |
 | Frames | rajada de 30, 5 por segundo |
 | Handshake | 10 s |
 | Ping | a cada 30 s; derruba conexão morta e aparelho revogado pelo CLI |

@@ -7,6 +7,17 @@ export const BOT = "bot";
 /** The id stays; the name is what the person chose in the app, and can change. */
 type Person = { id: number; name: string };
 
+/** A file in the chat: an upload while `message` is null, then a file in BOT_FILES at `path`. */
+export type ChatFile = {
+	id: string;
+	person: number;
+	name: string;
+	mime: string;
+	size: number;
+	message: string | null;
+	path: string | null;
+};
+
 export type ChatMessage = {
 	seq: number;
 	id: string;
@@ -17,6 +28,8 @@ export type ChatMessage = {
 	/** Minutes from UTC on the clock of who wrote it; null for the bot. */
 	utc_offset: number | null;
 	submitted: number;
+	/** What the message carries, in order. */
+	files: ChatFile[];
 };
 export type Device = {
 	id: string;
@@ -150,13 +163,46 @@ export class ChatLog {
 		await this.db.run("UPDATE chat_devices SET acked_seq = MAX(acked_seq, ?) WHERE id = ?", seq, deviceId);
 	}
 
-	/** Appends a message; a repeated id returns the stored one (`created: false`) and writes nothing. */
+	file(id: string) {
+		return this.db.get<ChatFile>("SELECT id, person, name, mime, size, message, path FROM chat_files WHERE id = ?", id);
+	}
+	async addFile(file: Pick<ChatFile, "id" | "person" | "name" | "mime" | "size">): Promise<ChatFile> {
+		await this.db.run(
+			"INSERT INTO chat_files (id, person, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			file.id,
+			file.person,
+			file.name,
+			file.mime,
+			file.size,
+			Date.now(),
+		);
+		return { ...file, message: null, path: null };
+	}
+	/** Uploads of a person that no message carries yet. */
+	async pendingFiles(person: number) {
+		return (await this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM chat_files WHERE person = ? AND message IS NULL", person))?.n ?? 0;
+	}
+	/** The messages with their files. */
+	async #withFiles(rows: Omit<ChatMessage, "files">[], db: Sql = this.db): Promise<ChatMessage[]> {
+		if (rows.length === 0) return [];
+		const files = await db.all<ChatFile>(
+			`SELECT id, person, name, mime, size, message, path FROM chat_files WHERE message IN (${rows.map(() => "?").join(", ")}) ORDER BY rowid`,
+			...rows.map((r) => r.id),
+		);
+		return rows.map((r) => ({ ...r, files: files.filter((f) => f.message === r.id) }));
+	}
+
+	/**
+	 * Appends a message, with the files `placed` in BOT_FILES; a repeated id returns the stored one (`created: false`)
+	 * and writes nothing.
+	 */
 	async append(
-		message: Omit<ChatMessage, "seq" | "submitted" | "utc_offset"> & { utc_offset?: number },
+		message: Omit<ChatMessage, "seq" | "submitted" | "utc_offset" | "files"> & { utc_offset?: number },
+		placed: { id: string; path: string }[] = [],
 	): Promise<{ message: ChatMessage; created: boolean }> {
 		return this.db.transaction(async (tx) => {
 			const existing = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
-			if (existing !== undefined) return { message: existing, created: false };
+			if (existing !== undefined) return { message: (await this.#withFiles([existing], tx))[0], created: false };
 			await tx.run(
 				"INSERT INTO chat_messages (id, author, text, ts, utc_offset) VALUES (?, ?, ?, ?, ?)",
 				message.id,
@@ -165,23 +211,31 @@ export class ChatLog {
 				message.ts,
 				message.utc_offset ?? null,
 			);
+			for (const file of placed) {
+				await tx.run("UPDATE chat_files SET message = ?, path = ? WHERE id = ?", message.id, file.path, file.id);
+			}
 			const stored = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
 			if (stored === undefined) throw new Error(`message ${message.id} was not stored`);
-			return { message: stored, created: true };
+			return { message: (await this.#withFiles([stored], tx))[0], created: true };
 		});
 	}
-	message(id: string) {
-		return this.db.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", id);
+	async message(id: string): Promise<ChatMessage | undefined> {
+		const row = await this.db.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", id);
+		return row && (await this.#withFiles([row]))[0];
 	}
 	async markSubmitted(id: string) {
 		await this.db.run("UPDATE chat_messages SET submitted = 1 WHERE id = ?", id);
 	}
 	/** Messages of people that reached the log but not the core, e.g. after a crash between the two. */
-	pendingSubmissions() {
-		return this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE submitted = 0 AND author != ? ORDER BY seq", BOT);
+	async pendingSubmissions() {
+		return this.#withFiles(
+			await this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE submitted = 0 AND author != ? ORDER BY seq", BOT),
+		);
 	}
 	/** Messages after `afterSeq`, oldest first. */
-	since(afterSeq: number, limit = 200) {
-		return this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE seq > ? ORDER BY seq LIMIT +?", afterSeq, limit);
+	async since(afterSeq: number, limit = 200) {
+		return this.#withFiles(
+			await this.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE seq > ? ORDER BY seq LIMIT +?", afterSeq, limit),
+		);
 	}
 }
