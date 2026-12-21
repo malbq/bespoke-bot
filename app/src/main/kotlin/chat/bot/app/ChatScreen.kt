@@ -171,7 +171,7 @@ private fun TopBar(state: ConnectionState) {
             .padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Grupo", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text("Bot", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         if (note != null) Text(note, color = if (state is ConnectionState.Refused) p.errInk else p.warnInk, fontSize = 12.sp)
     }
 }
@@ -215,7 +215,7 @@ private fun Bubble(item: ChatItem, mine: Boolean, name: String?) {
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Text(item.text + if (item.cut) "…" else "", color = if (mine) Color.White else p.ink, fontSize = 14.sp, lineHeight = 19.sp)
+            Text(item.text + if (item.cut) "…" else "", color = if (mine) p.mineInk else p.ink, fontSize = 14.sp, lineHeight = 19.sp)
             Text(
                 if (mine && item.seq == null && item.error == null) "$time · enviando" else time,
                 Modifier.align(Alignment.End),
@@ -250,9 +250,9 @@ private fun Composer(answering: Boolean, plan: ServerMessage.Plan?, onSend: (Str
                 Modifier
                     .weight(1f)
                     .heightIn(min = 44.dp, max = 110.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(4.dp))
                     .background(p.field)
-                    .border(1.dp, p.fieldEdge, RoundedCornerShape(22.dp))
+                    .border(1.dp, p.fieldEdge, RoundedCornerShape(4.dp))
                     .semantics { contentDescription = "Mensagem" },
                 textStyle = TextStyle(color = p.ink, fontSize = 15.sp),
                 cursorBrush = SolidColor(p.ink),
@@ -269,12 +269,12 @@ private fun Composer(answering: Boolean, plan: ServerMessage.Plan?, onSend: (Str
                 Modifier
                     .size(44.dp)
                     .alpha(if (ready) 1f else 0.5f)
-                    .shadow(1.dp, CircleShape)
-                    .clip(CircleShape)
+                    .shadow(1.dp, RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(4.dp))
                     .background(p.go)
                     .clickable(
                         interactionSource = null,
-                        indication = ripple(color = Color.White),
+                        indication = ripple(color = p.onGo),
                         enabled = ready,
                         role = Role.Button,
                     ) {
@@ -291,13 +291,14 @@ private fun Composer(answering: Boolean, plan: ServerMessage.Plan?, onSend: (Str
 
 @Composable
 private fun SendArrow() {
+    val ink = LocalPalette.current.onGo
     Canvas(Modifier.size(20.dp)) {
         val s = size.width / 24f
         val path = Path().apply {
             moveTo(5 * s, 12 * s); lineTo(19 * s, 12 * s)
             moveTo(13 * s, 6 * s); lineTo(19 * s, 12 * s); lineTo(13 * s, 18 * s)
         }
-        drawPath(path, Color.White, style = Stroke(2.2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, ink, style = Stroke(2.2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -345,8 +346,8 @@ private fun UsageBars(plan: ServerMessage.Plan) {
         "$name: ${w.percent.toInt()}% usado, renova às ${local(w.resetAt).format(HOUR)}"
     }
     Column(
-        Modifier.padding(horizontal = 6.dp).semantics { contentDescription = "Uso da assinatura. $description" },
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        Modifier.semantics { contentDescription = "Uso da assinatura. $description" },
+        verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         for (w in windows) {
             val stale = Instant.parse(w.resetAt).isBefore(now)
@@ -355,12 +356,12 @@ private fun UsageBars(plan: ServerMessage.Plan) {
                 w.minutes <= 300 -> p.fiveHours
                 else -> p.sevenDays
             }
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(p.track)) {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(1.dp)).background(p.track)) {
                 Box(
                     Modifier
                         .fillMaxWidth((w.percent / 100).toFloat().coerceIn(0f, 1f))
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(1.dp))
                         .background(fill),
                 )
             }
@@ -433,10 +434,10 @@ fun EntryScreen(entry: Entry, onPair: (Pairing) -> Unit) {
                 .fillMaxWidth()
                 .height(48.dp)
                 .alpha(if (joining) 0.5f else 1f)
-                .shadow(1.dp, RoundedCornerShape(10.dp))
-                .clip(RoundedCornerShape(10.dp))
+                .shadow(1.dp, RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .background(p.go)
-                .clickable(enabled = !joining, role = Role.Button, indication = ripple(color = Color.White), interactionSource = null) {
+                .clickable(enabled = !joining, role = Role.Button, indication = ripple(color = p.onGo), interactionSource = null) {
                     if (link.isBlank()) scan() else enter()
                 },
             contentAlignment = Alignment.Center,
@@ -446,7 +447,7 @@ fun EntryScreen(entry: Entry, onPair: (Pairing) -> Unit) {
                 link.isNotBlank() -> "Entrar"
                 else -> "Ler o QR Code"
             }
-            Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = p.onGo, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         if (message != null) Text(message, color = p.errInk, fontSize = 13.sp)
     }
@@ -470,9 +471,9 @@ private fun EntryField(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .background(p.field)
-                .border(1.dp, p.fieldEdge, RoundedCornerShape(10.dp))
+                .border(1.dp, p.fieldEdge, RoundedCornerShape(4.dp))
                 .semantics { contentDescription = label },
             enabled = enabled,
             singleLine = true,

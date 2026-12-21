@@ -67,6 +67,9 @@ Decisões de escopo:
 - Visual com volume, mas contido: sombra e relevo leves em botões, balões e campos, sem textura no fundo, sem cards
   nem caixas em volta das seções, sem ícones decorativos e sem textos de instrução. Nada de Material plano. Tema claro
   e escuro seguindo o aparelho, sem opção no app.
+- Cores só em cinza, entre o branco e o cinza, sem azul nem outro tom; só os avisos de erro e de alerta têm cor. A
+  paleta fica em `Theme.kt` e o dono do projeto a ajusta à mão: ela vale mais que as cores do protótipo. Cantos de 4 dp
+  em campos e botões; os balões seguem arredondados.
 - Leitura do QR Code pelo leitor do Google Play Services (`play-services-code-scanner`): a tela da câmera é dele, e o
   app não pede permissão de câmera nem guarda imagem. O Play Services já é exigido pelo FCM. O módulo baixa junto com
   o app (`barcode_ui` no manifesto). Uma tela de câmera própria (CameraX com ML Kit) ficou de fora: mais código e
