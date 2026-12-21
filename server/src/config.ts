@@ -37,7 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		keyPath: join(data, "noise.key"),
 		listen: { host, port: Number(port) },
 		model: modelRef(env.BOT_MODEL ?? "", "openai-codex/gpt-6-luna"),
-		compactorModel: modelRef(env.BOT_COMPACTOR_MODEL ?? "", "openai-codex/gpt-6-luna"),
+		compactorModel: modelRef(env.BOT_COMPACTOR_MODEL ?? "", "openai-codex/gpt-6.1-terra"),
 		thinkingLevel: thinking as Config["thinkingLevel"],
 		files: env.BOT_FILES || undefined,
 		filesUser: env.BOT_FILES_USER || undefined,

@@ -77,7 +77,9 @@ switch (command) {
 		else {
 			const link = pairingLink(config.publicUrl, loadKey(config.keyPath, true).publicKey, code);
 			const qr = spawnSync("qrencode", ["-t", "ANSIUTF8", "-m", "2", link], { encoding: "utf8" });
-			console.log(qr.status === 0 ? qr.stdout : `(sem o qrencode, não há QR Code: apt install qrencode)\n${link}`);
+			if (qr.status !== 0) console.log("(sem o qrencode, não há QR Code: apt install qrencode)");
+			else console.log(qr.stdout);
+			console.log(`Link, para colar no app: ${link}`);
 		}
 		console.log(`Código: ${code}. Vale 10 minutos, uma vez.`);
 		break;

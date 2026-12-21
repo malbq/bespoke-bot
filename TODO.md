@@ -4,20 +4,13 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 
 ## Sem decisão
 
-- **Modelo de produção.** Na fase de testes, só o gpt-6-luna. A escolha sai da observabilidade e do monitoramento; a
-  inclinação é gpt-6.3-astra nas respostas e gpt-6-luna no compactor.
+- **Modelo das respostas em produção.** Na fase de testes, o gpt-6-luna. A escolha sai da observabilidade; a
+  inclinação é o gpt-6.3-astra.
   - O gpt-6.3-astra tem janela de 272K: gatilho em 217K, view de até 109K e folga de uns 49K entre compactações
     com a view no teto (uns 16 turnos), contra uns 120K no gpt-6.2-sol. Ver a tabela na skill `architecture`.
-- **Modelo dos resumos da memória.** Inclinação: começar o uso real com o gpt-6.1-terra (`BOT_COMPACTOR_MODEL`) e passar ao
-  gpt-6-luna se o uso da assinatura subir rápido demais. Nesse sentido não é preciso refazer nada. A escolha sai do uso
-  real, com o app pronto, não de uma avaliação montada.
-  - Refazer a memória toda com o modelo novo é possível (os originais ficam guardados), mas num histórico longo custa perto
-    de uma chamada por mensagem. Talvez não valha: decidir na hora, com a conta feita. Dá para comparar os dois modelos
-    numa cópia do banco, só com um trecho.
-- **Integrações por MCP** (skill `architecture`). Proposta: começar pelo Outlook, só leitura, antes do app. Em aberto:
+- **Integrações por MCP** (skill `architecture`): Google (e-mail da esposa do dono, talvez o Drive) e GitHub. Em aberto:
   - quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código);
-  - envio e outras ações que mudam algo: só depois do app, com confirmação na tela;
-  - rodar na VM o servidor da Microsoft, que é da comunidade, com acesso ao e-mail.
+  - envio e outras ações que mudam algo: só depois do app, com confirmação na tela.
 - **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
 - **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
   opções no app.
@@ -43,6 +36,17 @@ O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.
 4. Ligar o backup diário e testar uma restauração.
 5. Distribuir pelo teste interno do Google Play.
 
+## Para a sessão do app
+
+O backend já mudou; falta o app acompanhar (skill `app-protocol`, que é a definição que vale):
+
+- `app/src/main/kotlin/chat/bot/app/Protocol.kt` ainda tem o protocolo antigo. Trocar `label` por `name` no `Hello`;
+  acrescentar as mensagens `people` (VM → app) e `name` (app → VM), o erro `name` (no `Welcome` e no `error`) e o
+  pareamento pelo link `bot://pair?...` do QR Code. `author` e `person` agora são o id da pessoa, ou `bot`.
+- Skill `android-app`, seção "Quem pode entrar": "o gateway grava o aparelho com esse nome" passa a ser "o gateway
+  grava a pessoa com esse nome". O nome é da pessoa, não do aparelho; o aparelho não tem mais nome.
+- `bot pair` também mostra o link em texto, para colar no app quando a câmera não lê o QR (no emulador, por exemplo).
+
 ## Pedidos do app para o backend
 
 Decididos no desenho do app (skill `android-app`). Ao fazer cada um, atualize a skill `app-protocol` e
@@ -52,7 +56,7 @@ Decididos no desenho do app (skill `android-app`). Ao fazer cada um, atualize a 
    - Frames de no máximo 64 KB: envio e recebimento em partes, com retomada depois de queda.
    - O original vai para `.bot-inbox`, no Dropbox (skill `architecture`), de onde o grupo baixa e ouve. O gateway
      grava como `botd` (no grupo `dropbox`) e precisa deixar o arquivo legível pelo grupo, porque o serviço tem
-     `UMask=0077`. Falta o limite de tamanho; a recomendação é 25 MB.
+     `UMask=0077`. Até 25 MB por anexo.
    - Foto vai ao modelo como imagem (o pi-ai já tem `ImageContent`). Outro arquivo: o modelo recebe quem mandou e o
      caminho, e lê com as ferramentas de arquivo. Localização vai como texto.
    - Push de mensagem com anexo: só o aviso, o arquivo baixa depois.

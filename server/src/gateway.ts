@@ -191,6 +191,7 @@ export class Gateway {
 			const now = Date.now();
 			this.#pairFailures = this.#pairFailures.filter((t) => now - t < 60_000);
 			if (this.#pairFailures.length >= this.#limits.pairFailuresPerMinute) return refuse("try_later");
+			const before = await chatlog.people();
 			const paired = await chatlog.pairDevice(code, remoteStatic, typeof hello.name === "string" ? hello.name : undefined);
 			if (paired === "bad_code") {
 				this.#pairFailures.push(now);
@@ -199,7 +200,7 @@ export class Gateway {
 			if (typeof paired === "string") return refuse(paired);
 			device = paired;
 			// Someone new, or a new name: the others learn it now, the new device in its greeting.
-			void this.#sendPeople(this.#sessions);
+			await this.#announce(device.person, before.find((p) => p.id === paired.person)?.name);
 		}
 		await chatlog.touchDevice(device.id);
 		const { message, transport } = answer({ ok: true, person: String(device.person), device: device.id });
@@ -291,9 +292,10 @@ export class Gateway {
 				return;
 			}
 			case "name": {
+				const old = (await chatlog.person(session.device.person))?.name;
 				const renamed = typeof msg.name === "string" && (await chatlog.rename(session.device.person, msg.name));
 				if (!renamed) return this.#send(session, { type: "error", error: "name" });
-				return this.#sendPeople(this.#sessions);
+				return this.#announce(session.device.person, old);
 			}
 			case "push": {
 				const token = msg.token === null ? null : str(msg.token, 4096);
@@ -336,6 +338,15 @@ export class Gateway {
 				if (devices.length > 0) this.#options.push?.(message, devices);
 			})
 			.catch((error) => this.#report("gateway: push", error));
+	}
+
+	/** After someone joined or renamed: the new list to every session, and a rename to the bot. */
+	async #announce(person: number, oldName: string | undefined) {
+		const now = (await this.#options.chatlog.person(person))?.name;
+		if (oldName !== undefined && now !== undefined && now !== oldName) {
+			await this.#options.core.renamed(oldName, now).catch((error) => this.#report("gateway: rename", error));
+		}
+		await this.#sendPeople(this.#sessions);
 	}
 
 	async #sendPeople(sessions: Iterable<Session>) {

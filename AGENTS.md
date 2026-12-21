@@ -20,14 +20,15 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
 - Não terminar respostas perguntando o que foi decidido.
 - Pedir logins e chaves (Cloudflare, Firebase) em vez de inventar. Nunca pedir token no chat: o token só
   existe no arquivo de credenciais (0600).
-- Na fase de testes, usar só o gpt-6-luna em tudo, para limitar o gasto da assinatura, menos áudio, que vai ao
-  gpt-6.3-astra (o único da assinatura que recebe áudio). O modelo de produção será escolhido com os dados da
-  observabilidade e do monitoramento.
+- Na fase de testes, gpt-6-luna nas respostas, para limitar o gasto da assinatura; gpt-6.1-terra nos resumos da
+  memória; áudio no gpt-6.3-astra (o único da assinatura que recebe áudio). O modelo das respostas em produção será
+  escolhido com os dados da observabilidade.
 - O código é aberto: escreva cada commit como público. Todo commit vai para o GitHub (o deploy envia).
 - Perguntar antes de gastar dinheiro ou expor algo para fora (hostname público, Tunnel, regra de WAF).
 - Há um chat só, com todas as pessoas. O bot responde a toda mensagem, de qualquer pessoa, sem menção. Nada de chat
   privado. Vários chats, chats especializados e ramificações são só uma ideia: não deixe nada pronto para eles.
-- Não construir para um uso que ainda não existe: o ponto de partida é o mais simples que atende o que foi pedido.
+- Não construir para um uso que ainda não existe: o ponto de partida é o mais simples que atende o que foi pedido. Se
+  dá para não fazer algo e ter o mesmo resultado, não faça.
 - Horários: ISO 8601 com `Z` ou deslocamento em toda comunicação (app, modelo, saída do CLI); timestamp UTC no banco.
   Sem fuso configurado; a hora local é assunto da tela do app.
 - Em inglês: comandos do CLI `bot`, nomes e parâmetros das ferramentas do bot. Os textos para pessoas e para o modelo

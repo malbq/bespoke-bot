@@ -178,7 +178,6 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
 | Serviço | Servidor | Situação |
 | --- | --- | --- |
 | Gmail, Drive, Agenda | Do Google, remoto (`gmailmcp.googleapis.com` e outros) | Oficial. O modo pessoal do Google Cloud dispensa verificação e só aceita a conta que o criou: um projeto por pessoa. |
-| Outlook, Agenda | `@softeria/ms-365-mcp-server`, processo na VM | Da comunidade, aceita conta pessoal, login por código. Segundo fontes de terceiros, os oficiais da Microsoft exigem licença de trabalho com Copilot. |
 | GitHub | Do GitHub, remoto | Oficial, com token limitado e modo só leitura. |
 
 - Arquivos: o que importa fica no Dropbox, sincronizado numa pasta da VM pelo cliente oficial (não pelo `rclone`), e o
@@ -188,6 +187,7 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
 - Todo arquivo que o bot recebe no chat vai para `.bot-inbox`, na raiz do Dropbox, e fica lá até alguém pedir para ele
   organizar. Assim os anexos não precisam de armazenamento nem de prazo de guarda próprios: o Dropbox guarda, mostra nos
   outros aparelhos e mantém versões e apagados por um tempo, o que cobre um engano do bot ao organizar.
+- Nada da Microsoft, por decisão do dono: o OneDrive deu lugar ao Dropbox, e o Outlook fica sem integração.
 - O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
 - O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do
   servidor não entra sozinha.
@@ -215,7 +215,6 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
 - MCP: [@earendil-works/pi-mcp](https://www.npmjs.com/package/@earendil-works/pi-mcp),
   [Google](https://developers.google.com/workspace/guides/configure-mcp-servers),
   [modo pessoal do Google Cloud](https://support.google.com/cloud/answer/15549945),
-  [ms-365-mcp-server](https://github.com/softeria/ms-365-mcp-server),
   [GitHub](https://github.com/github/github-mcp-server)
 - [The Noise Protocol Framework](https://noiseprotocol.org/noise.html)
 - Noise no servidor, alternativas avaliadas: [noise-handshake](https://www.npmjs.com/package/noise-handshake),

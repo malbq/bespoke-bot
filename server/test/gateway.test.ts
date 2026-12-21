@@ -307,6 +307,21 @@ describe("gateway", () => {
 		// Old messages are hers, under the name she has now.
 		p.send({ type: "sync", after: 0 });
 		assert.equal((await p.next((m) => m.type === "msg" && m.id === "a1")).author, anaId);
+		// The bot knows both changes, so the old name in its memory is still her.
+		let prompt = "";
+		faux.setResponses([
+			(context) => {
+				prompt = JSON.stringify(context.messages);
+				return fauxAssistantMessage("Lembro, Ana.");
+			},
+		]);
+		p.send({ type: "send", id: "n1", text: "lembra de mim?", at: AT });
+		await p.next((m) => m.type === "msg" && m.text === "Lembro, Ana.");
+		assert.match(
+			prompt,
+			/\(aviso do sistema\) Ana agora se chama Ana Paula\..*\(aviso do sistema\) Ana Paula agora se chama Ana\..*\[Ana · [^\]]*\] lembra de mim\?/,
+		);
+		await core.harness.waitForIdle(BG);
 		await chatlog.revokeDevice((await deviceOf(phone)).id);
 		for (const c of [a, b, p]) c.close();
 	});

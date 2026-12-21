@@ -103,7 +103,8 @@ Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
 ## Observabilidade (`src/obs.ts`, `src/stats.ts`)
 
 Medidas em tabelas `obs_*` do mesmo banco. Só números e ids, nunca o texto das pessoas. Uma gravação que falha é
-relatada e esquecida: medir não pode derrubar uma resposta.
+relatada e esquecida: medir não pode derrubar uma resposta. Servem para o dono abrir o banco e entender como o bot se
+comportou: custo, tempo, tokens e ferramentas usadas. Sem 👍/👎 nas respostas: ninguém ia usar.
 
 | Tabela | Uma linha por | Vem de |
 | --- | --- | --- |

@@ -390,6 +390,18 @@ export class Core {
 		);
 	}
 
+	/** Tells the bot that someone changed name, so it knows the old one in what came before. Not in the chat. */
+	async renamed(from: string, to: string, ts = Date.now()) {
+		const id = `nome:${ts}:${to}`;
+		const text = `${from} agora se chama ${to}.`;
+		const data: ChatEntryData = { author: BOT, text, ts, messageId: id };
+		const content = `[${NAME} · ${formatTime(ts)}] (aviso do sistema) ${text}`;
+		await this.conversation.submit(
+			{ type: "write", requestId: id, entry: { kind: CHAT_ENTRY, data, model: [{ role: "user", content, timestamp: ts }] } },
+			CONTEXT,
+		);
+	}
+
 	/** Hands a person's message, already in the log, to the conversation. Safe to repeat. */
 	async receive(message: ChatMessage): Promise<void> {
 		// The model and the memory know people by the name they had when they wrote.
