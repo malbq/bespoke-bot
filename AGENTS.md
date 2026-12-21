@@ -20,8 +20,9 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
 - Não terminar respostas perguntando o que foi decidido.
 - Pedir logins e chaves (Cloudflare, Firebase) em vez de inventar. Nunca pedir token no chat: o token só
   existe no arquivo de credenciais (0600).
-- Na fase de testes, usar só o gpt-6-luna em tudo, para limitar o gasto da assinatura. O modelo de produção será
-  escolhido com os dados da observabilidade e do monitoramento.
+- Na fase de testes, usar só o gpt-6-luna em tudo, para limitar o gasto da assinatura, menos áudio, que vai ao
+  gpt-6.3-astra (o único da assinatura que recebe áudio). O modelo de produção será escolhido com os dados da
+  observabilidade e do monitoramento.
 - O código é aberto: escreva cada commit como público. Todo commit vai para o GitHub (o deploy envia).
 - Perguntar antes de gastar dinheiro ou expor algo para fora (hostname público, Tunnel, regra de WAF).
 - Há um chat só, com todas as pessoas. O bot responde a toda mensagem, de qualquer pessoa, sem menção. Nada de chat
@@ -51,7 +52,8 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
   - `src/gateway.ts` e `src/noise.ts`: protocolo do app.
   - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
   - `src/obs.ts` e `src/stats.ts`: medidas (tabelas `obs_*`) e o `bot stats`.
-- `app/`: o app Android (ainda não existe). Usa o mesmo protocolo e os mesmos vetores de teste.
+- `app/`: o app Android, em Kotlin com Compose, feito em outra máquina. Usa o mesmo protocolo e os mesmos vetores de
+  teste.
 - `deploy/`: unidade do systemd, comando `bot`, deploy e teste com o modelo real.
 - Documentação do pi-durable: `server/node_modules/@earendil-works/pi-durable/README.md`.
 

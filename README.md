@@ -4,7 +4,7 @@ Um agente de IA persistente para um chat em grupo pequeno. As pessoas conversam 
 próprio; ele responde a toda mensagem, lembra de tudo o que já foi dito e cria lembretes que disparam na hora
 marcada, mesmo depois de um reinício.
 
-Este repositório tem o backend, que roda numa VM pequena. O app Android ainda não existe.
+Este repositório tem o backend, que roda numa VM pequena, e o app Android, que está começando.
 
 > Estado: experimental e de uso pessoal. O backend está escrito e testado, mas ainda não tem uso real.
 
@@ -147,7 +147,7 @@ server/
   src/chatlog.ts     log, pessoas, aparelhos, pareamento
   scripts/chat.ts    cliente de chat no terminal, para testes
   test/              testes (node --test)
-app/                 app Android (ainda não existe)
+app/                 app Android em Kotlin (começando: Noise e tipos do protocolo)
 deploy/              serviço systemd, deploy com testes e volta automática
 AGENTS.md            regras e contexto para agentes de código
 .agents/skills/      documentação detalhada: protocolo, núcleo, arquitetura, app, operação
