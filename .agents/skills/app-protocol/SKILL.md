@@ -136,13 +136,13 @@ Foto, arquivo e áudio são arquivos; localização é texto, que o app escreve 
   começa onde os bytes dela terminam e sempre responde `uploaded { id, size }`, com quantos bytes tem. O app manda
   partes seguidas sem esperar e segue do `size` da última resposta; depois de uma queda, manda a próxima parte de onde
   achava que estava e corrige pelo `uploaded`. Completo quando `size` é o do arquivo.
-- O envio fica guardado na VM, que mantém essa cópia para o chat. Com o `send` que o cita, uma cópia vai para
-  `.bot-inbox`, no Dropbox, com o nome que veio (sem barras nem ponto no começo; repetido ganha " (2)"). Cada pessoa
-  tem até 10 envios pendentes.
-- O bot vê as fotos como imagem e recebe o caminho de cada arquivo. Áudio ele ainda não ouve.
+- O envio fica guardado na VM, que mantém essa cópia para o chat, com o nome que veio (sem barras nem ponto no
+  começo). `id`: letras, números, `_` e `-`, até 64. Cada pessoa tem até 10 envios pendentes.
+- O bot vê as fotos como imagem e recebe o caminho de cada arquivo na cópia do chat, que ele só lê. Quando alguém
+  pede, ele copia para o Dropbox. Áudio ele ainda não ouve.
 - Download, por quem quiser: `download { id, offset }`, respondido com `part { id, offset, size, data }`, até 32 KiB
-  em base64, com `size` do arquivo inteiro. Pedidos seguidos sem esperar valem. Vem da cópia do chat, então funciona
-  mesmo depois que o bot organiza o Dropbox e move o arquivo: a conversa fica inteira.
+  em base64, com `size` do arquivo inteiro. Pedidos seguidos sem esperar valem. Vem da cópia do chat, que nada
+  apaga nem move: a conversa fica inteira.
 - O app guarda o que baixou, como o Signal e o WhatsApp: não baixa de novo e mostra sem conexão.
 - `upload` e `download` não contam no limite de frames.
 

@@ -1,7 +1,6 @@
-// Files sent in the chat. The app uploads a file in parts into the bot's own folder, which keeps it for the chat: what
-// the app downloads comes from there, so the chat stays whole. When a message carries it, a copy goes to the group's
-// inbox in the Dropbox, where the bot reads it and moves it when asked to organize.
-import { chmod, constants, copyFile, mkdir, open, stat } from "node:fs/promises";
+// Files sent in the chat. The app uploads a file in parts into the bot's own folder, the chat's copy: downloads come
+// from there, and the bot reads it there, only for reading, and copies it into the Dropbox when someone asks.
+import { chmod, mkdir, open, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { ChatFile, ChatLog } from "./chatlog.ts";
 
@@ -13,8 +12,8 @@ export const PART_BYTES = 32 * 1024;
 export const MESSAGE_FILES = 10;
 /** Uploads of one person not yet in a message. */
 const PENDING = 10;
-/** Where the inbox is in the files' folder. */
-export const INBOX = ".bot-inbox";
+/** A file id from the app: it names a folder, so nothing that leaves it. */
+export const FILE_ID = /^[\w-]{1,64}$/;
 
 /** A name that is safe in a folder: no slashes, control characters or leading dots, at most 100 characters. */
 function cleanName(name: string) {
@@ -29,21 +28,23 @@ function cleanName(name: string) {
 
 export class Attachments {
 	readonly #chatlog: ChatLog;
-	readonly #kept: string;
-	readonly root: string;
+	readonly #dir: string;
 
-	/** `kept`: the bot's own folder, the chat's copy of each file; `root`: the group's files (BOT_FILES). */
-	constructor(chatlog: ChatLog, kept: string, root: string) {
+	/**
+	 * `dir`: the chat's copies, one folder per file with its name inside, readable by the service's group, which the
+	 * file tools' user is in (vm-ops skill).
+	 */
+	constructor(chatlog: ChatLog, dir: string) {
 		this.#chatlog = chatlog;
-		this.#kept = kept;
-		this.root = root;
+		this.#dir = dir;
 	}
 
-	#staged(id: string) {
-		return join(this.#kept, id);
+	/** Where the chat keeps the file: what the bot reads. */
+	path(file: Pick<ChatFile, "id" | "name">) {
+		return join(this.#dir, file.id, file.name);
 	}
-	async #held(id: string) {
-		return (await stat(this.#staged(id)).catch(() => undefined))?.size ?? 0;
+	async #held(file: ChatFile) {
+		return (await stat(this.path(file)).catch(() => undefined))?.size ?? 0;
 	}
 
 	/**
@@ -51,18 +52,24 @@ export class Attachments {
 	 * bytes the VM holds, from which the app goes on; undefined when the file cannot be taken.
 	 */
 	async upload(person: number, part: { id: string; name: string; mime: string; size: number; offset: number; data: Buffer }) {
+		if (!FILE_ID.test(part.id)) return undefined;
 		let file = await this.#chatlog.file(part.id);
 		if (file === undefined) {
 			if (part.size < 1 || part.size > FILE_BYTES || (await this.#chatlog.pendingFiles(person)) >= PENDING) return undefined;
 			file = await this.#chatlog.addFile({ id: part.id, person, name: cleanName(part.name), mime: part.mime, size: part.size });
 		}
 		if (file.person !== person || file.message !== null) return undefined;
-		const held = await this.#held(file.id);
+		const held = await this.#held(file);
 		if (part.offset !== held || part.data.length === 0) return held;
 		if (held + part.data.length > file.size) return undefined;
-		await mkdir(this.#kept, { recursive: true });
-		const handle = await open(this.#staged(file.id), "a");
+		if (held === 0) {
+			// The group reads it (the bot's file tools), and only the service writes it.
+			await mkdir(join(this.#dir, file.id), { recursive: true });
+			for (const folder of [this.#dir, join(this.#dir, file.id)]) await chmod(folder, 0o750);
+		}
+		const handle = await open(this.path(file), "a");
 		try {
+			await handle.chmod(0o640);
 			await handle.write(part.data);
 		} finally {
 			await handle.close();
@@ -70,44 +77,22 @@ export class Attachments {
 		return held + part.data.length;
 	}
 
-	/**
-	 * Copies `person`'s complete uploads to the inbox, under names no other file there has, readable by the Dropbox
-	 * client's group. Undefined, with nothing copied, when one is unknown, someone else's, already sent or incomplete.
-	 */
-	async place(person: number, ids: string[]): Promise<{ id: string; path: string }[] | undefined> {
+	/** True when every one is `person`'s, complete and in no message yet: what a message can carry. */
+	async ready(person: number, ids: string[]) {
 		for (const id of ids) {
 			const file = await this.#chatlog.file(id);
-			if (file === undefined || file.person !== person || file.message !== null || (await this.#held(id)) !== file.size) {
-				return undefined;
+			if (file === undefined || file.person !== person || file.message !== null || (await this.#held(file)) !== file.size) {
+				return false;
 			}
 		}
-		const inbox = join(this.root, INBOX);
-		await mkdir(inbox, { recursive: true });
-		const placed: { id: string; path: string }[] = [];
-		for (const id of ids) {
-			const name = (await this.#chatlog.file(id))?.name ?? "arquivo";
-			const ext = extname(name);
-			for (let n = 1; ; n++) {
-				const path = join(INBOX, n === 1 ? name : `${name.slice(0, name.length - ext.length)} (${n})${ext}`);
-				try {
-					await copyFile(this.#staged(id), join(this.root, path), constants.COPYFILE_EXCL);
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
-					throw error;
-				}
-				await chmod(join(this.root, path), 0o660);
-				placed.push({ id, path });
-				break;
-			}
-		}
-		return placed;
+		return true;
 	}
 
-	/** Up to PART_BYTES of a sent file from `offset`, from the chat's copy; undefined when no message carries it. */
+	/** Up to PART_BYTES of a sent file from `offset`; undefined when no message carries it. */
 	async part(id: string, offset: number): Promise<{ file: ChatFile; data: Buffer } | undefined> {
 		const file = await this.#chatlog.file(id);
 		if (file?.message == null) return undefined;
-		const handle = await open(this.#staged(id), "r").catch(() => undefined);
+		const handle = await open(this.path(file), "r").catch(() => undefined);
 		if (handle === undefined) return undefined;
 		try {
 			const data = Buffer.alloc(Math.max(0, Math.min(PART_BYTES, file.size - offset)));

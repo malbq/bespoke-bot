@@ -366,7 +366,6 @@ describe("core", () => {
 		assert.deepEqual(offered, [[], ["read", "bash"]]);
 		assert.match(prompts[0], /pão, leite/);
 		assert.match(prompts[0], /lista\.txt\\n/);
-		assert.match(prompts[0], /mandam no chat ficam em [^"]*arquivos\/\.bot-inbox\./);
 		assert.equal(await readFile(join(folder, "Mercado", "lista.txt"), "utf8"), "pão, leite");
 		await r.core.close(); // the files daemon would keep the test process alive
 	});

@@ -15,10 +15,11 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   (`g+s`), para tudo o que se cria nelas ser do grupo. Ele mesmo se atualiza.
   Estado e pastas excluídas: `sudo -u dropbox HOME=/var/lib/dropbox dropbox status` (e `exclude`). Login novo: o link
   aparece em `journalctl -u dropbox`.
-- As ferramentas de arquivo do bot rodam como `botfiles` (usuário de sistema, no grupo `dropbox`), pelo `sudo`:
+- As ferramentas de arquivo do bot rodam como `botfiles` (usuário de sistema, nos grupos `dropbox` e `botd`), pelo `sudo`:
   `/etc/sudoers.d/bot-files` deixa o `botd` rodar comandos só como ele. Por isso a unidade não tem `NoNewPrivileges`.
-  O `botfiles` lê e altera o Dropbox e não lê `/var/lib/bot`. A unidade do bot abre só o Dropbox para escrita
-  (`ReadWritePaths`). `.bot-inbox`, na raiz, recebe os arquivos do chat.
+  O `botfiles` lê e altera o Dropbox. Em `/var/lib/bot` (0710), o grupo `botd` só atravessa a pasta: lê os anexos em
+  `chat-files` (0750 e 0640) e não lista nem lê o resto (0600). A unidade do bot abre só o Dropbox para escrita
+  (`ReadWritePaths`).
 - SSH só por uma VPN; nenhuma porta aberta para a internet.
 - O usuário `dev` (com sudo) desenvolve em `~/bot`.
 - Instalado: Node 24 (NodeSource), cloudflared (repositório da Cloudflare), sqlite3, build-essential, git e
@@ -73,7 +74,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | --- | --- | --- |
 | Código | `/srv/bot/current`, link para `/srv/bot/releases/<data>-<commit>` | `~/bot` |
 | Usuário | `botd` (sistema, sem shell) | `dev` |
-| Dados | `/var/lib/bot` (0700): banco, chave, credenciais, `backups/` | pastas temporárias |
+| Dados | `/var/lib/bot` (0710): banco, chave, credenciais, `backups/`, `chat-files/` | pastas temporárias |
 | Porta | 127.0.0.1:8787 | porta livre qualquer |
 | Configuração | `/etc/bot/bot.env` (640, `NOME=valor`) | variáveis do próprio teste |
 

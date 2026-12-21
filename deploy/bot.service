@@ -13,7 +13,8 @@ Restart=always
 RestartSec=5
 TimeoutStopSec=20
 StateDirectory=bot
-StateDirectoryMode=0700
+# The group (the file tools' user is in it) crosses it to read chat-files, and lists nothing else.
+StateDirectoryMode=0710
 UMask=0077
 # Development happens on the same machine: production wins when memory or CPU run short.
 CPUWeight=1000

@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	submitted INTEGER NOT NULL DEFAULT 0,
 	utc_offset INTEGER           -- minutes, on the clock of the person who wrote it
 );
--- Files sent in the chat (attachments.ts). An upload until a message carries it; then it is in BOT_FILES, at path.
+-- Files sent in the chat (attachments.ts). An upload until a message carries it.
 CREATE TABLE IF NOT EXISTS chat_files (
 	id TEXT PRIMARY KEY,         -- from the app
 	person INTEGER NOT NULL REFERENCES chat_people(id),
@@ -47,7 +47,6 @@ CREATE TABLE IF NOT EXISTS chat_files (
 	mime TEXT NOT NULL,
 	size INTEGER NOT NULL,
 	message TEXT,                -- the id of the message that carries it
-	path TEXT,                   -- relative to BOT_FILES; the bot may move it later
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files (message);
@@ -143,6 +142,8 @@ export async function openDb(path: string): Promise<Db> {
 	if (await db.get("SELECT 1 FROM pragma_table_info('chat_people') WHERE name = 'name' AND pk = 1")) {
 		await db.exec("DROP TABLE chat_devices; DROP TABLE chat_pairing_codes; DROP TABLE chat_people;");
 	}
+	// The files once had a copy in the Dropbox, at `path`; that was before any file was sent.
+	if (await db.get("SELECT 1 FROM pragma_table_info('chat_files') WHERE name = 'path'")) await db.exec("DROP TABLE chat_files");
 	await db.exec(SCHEMA);
 	// From the short time when notes were apart from the instructions.
 	await db.exec("DROP TABLE IF EXISTS chat_notes");

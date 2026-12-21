@@ -9,7 +9,6 @@
 // Path of an answer: an `afterRun` hook asks for a `bot.deliver` task, which appends `bot:<entryId>` to the log
 // (idempotent by id), tells the listeners (gateway, push), and ends. A crash in between reruns the phase.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { BACKGROUND_CONTEXT as CONTEXT } from "@earendil-works/chord/context";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { Models } from "@earendil-works/pi-ai/models";
@@ -62,7 +61,7 @@ type CoreOptions = {
 	files?: string;
 	/** The Linux user the file tools run as (through sudo); without it, the service's own user. */
 	filesUser?: string;
-	/** The chat's copy of every file sent in it, in the bot's own data. With `files`, people can send files. */
+	/** The chat's copy of every file sent in it; without it, people cannot send files. */
 	chatFiles?: string;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
@@ -311,10 +310,7 @@ export class Core {
 				return prepared && { type: "image", data: prepared.data, mimeType: prepared.mimeType };
 			});
 		if (options.files !== undefined) registry.install(createFilesExtension(options.files, images));
-		const attachments =
-			options.files !== undefined && options.chatFiles !== undefined
-				? new Attachments(chatlog, options.chatFiles, options.files)
-				: undefined;
+		const attachments = options.chatFiles === undefined ? undefined : new Attachments(chatlog, options.chatFiles);
 		const files = options.files === undefined ? undefined : filesEnv(options.files, options.filesUser, (text) => log(`files: ${text}`));
 
 		const harness = await Harness.open(
@@ -447,9 +443,9 @@ export class Core {
 	async receive(message: ChatMessage): Promise<void> {
 		// The model and the memory know people by the name they had when they wrote.
 		const author = await this.#chatlog.authorName(message.author);
-		// Each file as a line with where it is; photos also as images, which the model sees at once.
-		const root = this.attachments?.root ?? "";
-		const sent = message.files.flatMap((f) => (f.path === null ? [] : [{ ...f, at: join(root, f.path) }]));
+		// Each file as a line with where the chat keeps it; photos also as images, which the model sees at once.
+		const attachments = this.attachments;
+		const sent = attachments === undefined ? [] : message.files.map((f) => ({ ...f, at: attachments.path(f) }));
 		const text = [message.text, ...sent.map((f) => `(anexo: ${f.at})`)].filter((line) => line !== "").join("\n");
 		const data: ChatEntryData = { author, text, ts: message.ts, messageId: message.id };
 		const line = `[${author} · ${formatTime(message.ts, message.utc_offset)}] ${text}`;

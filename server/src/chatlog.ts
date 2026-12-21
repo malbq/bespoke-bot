@@ -7,7 +7,7 @@ export const BOT = "bot";
 /** The id stays; the name is what the person chose in the app, and can change. */
 type Person = { id: number; name: string };
 
-/** A file in the chat: an upload while `message` is null, then a file in BOT_FILES at `path`. */
+/** A file in the chat: an upload while `message` is null. */
 export type ChatFile = {
 	id: string;
 	person: number;
@@ -15,7 +15,6 @@ export type ChatFile = {
 	mime: string;
 	size: number;
 	message: string | null;
-	path: string | null;
 };
 
 export type ChatMessage = {
@@ -164,7 +163,7 @@ export class ChatLog {
 	}
 
 	file(id: string) {
-		return this.db.get<ChatFile>("SELECT id, person, name, mime, size, message, path FROM chat_files WHERE id = ?", id);
+		return this.db.get<ChatFile>("SELECT id, person, name, mime, size, message FROM chat_files WHERE id = ?", id);
 	}
 	async addFile(file: Pick<ChatFile, "id" | "person" | "name" | "mime" | "size">): Promise<ChatFile> {
 		await this.db.run(
@@ -176,7 +175,7 @@ export class ChatLog {
 			file.size,
 			Date.now(),
 		);
-		return { ...file, message: null, path: null };
+		return { ...file, message: null };
 	}
 	/** Uploads of a person that no message carries yet. */
 	async pendingFiles(person: number) {
@@ -186,19 +185,19 @@ export class ChatLog {
 	async #withFiles(rows: Omit<ChatMessage, "files">[], db: Sql = this.db): Promise<ChatMessage[]> {
 		if (rows.length === 0) return [];
 		const files = await db.all<ChatFile>(
-			`SELECT id, person, name, mime, size, message, path FROM chat_files WHERE message IN (${rows.map(() => "?").join(", ")}) ORDER BY rowid`,
+			`SELECT id, person, name, mime, size, message FROM chat_files WHERE message IN (${rows.map(() => "?").join(", ")}) ORDER BY rowid`,
 			...rows.map((r) => r.id),
 		);
 		return rows.map((r) => ({ ...r, files: files.filter((f) => f.message === r.id) }));
 	}
 
 	/**
-	 * Appends a message, with the files `placed` in BOT_FILES; a repeated id returns the stored one (`created: false`)
-	 * and writes nothing.
+	 * Appends a message, carrying the uploads `files`; a repeated id returns the stored one (`created: false`) and writes
+	 * nothing.
 	 */
 	async append(
 		message: Omit<ChatMessage, "seq" | "submitted" | "utc_offset" | "files"> & { utc_offset?: number },
-		placed: { id: string; path: string }[] = [],
+		files: string[] = [],
 	): Promise<{ message: ChatMessage; created: boolean }> {
 		return this.db.transaction(async (tx) => {
 			const existing = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
@@ -211,9 +210,7 @@ export class ChatLog {
 				message.ts,
 				message.utc_offset ?? null,
 			);
-			for (const file of placed) {
-				await tx.run("UPDATE chat_files SET message = ?, path = ? WHERE id = ?", message.id, file.path, file.id);
-			}
+			for (const file of files) await tx.run("UPDATE chat_files SET message = ? WHERE id = ?", message.id, file);
 			const stored = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
 			if (stored === undefined) throw new Error(`message ${message.id} was not stored`);
 			return { message: (await this.#withFiles([stored], tx))[0], created: true };

@@ -184,13 +184,12 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
   bot lê e organiza direto no disco, com o `read` e o `bash` do pi-durable. Sem OneDrive. O disco da VM cresce para
   caber a conta. O serviço roda com `ProtectHome=yes`, então a pasta fica fora de `/home`; é a única em que ele escreve
   além dos próprios dados.
-- Todo arquivo que o bot recebe no chat vai para `.bot-inbox`, na raiz do Dropbox, e fica lá até alguém pedir para ele
-  organizar. O Dropbox mostra nos outros aparelhos e mantém versões e apagados por um tempo, o que cobre um engano do
-  bot ao organizar.
-- O chat guarda a própria cópia de cada anexo, fora do Dropbox, e todo download sai dela. Como no Signal e no WhatsApp,
-  a conversa não depende de onde o arquivo está guardado para uso: o bot move e renomeia no Dropbox sem quebrar nada.
-  Links para o arquivo movido não servem: enchem a `.bot-inbox` e o Dropbox lida mal com eles. O custo é o disco em
-  dobro para os anexos. Arquivo repetido não é tratado; só se um dia virar problema de espaço.
+- O chat guarda a própria cópia de cada anexo, fora do Dropbox (`chat-files`, nos dados do bot), e todo download sai
+  dela. Como no Signal e no WhatsApp, a conversa não depende de onde o arquivo está guardado para uso. O bot lê o anexo
+  ali, sem poder alterá-lo, e copia para o Dropbox do jeito que as pessoas pedirem. Não há pasta de entrada no Dropbox:
+  seria uma cópia a mais, que só existiria para ser arrumada. O Dropbox mantém versões e apagados por um tempo, o que
+  cobre um engano do bot ao organizar.
+- Arquivo repetido não é tratado; só se um dia virar problema de espaço.
 - Nada da Microsoft, por decisão do dono: o OneDrive deu lugar ao Dropbox, e o Outlook fica sem integração.
 - O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
 - O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do

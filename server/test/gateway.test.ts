@@ -1,6 +1,6 @@
 // The gateway with a real WebSocket client speaking Noise IK, over a core on the faux provider.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -415,7 +415,7 @@ describe("gateway", () => {
 		}
 	});
 
-	it("takes files in parts, puts them in the inbox, shows photos to the bot and lets anyone download them", async () => {
+	it("takes files in parts, keeps them for the chat, shows photos to the bot and lets anyone download them", async () => {
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
 		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
 		const png = Buffer.from(PNG, "base64");
@@ -444,6 +444,9 @@ describe("gateway", () => {
 		}
 		upload(b, "f1", "nota.txt", "text/plain", note, note.length, note.length);
 		assert.equal((await b.next((m) => m.type === "error" && m.id === "f1")).error, "upload");
+		// An id names a folder: nothing that leaves it.
+		a.send({ type: "upload", id: "../noise", name: "x", mime: "text/plain", size: 1, offset: 0, data: "eA==" });
+		assert.equal((await a.next((m) => m.type === "error")).error, "upload");
 		// An incomplete upload, or one that does not exist, is not sent.
 		upload(a, "f3", "meia.txt", "text/plain", note, 0, 10);
 		await uploaded(a, "f3");
@@ -467,40 +470,28 @@ describe("gateway", () => {
 			{ id: "f2", name: "_.foto.png", mime: "image/png", size: png.length },
 		]);
 		await b.next((m) => m.type === "msg" && m.text === "Que foto bonita.");
-		const inbox = join(dir, "dropbox", ".bot-inbox");
-		assert.deepEqual(await readFile(join(inbox, "nota.txt")), note);
-		assert.equal((await stat(join(inbox, "_.foto.png"))).mode & 0o777, 0o660);
-		assert.match(prompt, /\(anexo: [^)]*\.bot-inbox\/nota\.txt\)\\n\(anexo: [^)]*\.bot-inbox\/_\.foto\.png\)/);
+		// The bot's file tools read them through the folder's group, and cannot change them.
+		const kept = join(dir, "chat-files");
+		assert.deepEqual(await readFile(join(kept, "f1", "nota.txt")), note);
+		assert.equal((await stat(join(kept, "f2", "_.foto.png"))).mode & 0o777, 0o640);
+		assert.equal((await stat(join(kept, "f2"))).mode & 0o777, 0o750);
+		assert.match(prompt, /\(anexo: [^)]*chat-files\/f1\/nota\.txt\)\\n\(anexo: [^)]*chat-files\/f2\/_\.foto\.png\)/);
 		assert.ok(prompt.includes(`"type":"image","data":"${PNG}"`), "the photo goes to the model as an image");
-		// A resend is the same message, and puts nothing new in the inbox; a sent file is not sent again.
+		// A resend is the same message; a sent file is not sent again.
 		a.send({ type: "send", id: "s1", text: "", at: AT, files: ["f1", "f2"] });
 		assert.equal((await a.next((m) => m.type === "ok" && m.id === "s1")).seq, ok.seq);
 		a.send({ type: "send", id: "s2", text: "de novo", at: AT, files: ["f1"] });
 		assert.equal((await a.next((m) => m.type === "error" && m.id === "s2")).error, "files");
-		// The same name again gets a number.
-		upload(a, "f4", "nota.txt", "text/plain", png, 0, png.length);
-		await uploaded(a, "f4");
-		faux.setResponses([fauxAssistantMessage("Outra nota.")]);
-		a.send({ type: "send", id: "s3", text: "outra", at: AT, files: ["f4"] });
-		await a.next((m) => m.type === "msg" && m.text === "Outra nota.");
-		assert.deepEqual(await readFile(join(inbox, "nota (2).txt")), png);
-
-		// Bia downloads in parts, the same after the bot moves the file to organize the Dropbox: the chat keeps its copy.
-		const download = async () => {
-			const parts: Buffer[] = [];
-			for (let offset = 0; offset < note.length; ) {
-				b.send({ type: "download", id: "f1", offset });
-				const part = await b.next((m) => m.type === "part" && m.offset === offset);
-				assert.equal(part.size, note.length);
-				parts.push(Buffer.from(String(part.data), "base64"));
-				offset += parts.at(-1)!.length;
-			}
-			return Buffer.concat(parts);
-		};
-		assert.deepEqual(await download(), note);
-		await mkdir(join(dir, "dropbox", "Notas"));
-		await rename(join(inbox, "nota.txt"), join(dir, "dropbox", "Notas", "nota.txt"));
-		assert.deepEqual(await download(), note);
+		// Bia downloads in parts.
+		const parts: Buffer[] = [];
+		for (let offset = 0; offset < note.length; ) {
+			b.send({ type: "download", id: "f1", offset });
+			const part = await b.next((m) => m.type === "part" && m.offset === offset);
+			assert.equal(part.size, note.length);
+			parts.push(Buffer.from(String(part.data), "base64"));
+			offset += parts.at(-1)!.length;
+		}
+		assert.deepEqual(Buffer.concat(parts), note);
 		// Only files in a message: not an upload still in parts, nor what does not exist.
 		for (const id of ["f3", "nada"]) {
 			b.send({ type: "download", id, offset: 0 });

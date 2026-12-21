@@ -69,13 +69,13 @@ compactação não o resume. Quando muda, o pi-durable acrescenta só essa seç�
 ## Arquivos (`src/files.ts`)
 
 Com `BOT_FILES`, o bot ganha o `read` e o `bash` do próprio pi-durable, que começam nessa pasta (o Dropbox), e uma
-seção do prompt que diz onde ela está e onde fica `.bot-inbox`, a pasta dos arquivos recebidos no chat. Sem a variável,
-nada disso existe. As duas rodam no daemon do `pi-env`, iniciado como `BOT_FILES_USER` com `umask 007`: o que esse
+seção do prompt que diz onde ela está. Sem a variável, nada disso existe. As duas rodam no daemon do `pi-env`, iniciado como `BOT_FILES_USER` com `umask 007`: o que esse
 usuário do Linux não lê, elas também não, e o que elas gravam o grupo `dropbox` lê e altera.
 
-Anexos (`src/attachments.ts`): os envios ficam em `chat-files`, na pasta de dados do bot, que é a cópia do chat e de
-onde todo download sai. O `send` que os cita põe outra cópia em `.bot-inbox`, que o bot pode mover à vontade. O modelo recebe uma linha `(anexo: <caminho>)` por arquivo e as fotos como imagem, ajustadas aos
-limites do modelo pelo processador Photon do pi-durable, o mesmo do `read`. Sem `BOT_FILES`, não há anexos.
+Anexos (`src/attachments.ts`): os envios ficam em `chat-files/<id>/<nome>`, na pasta de dados do bot, a cópia do chat:
+todo download sai dela. O grupo do serviço lê (pastas 0750, arquivos 0640), e só o serviço escreve. O modelo recebe
+uma linha `(anexo: <caminho>)` por arquivo e as fotos como imagem, ajustadas aos limites do modelo pelo processador
+Photon do pi-durable, o mesmo do `read`. Para guardar no Dropbox, o bot copia com o `bash`.
 
 ## Prompt e modelo
 
