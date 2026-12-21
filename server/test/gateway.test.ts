@@ -14,6 +14,7 @@ import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
 import { Gateway } from "../src/gateway.ts";
 import { generateKeyPair, Initiator, type KeyPair, type Transport } from "../src/noise.ts";
+import { pairingLink } from "../src/pairing.ts";
 
 const EMPTY = Buffer.alloc(0);
 const AT = "2026-12-19T22:30:15.123-03:00";
@@ -108,7 +109,7 @@ describe("gateway", () => {
 			chatlog,
 			key: server,
 			port: 0,
-			push: (message, devices) => pushed.push({ text: message.text, devices: devices.map((d) => d.label) }),
+			push: (message, devices) => pushed.push({ text: message.text, devices: devices.map((d) => d.id) }),
 			limits: { burst: 40, ackMs: 200 },
 		});
 	});
@@ -120,14 +121,27 @@ describe("gateway", () => {
 
 	const ana = generateKeyPair();
 	const bia = generateKeyPair();
+	/** A person's id as the protocol has it. */
+	const idOf = async (name: string) => String((await chatlog.person(name))!.id);
+	const deviceOf = async (key: KeyPair) => (await chatlog.devices()).find((d) => Buffer.from(d.public_key).equals(key.publicKey))!;
 
 	it("refuses an unknown device and a wrong code", async () => {
 		const stranger = generateKeyPair();
 		const c = await Client.connect(gateway.port, stranger, server.publicKey, { v: 1 });
 		assert.deepEqual(c.hello, { ok: false, error: "unknown_device" });
-		await chatlog.createPairingCode("ana");
+		await chatlog.createPairingCode();
 		const d = await Client.connect(gateway.port, stranger, server.publicKey, { v: 1, pair: "0000-0000" });
 		assert.deepEqual(d.hello, { ok: false, error: "bad_code" });
+	});
+
+	it("puts in the QR Code what the first connection needs", () => {
+		const link = new URL(pairingLink("wss://bot.example.com", server.publicKey, "1234-5678"));
+		assert.equal(`${link.protocol}//${link.host}`, "bot://pair");
+		assert.equal(link.searchParams.get("v"), "1");
+		assert.equal(link.searchParams.get("url"), "wss://bot.example.com");
+		assert.deepEqual(Buffer.from(link.searchParams.get("key")!, "base64url"), server.publicKey);
+		assert.doesNotMatch(link.searchParams.get("key")!, /[=+/]/);
+		assert.equal(link.searchParams.get("code"), "12345678");
 	});
 
 	it("refuses a client that does not know the server key", async () => {
@@ -139,10 +153,16 @@ describe("gateway", () => {
 	});
 
 	it("pairs, then the bot answers, and a reconnect syncs", async () => {
-		const code = await chatlog.createPairingCode("ana");
-		const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, pair: code, label: "Pixel da Ana" });
+		const code = await chatlog.createPairingCode();
+		// Someone new needs a name, and not the bot's; the code is still good after that.
+		for (const name of [undefined, " ", "Bot", "x".repeat(33), "a\u0000b"]) {
+			const refused = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, pair: code, name });
+			assert.deepEqual(refused.hello, { ok: false, error: "name" });
+		}
+		const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, pair: code, name: "  Ana  " });
 		assert.equal(c.hello.ok, true);
-		assert.equal(c.hello.person, "ana");
+		assert.equal(c.hello.person, await idOf("Ana"));
+		assert.deepEqual((await c.next((m) => m.type === "people")).people, [{ id: c.hello.person, name: "Ana" }]);
 		// The code is spent: the next device cannot use it.
 		const again = await Client.connect(gateway.port, generateKeyPair(), server.publicKey, { v: 1, pair: code });
 		assert.equal(again.hello.error, "bad_code");
@@ -170,28 +190,38 @@ describe("gateway", () => {
 		assert.equal(synced.seq, answer.seq);
 		assert.equal(synced.more, false);
 		d.close();
-		const acked = async () => (await chatlog.devices()).find((x) => x.label === "Pixel da Ana")!.acked_seq;
+		const acked = async () => (await deviceOf(ana)).acked_seq;
 		for (let i = 0; i < 50 && (await acked()) !== answer.seq; i++) await new Promise((resolve) => setTimeout(resolve, 20));
 		assert.equal(await acked(), answer.seq);
 	});
 
 	it("shares the chat with the other person, live, and by push when it does not arrive", async () => {
-		await chatlog.addPerson("bia");
-		const code = await chatlog.createPairingCode("bia");
-		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1, pair: code, label: "iPhone da Bia" });
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		await a.next((m) => m.type === "people");
+		// A name is someone's, whatever the case.
+		const taken = await Client.connect(gateway.port, bia, server.publicKey, { v: 1, pair: await chatlog.createPairingCode(), name: "ANA" });
+		assert.equal(taken.hello.error, "name");
+		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1, pair: await chatlog.createPairingCode(), name: "Bia" });
+		const everyone = [
+			{ id: await idOf("Ana"), name: "Ana" },
+			{ id: await idOf("Bia"), name: "Bia" },
+		];
+		// Ana learns that Bia joined.
+		assert.deepEqual((await a.next((m) => m.type === "people")).people, everyone);
+		assert.deepEqual((await b.next((m) => m.type === "people")).people, everyone);
+		const biaDevice = (await deviceOf(bia)).id;
 		faux.setResponses([fauxAssistantMessage("Na mesa."), fauxAssistantMessage("De nada."), fauxAssistantMessage("Que bom.")]);
 		a.send({ type: "send", id: "g1", text: "alguém viu a chave?", at: AT });
 		await a.next((m) => m.type === "ok");
 		const live = await b.next((m) => m.type === "msg" && m.id === "g1");
-		assert.equal(live.author, "ana");
+		assert.equal(live.author, await idOf("Ana"));
 		// Every message gets an answer, and both see it.
 		assert.equal((await b.next((m) => m.type === "msg" && m.author === "bot")).text, "Na mesa.");
 		assert.equal((await a.next((m) => m.type === "msg" && m.author === "bot")).text, "Na mesa.");
 		await core.harness.waitForIdle(BG);
 
 		// Connected but silent, like a phone that lost its signal: what it does not confirm in time goes by push.
-		const toBia = () => pushed.filter((p) => p.devices.includes("iPhone da Bia")).map((p) => p.text);
+		const toBia = () => pushed.filter((p) => p.devices.includes(biaDevice)).map((p) => p.text);
 		for (let i = 0; i < 100 && toBia().length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 20));
 		assert.deepEqual(toBia(), ["alguém viu a chave?", "Na mesa."]);
 		pushed.length = 0;
@@ -207,7 +237,7 @@ describe("gateway", () => {
 		a.send({ type: "send", id: "g2", text: "achei", at: AT });
 		await a.next((m) => m.type === "ok" && m.id === "g2");
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		assert.deepEqual(pushed[0], { text: "achei", devices: ["iPhone da Bia"] });
+		assert.deepEqual(pushed[0], { text: "achei", devices: [biaDevice] });
 		await core.harness.waitForIdle(BG);
 		a.close();
 	});
@@ -220,21 +250,65 @@ describe("gateway", () => {
 		a.send({ type: "instructions", version: 0, text: " Seja breve. " });
 		for (const c of [a, b]) {
 			const now = await c.next((m) => m.type === "instructions");
-			assert.deepEqual([now.version, now.text, now.person], [1, "Seja breve.", "ana"]);
+			assert.deepEqual([now.version, now.text, now.person], [1, "Seja breve.", await idOf("Ana")]);
 			assert.match(String(now.at), /Z$/);
 		}
 		for (const text of [undefined, 7, "x".repeat(8_001)]) {
 			a.send({ type: "instructions", version: 1, text });
 			assert.equal((await a.next((m) => m.type === "error")).error, "instructions");
 		}
-		// Bia still had the empty text open: saving over what she did not see is refused.
-		b.send({ type: "instructions", version: 0, text: "Seja prolixo." });
+		// Bia still had the empty text open: the bot joins her edit with Ana's, and saves it as its own.
+		let prompt = "";
+		faux.setResponses([
+			(context) => {
+				prompt = JSON.stringify(context.messages);
+				return fauxAssistantMessage(" Seja breve e use emojis. ");
+			},
+		]);
+		b.send({ type: "instructions", version: 0, text: "Use emojis." });
+		for (const c of [a, b]) {
+			const now = await c.next((m) => m.type === "instructions");
+			assert.deepEqual([now.version, now.text, now.person], [2, "Seja breve e use emojis.", "bot"]);
+		}
+		assert.match(prompt, /<partida>\\n\\n<\/partida>.*<salva_primeiro>\\nSeja breve\.\\n.*<chegou_por_ultimo>\\nUse emojis\.\\n/);
+		const measured = await chatlog.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM obs_requests WHERE purpose = 'instructions'");
+		assert.equal(measured?.n, 1);
+		// When the model fails, the old answer: a conflict, and nothing saved.
+		faux.setResponses([fauxAssistantMessage("", { stopReason: "error", errorMessage: "fora do ar" })]);
+		b.send({ type: "instructions", version: 1, text: "Fale em inglês." });
 		assert.equal((await b.next((m) => m.type === "error")).error, "conflict");
 		b.close();
 		const again = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
-		assert.equal((await again.next((m) => m.type === "instructions")).text, "Seja breve.");
+		assert.equal((await again.next((m) => m.type === "instructions")).text, "Seja breve e use emojis.");
 		again.close();
 		a.close();
+	});
+
+	it("lets a person change name, and pair another device as the same person", async () => {
+		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
+		for (const c of [a, b]) await c.next((m) => m.type === "people");
+		const anaId = await idOf("Ana");
+		for (const name of ["bia", "", 7]) {
+			a.send({ type: "name", name });
+			assert.equal((await a.next((m) => m.type === "error")).error, "name");
+		}
+		a.send({ type: "name", name: "Ana Paula" });
+		for (const c of [a, b])
+			assert.deepEqual(((await c.next((m) => m.type === "people")).people as unknown[])[0], { id: anaId, name: "Ana Paula" });
+
+		// A new phone: `bot pair "Ana Paula"` makes a code for her, and the name typed there is hers from then on.
+		const phone = generateKeyPair();
+		const code = await chatlog.createPairingCode(Number(anaId));
+		const p = await Client.connect(gateway.port, phone, server.publicKey, { v: 1, pair: code, name: "Ana" });
+		assert.equal(p.hello.person, anaId);
+		for (const c of [a, b, p])
+			assert.deepEqual(((await c.next((m) => m.type === "people")).people as unknown[])[0], { id: anaId, name: "Ana" });
+		// Old messages are hers, under the name she has now.
+		p.send({ type: "sync", after: 0 });
+		assert.equal((await p.next((m) => m.type === "msg" && m.id === "a1")).author, anaId);
+		await chatlog.revokeDevice((await deviceOf(phone)).id);
+		for (const c of [a, b, p]) c.close();
 	});
 
 	it("tells the app how much of the plan is used, on change and on connect", async () => {
@@ -288,11 +362,21 @@ describe("gateway", () => {
 		const open = await Gateway.start({ core, chatlog, key: server, port: 0, limits: { burst: 100_000 }, report: () => {} });
 		const c = await Client.connect(open.port, ana, server.publicKey, { v: 1 });
 		let round = 0;
-		const type = fc.constantFrom("ack", "sync", "instructions", "push", "send", "?", "__proto__");
+		const type = fc.constantFrom("ack", "sync", "instructions", "name", "push", "send", "?", "__proto__");
 		const field = fc.oneof(fc.jsonValue(), fc.constantFrom("", -1, 2 ** 53));
 		// No valid `send` here: it would ask the bot for an answer.
 		const message = fc.record(
-			{ type, id: field, version: field, seq: field, after: field, token: field, text: fc.constantFrom("", " ", null, 7) },
+			// No valid `name` either: the tests after this one know Ana by hers.
+			{
+				type,
+				id: field,
+				version: field,
+				seq: field,
+				after: field,
+				token: field,
+				text: fc.constantFrom("", " ", null, 7),
+				name: fc.constantFrom("", " ", null, 7, "Bot", "x".repeat(33)),
+			},
 			{ requiredKeys: [] },
 		);
 		try {
@@ -312,8 +396,7 @@ describe("gateway", () => {
 	});
 
 	it("closes a revoked device", async () => {
-		const device = (await chatlog.devices()).find((x) => x.label === "iPhone da Bia")!;
-		await chatlog.revokeDevice(device.id);
+		await chatlog.revokeDevice((await deviceOf(bia)).id);
 		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
 		assert.equal(b.hello.error, "unknown_device");
 	});

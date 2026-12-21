@@ -25,7 +25,7 @@ async function rig(name: string, options: { viewCapBytes?: number; compactor?: b
 	const path = join(dir, `${name}.sqlite`);
 	const db = await openDb(path);
 	const chatlog = new ChatLog(db);
-	await chatlog.addPerson("ana");
+	const ana = String((await chatlog.addPerson("ana"))?.id);
 	const faux = fauxProvider({ models: [{ id: "faux-1", contextWindow: 500_000 }] });
 	const models = createModels();
 	models.setProvider(faux.provider);
@@ -49,7 +49,7 @@ async function rig(name: string, options: { viewCapBytes?: number; compactor?: b
 	const say = async (text: string) => {
 		const { message } = await chatlog.append({
 			id: `${name}-${++n}`,
-			author: "ana",
+			author: ana,
 			text,
 			ts: Date.now(),
 		});

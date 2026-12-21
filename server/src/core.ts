@@ -146,7 +146,26 @@ export class Core {
 		const tree = new MemoryTree(db);
 		await tree.init();
 		const compactor = new Compactor(models, options.compactorModel, report);
-		const instructions = new Instructions(db);
+		// Joins two edits of the instructions made at the same time, with the bot's model.
+		const instructions = new Instructions(db, async (prompt) => {
+			const chosen = models.getModel(model.provider, model.modelId);
+			if (chosen === undefined) return undefined;
+			try {
+				const message = await models.completeSimple(chosen, { messages: [{ role: "user", content: prompt, timestamp: now() }] });
+				await obs.request("instructions", message, undefined);
+				if (message.stopReason === "error" || message.stopReason === "aborted") {
+					report(`instructions: ${message.stopReason} ${message.errorMessage ?? ""}`);
+					return undefined;
+				}
+				return message.content
+					.filter((b) => b.type === "text")
+					.map((b) => (b as { text: string }).text)
+					.join("");
+			} catch (error) {
+				report("instructions: merge failed", error);
+				return undefined;
+			}
+		});
 
 		// Set once the Harness is open; tools, tasks and reminders run only after that.
 		let core: Core | undefined;
@@ -373,8 +392,10 @@ export class Core {
 
 	/** Hands a person's message, already in the log, to the conversation. Safe to repeat. */
 	async receive(message: ChatMessage): Promise<void> {
-		const data: ChatEntryData = { author: message.author, text: message.text, ts: message.ts, messageId: message.id };
-		const content = `[${message.author} · ${formatTime(message.ts, message.utc_offset)}] ${message.text}`;
+		// The model and the memory know people by the name they had when they wrote.
+		const author = await this.#chatlog.authorName(message.author);
+		const data: ChatEntryData = { author, text: message.text, ts: message.ts, messageId: message.id };
+		const content = `[${author} · ${formatTime(message.ts, message.utc_offset)}] ${message.text}`;
 		const submission = await this.conversation.submit(
 			{ type: "input", content, entry: { kind: CHAT_ENTRY, data }, requestId: message.id, whenBusy: "steer" },
 			CONTEXT,

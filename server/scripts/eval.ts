@@ -133,15 +133,15 @@ async function attempt(c: Case): Promise<string | undefined> {
 	const now = () => start + Date.now() - began;
 	const db = await openDb(join(dir, "bot.sqlite"));
 	const chatlog = new ChatLog(db);
-	await chatlog.addPerson("ana");
+	const ana = String((await chatlog.addPerson("ana"))?.id);
 	const { model, compactorModel, thinkingLevel } = config;
 	const core = await Core.open({ db, chatlog, models, model, compactorModel, thinkingLevel, now });
 	try {
-		await core.instructions.edit("ana", now(), () => c.instructions);
+		await core.instructions.edit(ana, now(), () => c.instructions);
 		for (const [i, text] of c.says.entries()) {
 			const { message } = await chatlog.append({
 				id: `m${i}`,
-				author: "ana",
+				author: ana,
 				text,
 				ts: now(),
 				utc_offset: c.clock,

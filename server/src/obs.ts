@@ -4,8 +4,8 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Db } from "./db.ts";
 
-/** `answer`: the bot's answers; `lines` and `merge`: the compactor's. */
-type Purpose = "answer" | "lines" | "merge";
+/** `answer`: the bot's answers; `lines` and `merge`: the compactor's; `instructions`: joining two edits of them. */
+type Purpose = "answer" | "lines" | "merge" | "instructions";
 
 /** The plan's use as the provider reports it, in percent of each window. */
 export type PlanLimits = {

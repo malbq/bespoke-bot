@@ -191,15 +191,18 @@ export class Gateway {
 			const now = Date.now();
 			this.#pairFailures = this.#pairFailures.filter((t) => now - t < 60_000);
 			if (this.#pairFailures.length >= this.#limits.pairFailuresPerMinute) return refuse("try_later");
-			device = await chatlog.pairDevice(code, remoteStatic, str(hello.label, 64) ?? "aparelho");
-			if (device === undefined) {
+			const paired = await chatlog.pairDevice(code, remoteStatic, typeof hello.name === "string" ? hello.name : undefined);
+			if (paired === "bad_code") {
 				this.#pairFailures.push(now);
 				this.#report(`gateway: failed pairing from ${remote}`);
-				return refuse("bad_code");
 			}
+			if (typeof paired === "string") return refuse(paired);
+			device = paired;
+			// Someone new, or a new name: the others learn it now, the new device in its greeting.
+			void this.#sendPeople(this.#sessions);
 		}
 		await chatlog.touchDevice(device.id);
-		const { message, transport } = answer({ ok: true, person: device.person, device: device.id });
+		const { message, transport } = answer({ ok: true, person: String(device.person), device: device.id });
 		ws.send(message);
 		return { ws, device, transport, tokens: this.#limits.burst, refilledAt: Date.now(), alive: true };
 	}
@@ -207,6 +210,7 @@ export class Gateway {
 	/** What the app shows besides the messages, as it is now. */
 	async #greet(session: Session) {
 		const { core } = this.#options;
+		await this.#sendPeople([session]);
 		this.#send(session, { type: "answering", on: core.answering });
 		const instructions = await core.instructions.current();
 		if (instructions !== undefined) this.#send(session, wireInstructions(instructions));
@@ -243,7 +247,7 @@ export class Gateway {
 			return this.#send(session, { type: "error", error: "json" });
 		}
 		const { chatlog, core } = this.#options;
-		const person = session.device.person;
+		const person = String(session.device.person);
 		switch (msg.type) {
 			case "send": {
 				const id = str(msg.id, 64);
@@ -282,9 +286,14 @@ export class Gateway {
 					return this.#send(session, { type: "error", error: "instructions" });
 				}
 				// The new version goes to every session, this one included.
-				const saved = await core.instructions.edit(person, Date.now(), (now) => (now.version === version ? text : undefined));
-				if (!saved) this.#send(session, { type: "error", error: "conflict" });
+				const result = await core.instructions.editFrom(person, Date.now(), version, text);
+				if (result === "conflict") this.#send(session, { type: "error", error: "conflict" });
 				return;
+			}
+			case "name": {
+				const renamed = typeof msg.name === "string" && (await chatlog.rename(session.device.person, msg.name));
+				if (!renamed) return this.#send(session, { type: "error", error: "name" });
+				return this.#sendPeople(this.#sessions);
 			}
 			case "push": {
 				const token = msg.token === null ? null : str(msg.token, 4096);
@@ -323,10 +332,19 @@ export class Gateway {
 		this.#options.chatlog
 			.devices()
 			.then((all) => {
-				const devices = all.filter((d) => d.revoked_at === null && d.person !== message.author && missed(d));
+				const devices = all.filter((d) => d.revoked_at === null && String(d.person) !== message.author && missed(d));
 				if (devices.length > 0) this.#options.push?.(message, devices);
 			})
 			.catch((error) => this.#report("gateway: push", error));
+	}
+
+	async #sendPeople(sessions: Iterable<Session>) {
+		try {
+			const people = (await this.#options.chatlog.people()).map((p) => ({ id: String(p.id), name: p.name }));
+			for (const session of sessions) this.#send(session, { type: "people", people });
+		} catch (error) {
+			this.#report("gateway: people", error);
+		}
 	}
 
 	async #sendPlan(sessions: Iterable<Session>) {

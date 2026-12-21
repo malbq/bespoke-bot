@@ -75,7 +75,7 @@ produção numa conta pessoal criada depois de 13/11/2023.
 - WebSocket para um hostname no Cloudflare Tunnel. A VM só faz conexões de saída.
 - Sem Cloudflare Access na frente. Há uma regra de rate limiting por IP. O Bot Fight Mode da zona segue ligado; se ele
   barrar o app, reavaliar.
-- O endereço não vai no código do app: a pessoa o informa no pareamento, junto com a chave pública do servidor.
+- O endereço não vai no código do app: vem no QR Code do pareamento, junto com a chave pública do servidor.
 - A Cloudflare fecha conexões de vez em quando. O app reconecta e pede o que falta a partir do último `seq` recebido
   (`after` no handshake ou `sync`).
 

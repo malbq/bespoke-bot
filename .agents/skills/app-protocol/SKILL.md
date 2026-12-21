@@ -1,6 +1,6 @@
 ---
 name: app-protocol
-description: Protocolo entre o app e o gateway da VM (Noise IK sobre WebSocket, handshake, pareamento, mensagens JSON, sync/ack, instruções do grupo, push, limites, códigos de fechamento). Use ao mexer em server/src/gateway.ts ou server/src/noise.ts, ao escrever o cliente do app ou ao depurar conexões.
+description: Protocolo entre o app e o gateway da VM (Noise IK sobre WebSocket, handshake, pareamento por QR Code, pessoas e nomes, mensagens JSON, sync/ack, instruções do grupo, push, limites, códigos de fechamento). Use ao mexer em server/src/gateway.ts ou server/src/noise.ts, ao escrever o cliente do app ou ao depurar conexões.
 ---
 
 # Protocolo app ↔ VM
@@ -19,22 +19,49 @@ completa. Código: `server/src/gateway.ts` (servidor), `server/src/noise.ts` (No
   (`test/noise.test.ts`, `test/fixtures/`). Casa com o noise-java do app. O `noise-handshake` da Holepunch não serve
   (só BLAKE2b).
 - Mensagem Noise de até 65535 bytes (`MAX_MESSAGE`), que também é o `maxPayload` do WebSocket.
-- Chave estática da VM: 32 bytes crus em `noise.key`, na pasta `BOT_DATA` (0600). A pública sai em `bot key` (o app precisa dela para o
-  IK). Aparelhos são identificados pela chave pública X25519 deles.
+- Chave estática da VM: 32 bytes crus em `noise.key`, na pasta `BOT_DATA` (0600). A pública vai no QR Code de
+  pareamento (o app precisa dela para o IK). Aparelhos são identificados pela chave pública X25519 deles.
+
+## Pareamento
+
+`bot pair` mostra no terminal da VM um QR Code com tudo o que o app precisa para a primeira conexão:
+
+```
+bot://pair?v=1&url=wss%3A%2F%2F<endereço público>&key=<chave pública da VM>&code=12345678
+```
+
+- `url`: o WebSocket de fora (`BOT_PUBLIC_URL`), codificado como parâmetro de URL.
+- `key`: os 32 bytes da chave pública Noise da VM em base64url, sem `=`.
+- `code`: o código de uso único, só os 8 dígitos. Vale 10 minutos; só o hash é gravado.
+- `v`: a versão do formato. O app recusa um QR de outra versão.
+
+`bot pair` sem argumento é para alguém novo: a pessoa é criada com o nome que escreveu no app. `bot pair <nome ou id>`
+é para outro aparelho de quem já está no chat (celular novo, app reinstalado): o aparelho entra como a mesma pessoa,
+com as mensagens dela, e o nome escrito no app passa a ser o dela.
+
+## Pessoas e nomes
+
+- Cada pessoa tem um id fixo, que a VM manda como texto (`"1"`). É ele que vai em `author`, em `person` das instruções
+  e no `Welcome`. O nome é só o que o app mostra: muda quando a pessoa quer, e o app mostra o nome atual também nas
+  mensagens antigas.
+- Nome: de 1 a 32 caracteres, sem caracteres de controle, espaços repetidos viram um só. Único no chat, sem
+  diferenciar maiúsculas (o modelo precisa saber quem disse o quê). `bot` é do agente.
+- O modelo e a memória veem o nome que a pessoa tinha quando escreveu.
 
 ## Handshake
 
-msg1 (app → VM), payload JSON: `{ v: 1, pair?, label? }`
+msg1 (app → VM), payload JSON: `{ v: 1, pair?, name? }`
 
-- `pair`: código de pareamento de 8 dígitos (gerado por `bot pair <pessoa>`, vale 10 min, uso único; só o hash é
-  gravado). Com código válido, a chave do aparelho fica registrada para a pessoa; `label` nomeia o aparelho.
-- Sem `pair`, a chave precisa já estar registrada e não revogada.
+- `pair`: o código do QR, só na primeira conexão. Com código válido, a chave do aparelho fica registrada para a pessoa.
+- `name`: o nome que a pessoa escreveu. Com um código para alguém novo, é obrigatório e cria a pessoa; com um código
+  de quem já está no chat, troca o nome dela.
+- Sem `pair`, a chave precisa já estar registrada e não revogada; `name` é ignorado.
 
 msg2 (VM → app):
 
 - `{ ok: true, person, device }`
-- `{ ok: false, error }`, com `error` igual a `version`, `unknown_device`, `bad_code` ou `try_later`, e o socket
-  fecha com 4001.
+- `{ ok: false, error }`, com `error` igual a `version`, `unknown_device`, `bad_code`, `name` (nome inválido ou de
+  outra pessoa; o código continua valendo) ou `try_later`, e o socket fecha com 4001.
 
 ## Mensagens depois do handshake
 
@@ -50,20 +77,25 @@ App → VM:
   hora da mensagem (`ts`) é a do relógio dela.
 - `ack { seq }`: o aparelho guardou tudo até `seq`. O que ele não confirma em 10 s vai por push.
 - `instructions { version, text }`: troca as instruções do grupo, até 8000 caracteres; vazio apaga. `version` é a versão
-  que a pessoa abriu para editar (0 se não havia). A VM devolve a nova a todos, inclusive a quem mandou; se outra foi
-  gravada nesse meio-tempo, recusa com `conflict`, e o app mostra a atual antes de a pessoa salvar de novo.
+  que a pessoa abriu para editar (0 se não havia). A VM devolve a nova a todos, inclusive a quem mandou. Se outra foi
+  gravada nesse meio-tempo, o modelo junta as duas edições (a partir da versão aberta) e a VM grava o resultado como
+  versão do bot (`person: "bot"`); é assim que o app sabe que o bot juntou. Só se o modelo falhar vem `conflict`, e o
+  app mostra a atual antes de a pessoa salvar de novo.
+- `name { name }`: troca o nome da pessoa; todos recebem o `people` novo.
 - `push { token }`: token do FCM do aparelho.
 
 VM → app:
 
+- `people { people: [{ id, name }] }`: todas as pessoas do chat. Vem depois do handshake e quando alguém entra ou
+  troca de nome.
 - `ok { id, seq }`: o `send` foi gravado com esse `seq`.
-- `msg { seq, id, author, text, ts }`: o autor `bot` é o agente. Ids do bot: `bot:<entryId>` (resposta),
+- `msg { seq, id, author, text, ts }`: `author` é o id de uma pessoa, ou `bot`, o agente. Ids do bot: `bot:<entryId>` (resposta),
   `lembrete:<id>` e `falha:<msgId>` (aviso de falha). Com `cut: true`, o texto não coube no frame e foi cortado.
 - `synced { seq, more }`: fim de uma página de sync; com `more`, pedir de novo.
 - `answering { on }`: o bot está trabalhando numa resposta, ou parou. Segue o trabalho real, com ferramentas e novas
   tentativas, inclusive o retomado depois de um reinício. Vem depois do handshake e quando muda; `on: false` chega
   depois da resposta. Sem conexão, o app trata como parado.
-- `instructions { version, text, person, at }`: as instruções do grupo, quem escreveu (`bot` se foi ele) e quando. Vem
+- `instructions { version, text, person, at }`: as instruções do grupo, quem escreveu (o id da pessoa, ou `bot`) e quando. Vem
   depois do handshake, se alguém já escreveu, e quando muda.
 - `plan { at, name, windows: [{ minutes, percent, resetAt }] }`: uso da assinatura do ChatGPT, hoje numa janela de 5 h
   e numa de 7 dias. Vem depois do handshake e quando muda. Vale para o instante `at`, o da última resposta do modelo;
@@ -73,7 +105,9 @@ VM → app:
   - `id`: sem id, ou id já usado por outra pessoa;
   - `text`: vazio ou longo demais;
   - `at`: sem hora, ou hora sem deslocamento;
-  - `instructions`: texto longo demais, ou sem versão; `conflict`: as instruções mudaram desde a versão editada.
+  - `instructions`: texto longo demais, ou sem versão; `conflict`: as instruções mudaram desde a versão editada e o
+    modelo não conseguiu juntar;
+  - `name`: nome inválido ou de outra pessoa.
 
 `seq` só cresce, e o app deduplica por ele. Uma mensagem ao vivo pode chegar antes do fim do `sync`: o app só avança o
 "último `seq` que eu tenho" (o que vai no `ack` e no próximo `sync`) quando chega um `synced` sem `more`; dali em diante,

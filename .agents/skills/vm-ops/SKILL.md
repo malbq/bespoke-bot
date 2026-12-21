@@ -1,6 +1,6 @@
 ---
 name: vm-ops
-description: Operação da VM `bot` (acesso, o que está instalado), o serviço do bot em produção, o deploy e os testes na mesma máquina, o CLI `bot` (login, pareamento, aparelhos, chave), variáveis de ambiente e caminhos de dados. Use ao instalar, configurar, rodar ou depurar o serviço, ou ao mexer em server/src/main.ts, cli.ts, config.ts, credentials.ts, keys.ts ou models.ts.
+description: Operação da VM `bot` (acesso, o que está instalado), o serviço do bot em produção, o deploy e os testes na mesma máquina, o CLI `bot` (login, pareamento, aparelhos), variáveis de ambiente e caminhos de dados. Use ao instalar, configurar, rodar ou depurar o serviço, ou ao mexer em server/src/main.ts, cli.ts, config.ts, credentials.ts, keys.ts ou models.ts.
 ---
 
 # Operação da VM e do serviço
@@ -33,11 +33,12 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   mão. Abre o mesmo SQLite, nunca o Harness. Comandos em inglês, saída em português:
   - `login`: login do ChatGPT por device code (provider `openai-codex`);
   - `logout`;
-  - `pair <pessoa>`: código de pareamento de 8 dígitos, válido por 10 min;
-  - `devices`;
+  - `pair [pessoa]`: QR Code de pareamento (formato na skill `app-protocol`), com um código de 8 dígitos válido por
+    10 min. Sem argumento, para alguém novo; com nome ou id, para outro aparelho da pessoa. Desenha o QR com o
+    `qrencode` (apt) e precisa de `BOT_PUBLIC_URL`; sem eles, mostra o link ou só o código;
+  - `devices`: pessoas, com id e nome, e os aparelhos de cada uma;
   - `revoke <id>`: o gateway derruba a conexão no próximo ping;
   - `stats [dias]`: medidas dos últimos dias (padrão 7); ver "Observabilidade" na skill `backend-core`;
-  - `key`: chave pública Noise da VM, para o app;
   - `help`.
 
 ## Configuração (`src/config.ts`)
@@ -51,6 +52,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | `BOT_THINKING` | medium |
 | `BOT_FILES` | nenhuma; em produção, `/var/lib/dropbox/Dropbox` |
 | `BOT_FILES_USER` | nenhum; em produção, `botfiles` |
+| `BOT_PUBLIC_URL` | nenhum; em produção, `wss://` e o hostname do túnel |
 
 ## Credenciais e chave
 
@@ -128,4 +130,4 @@ Falta o backup diário para fora da VM; as cópias do deploy ficam no mesmo disc
 `server/scripts/chat.ts` fala o protocolo do app, com uma chave por pessoa ao lado do banco. Use com um serviço de
 desenvolvimento, com `BOT_DATA` e `BOT_LISTEN` numa pasta e numa porta temporárias:
 Com `BOT_URL=wss://…`, o cliente conecta
-pelo endereço público. `npm start`, `npm run cli -- pair ana`, `npm run chat -- ana <código>`. Pare só o processo que você subiu, pelo PID.
+pelo endereço público. `npm start`, `npm run cli -- pair`, `npm run chat -- ana <código>`. Pare só o processo que você subiu, pelo PID.

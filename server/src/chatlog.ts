@@ -1,28 +1,39 @@
 // The chat's log, its people and their devices. Only the gateway, the core and the CLI write here.
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import type { Db } from "./db.ts";
+import type { Db, Sql } from "./db.ts";
 
 export const BOT = "bot";
+
+/** The id stays; the name is what the person chose in the app, and can change. */
+type Person = { id: number; name: string };
 
 export type ChatMessage = {
 	seq: number;
 	id: string;
-	author: string;
 	text: string;
 	ts: number;
+	/** A person's id, or `bot`. */
+	author: string;
 	/** Minutes from UTC on the clock of who wrote it; null for the bot. */
 	utc_offset: number | null;
 	submitted: number;
 };
 export type Device = {
 	id: string;
-	person: string;
-	label: string;
+	person: number;
 	public_key: Uint8Array;
 	fcm_token: string | null;
 	acked_seq: number;
 	revoked_at: number | null;
 };
+
+/** A name as the app shows it: spaces collapsed, 1 to 32 characters, no control characters, not the bot's. */
+function cleanName(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const name = value.replace(/\s+/gu, " ").trim();
+	if ([...name].length > 32 || name === "" || /\p{C}/u.test(name) || name.toLowerCase() === BOT) return undefined;
+	return name;
+}
 
 const hashCode = (code: string) => createHash("sha256").update(code.replace(/\D/g, "")).digest("hex");
 
@@ -32,12 +43,35 @@ export class ChatLog {
 		this.db = db;
 	}
 
-	async addPerson(name: string) {
-		if (!/^[\p{L}\p{N}_-]{1,32}$/u.test(name) || name === BOT) throw new Error(`invalid name: ${name}`);
-		await this.db.run("INSERT OR IGNORE INTO chat_people (name, created_at) VALUES (?, ?)", name, Date.now());
+	/** Names are unique, ignoring case, so the bot can tell who said what; a taken or invalid one is undefined. */
+	async addPerson(name: string, db: Sql = this.db): Promise<Person | undefined> {
+		const clean = cleanName(name);
+		if (clean === undefined || (await this.#taken(db, clean))) return undefined;
+		await db.run("INSERT INTO chat_people (name, created_at) VALUES (?, ?)", clean, Date.now());
+		return db.get<Person>("SELECT id, name FROM chat_people WHERE name = ?", clean);
+	}
+	/** False when the name is invalid or someone else has it. */
+	async rename(id: number, name: string, db: Sql = this.db) {
+		const clean = cleanName(name);
+		if (clean === undefined || (await this.#taken(db, clean, id))) return false;
+		return (await db.runCounted("UPDATE chat_people SET name = ? WHERE id = ?", clean, id)) > 0;
+	}
+	async #taken(db: Sql, name: string, except?: number) {
+		return (await db.get("SELECT 1 FROM chat_people WHERE name = ? AND id IS NOT ?", name, except ?? null)) !== undefined;
 	}
 	people() {
-		return this.db.all<{ name: string }>("SELECT name FROM chat_people ORDER BY created_at");
+		return this.db.all<Person>("SELECT id, name FROM chat_people ORDER BY id");
+	}
+	/** A person by id, or by name ignoring case. */
+	person(which: number | string) {
+		return typeof which === "number"
+			? this.db.get<Person>("SELECT id, name FROM chat_people WHERE id = ?", which)
+			: this.db.get<Person>("SELECT id, name FROM chat_people WHERE name = ?", which);
+	}
+	/** The name a message's author has now: the bot's, a person's, or the id if the person is gone. */
+	async authorName(author: string) {
+		if (author === BOT) return BOT;
+		return (await this.person(Number(author)))?.name ?? author;
 	}
 
 	/** The UTC offset of the last message from a person: the clock of whoever is asking. */
@@ -49,48 +83,47 @@ export class ChatLog {
 		return last?.utc_offset ?? null;
 	}
 
-	/** A one-time code of 8 digits, valid for `ttlMs`. Only its hash is stored. */
-	async createPairingCode(person: string, ttlMs = 10 * 60_000) {
-		await this.addPerson(person);
+	/** A one-time code of 8 digits, valid for `ttlMs`, for a new device of `person`, or without one for someone new,
+	 * named in the app. Only its hash is stored. */
+	async createPairingCode(person?: number, ttlMs = 10 * 60_000) {
 		const code = String(randomInt(0, 100_000_000)).padStart(8, "0");
 		await this.db.run(
 			"INSERT INTO chat_pairing_codes (code_hash, person, expires_at) VALUES (?, ?, ?)",
 			hashCode(code),
-			person,
+			person ?? null,
 			Date.now() + ttlMs,
 		);
 		return `${code.slice(0, 4)}-${code.slice(4)}`;
 	}
 
-	/** Uses the code and registers the device in one transaction; undefined when the code is wrong, used or expired. */
-	async pairDevice(code: string, publicKey: Uint8Array, label: string): Promise<Device | undefined> {
+	/** Uses the code and registers the device in one transaction. `name`: the one typed in the app; it names the new
+	 * person, or renames the one the code is for. Nothing is written on an error: `bad_code` (wrong, used or expired)
+	 * or `name` (invalid or someone else's). */
+	async pairDevice(code: string, publicKey: Uint8Array, name: string | undefined): Promise<Device | "bad_code" | "name"> {
 		return this.db.transaction(async (tx) => {
-			const row = await tx.get<{ person: string; expires_at: number; used_at: number | null }>(
+			const row = await tx.get<{ person: number | null; expires_at: number; used_at: number | null }>(
 				"SELECT person, expires_at, used_at FROM chat_pairing_codes WHERE code_hash = ?",
 				hashCode(code),
 			);
-			if (row === undefined || row.used_at !== null || row.expires_at < Date.now()) return undefined;
+			if (row === undefined || row.used_at !== null || row.expires_at < Date.now()) return "bad_code";
+			let person = row.person;
+			if (person === null) {
+				const added = name === undefined ? undefined : await this.addPerson(name, tx);
+				if (added === undefined) return "name";
+				person = added.id;
+			} else if (name !== undefined && !(await this.rename(person, name, tx))) return "name";
 			await tx.run("UPDATE chat_pairing_codes SET used_at = ? WHERE code_hash = ?", Date.now(), hashCode(code));
 			const existing = await tx.get<Device>("SELECT * FROM chat_devices WHERE public_key = ?", publicKey);
 			if (existing !== undefined) {
-				// Re-pairing a revoked key gives it back to the person who holds the new code.
-				await tx.run("UPDATE chat_devices SET person = ?, label = ?, revoked_at = NULL WHERE id = ?", row.person, label, existing.id);
-				return { ...existing, person: row.person, label, revoked_at: null };
+				// Re-pairing a revoked key gives it back to the person the new code is for.
+				await tx.run("UPDATE chat_devices SET person = ?, revoked_at = NULL WHERE id = ?", person, existing.id);
+				return { ...existing, person, revoked_at: null };
 			}
-			const device = {
-				id: randomUUID(),
-				person: row.person,
-				label: label.slice(0, 64) || "aparelho",
-				public_key: publicKey,
-				fcm_token: null,
-				acked_seq: 0,
-				revoked_at: null,
-			};
+			const device = { id: randomUUID(), person, public_key: publicKey, fcm_token: null, acked_seq: 0, revoked_at: null };
 			await tx.run(
-				"INSERT INTO chat_devices (id, person, label, public_key, created_at) VALUES (?, ?, ?, ?, ?)",
+				"INSERT INTO chat_devices (id, person, public_key, created_at) VALUES (?, ?, ?, ?)",
 				device.id,
-				device.person,
-				device.label,
+				person,
 				publicKey,
 				Date.now(),
 			);
@@ -101,7 +134,7 @@ export class ChatLog {
 		return this.db.get<Device>("SELECT * FROM chat_devices WHERE public_key = ? AND revoked_at IS NULL", publicKey);
 	}
 	devices() {
-		return this.db.all<Device & { last_seen_at: number | null }>("SELECT * FROM chat_devices ORDER BY created_at");
+		return this.db.all<Device & { created_at: number; last_seen_at: number | null }>("SELECT * FROM chat_devices ORDER BY created_at");
 	}
 	async revokeDevice(id: string) {
 		return (await this.db.runCounted("UPDATE chat_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", Date.now(), id)) > 0;

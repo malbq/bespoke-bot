@@ -35,7 +35,8 @@ try {
 		});
 		setTimeout(() => reject(new Error("no answer in 120 s")), 120_000).unref();
 	});
-	const { message } = await chatlog.append({ id: "live-test", author: "teste", text, ts: started });
+	const tester = String((await chatlog.addPerson("teste"))?.id);
+	const { message } = await chatlog.append({ id: "live-test", author: tester, text, ts: started });
 	await core.receive(message);
 	const reply = await answer;
 	console.log(`${config.model.modelId}, ${((Date.now() - started) / 1000).toFixed(1)} s: ${reply.text}`);

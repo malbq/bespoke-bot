@@ -59,7 +59,9 @@ async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRece
 }
 
 let ids = 0;
-async function say(r: Rig, author: string, text: string, ts = Date.now()) {
+/** A message of the person with this name, in the log. */
+async function say(r: Rig, name: string, text: string, ts = Date.now()) {
+	const author = String((await r.chatlog.person(name))?.id);
 	return (await r.chatlog.append({ id: `m${++ids}`, author, text, ts })).message;
 }
 
@@ -238,7 +240,7 @@ describe("core", () => {
 			}),
 			fauxAssistantMessage("Pronto."),
 		]);
-		const asked = { id: "relogio", author: "ana", text: "me lembra às 9h" };
+		const asked = { id: "relogio", author: String((await r.chatlog.person("ana"))?.id), text: "me lembra às 9h" };
 		await r.core.receive((await r.chatlog.append({ ...asked, ts: Date.UTC(2026, 11, 20, 1, 30), utc_offset: -180 })).message);
 		await until(async () => ((await botMessages(r)).some((m) => m.text === "Pronto.") ? true : undefined));
 		assert.match(prompt, /\[ana · 2026-12-19T22:30-03:00\] me lembra/);

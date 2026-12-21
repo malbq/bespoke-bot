@@ -15,6 +15,8 @@ type Config = {
 	files?: string;
 	/** The Linux user the file tools run as, through sudo; it can read the files, not the bot's data. */
 	filesUser?: string;
+	/** The address apps connect to, from outside (wss://…); it goes in the pairing QR Code. */
+	publicUrl?: string;
 };
 
 function modelRef(value: string, fallback: string): ModelRef {
@@ -39,5 +41,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		thinkingLevel: thinking as Config["thinkingLevel"],
 		files: env.BOT_FILES || undefined,
 		filesUser: env.BOT_FILES_USER || undefined,
+		publicUrl: env.BOT_PUBLIC_URL || undefined,
 	};
 }

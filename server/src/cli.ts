@@ -1,21 +1,23 @@
 #!/usr/bin/env node
 // The `bot` command, for the person who runs the VM. It opens the same files as the service, never the Harness.
+import { spawnSync } from "node:child_process";
 import { ChatLog } from "./chatlog.ts";
 import { loadConfig } from "./config.ts";
 import { openDb } from "./db.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
+import { pairingLink } from "./pairing.ts";
 import { stats } from "./stats.ts";
 import { formatTime } from "./time.ts";
 
 const USAGE = `uso: bot <comando>
   login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
   logout             apaga o login do ChatGPT
-  pair <pessoa>      cria um código de pareamento de 10 minutos para um aparelho da pessoa
-  devices            lista os aparelhos pareados
+  pair [pessoa]      mostra o QR Code de pareamento, que vale 10 minutos e uma vez: para alguém novo, que escreve o
+                     nome no app, ou para outro aparelho da pessoa (nome ou id)
+  devices            lista as pessoas e os aparelhos pareados
   revoke <id>        revoga um aparelho
   stats [dias]       mostra uso, custo, cache, tempos, compactações e erros (padrão: 7 dias)
-  key                mostra a chave pública da VM (vai no app)
   help               mostra esta ajuda`;
 
 const config = loadConfig();
@@ -63,19 +65,34 @@ switch (command) {
 		console.log("Login apagado.");
 		break;
 	case "pair": {
-		const person = args[0];
-		if (!person) throw new Error("uso: bot pair <pessoa>");
-		const code = await withChatLog((chatlog) => chatlog.createPairingCode(person.toLowerCase()));
-		console.log(`Código para ${person.toLowerCase()}: ${code} (vale 10 minutos, uma vez)`);
+		const which = args.join(" ");
+		const { code, name } = await withChatLog(async (chatlog) => {
+			if (which === "") return { code: await chatlog.createPairingCode(), name: undefined };
+			const person = await chatlog.person(/^\d+$/.test(which) ? Number(which) : which);
+			if (person === undefined) throw new Error(`ninguém se chama ${which}; veja bot devices`);
+			return { code: await chatlog.createPairingCode(person.id), name: person.name };
+		});
+		console.log(name === undefined ? "Para alguém novo, que escreve o nome no app:" : `Para outro aparelho de ${name}:`);
+		if (config.publicUrl === undefined) console.log("(sem BOT_PUBLIC_URL, não há QR Code; o código serve ao npm run chat)");
+		else {
+			const link = pairingLink(config.publicUrl, loadKey(config.keyPath, true).publicKey, code);
+			const qr = spawnSync("qrencode", ["-t", "ANSIUTF8", "-m", "2", link], { encoding: "utf8" });
+			console.log(qr.status === 0 ? qr.stdout : `(sem o qrencode, não há QR Code: apt install qrencode)\n${link}`);
+		}
+		console.log(`Código: ${code}. Vale 10 minutos, uma vez.`);
 		break;
 	}
 	case "devices":
 		await withChatLog(async (chatlog) => {
+			const people = new Map((await chatlog.people()).map((p) => [p.id, p.name]));
 			const devices = await chatlog.devices();
-			if (devices.length === 0) return console.log("Nenhum aparelho pareado.");
-			for (const d of devices) {
-				const state = d.revoked_at === null ? "ativo" : `revogado ${when(d.revoked_at)}`;
-				console.log(`${d.id}  ${d.person.padEnd(12)} ${d.label.padEnd(24)} visto ${when(d.last_seen_at)}  ${state}`);
+			if (people.size === 0) return console.log("Ninguém pareado.");
+			for (const [id, name] of people) {
+				console.log(`${id}  ${name}`);
+				for (const d of devices.filter((d) => d.person === id)) {
+					const state = d.revoked_at === null ? "ativo" : `revogado ${when(d.revoked_at)}`;
+					console.log(`    aparelho ${d.id}  pareado ${when(d.created_at)}  visto ${when(d.last_seen_at)}  ${state}`);
+				}
 			}
 		});
 		break;
@@ -95,12 +112,6 @@ switch (command) {
 		} finally {
 			await db.close();
 		}
-		break;
-	}
-	case "key": {
-		const key = loadKey(config.keyPath, true);
-		console.log(`base64: ${key.publicKey.toString("base64")}`);
-		console.log(`hex:    ${key.publicKey.toString("hex")}`);
 		break;
 	}
 	default:

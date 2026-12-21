@@ -1,15 +1,16 @@
 // The messages between the app and the VM, the one definition both sides follow. The handshake and the rules around
 // them are in the app-protocol skill; a test keeps its list in step with these types.
 
-/** Noise msg1, app → VM. */
-export type Hello = { v: 1; pair?: string; label?: string };
+/** Noise msg1, app → VM. `pair`: the code from the QR, on the first connection only. `name`: what the person typed;
+ * with `pair`, it names the new person, or renames the one the code is for. */
+export type Hello = { v: 1; pair?: string; name?: string };
 
 /** ISO 8601 with `Z` or an offset, like 2026-12-19T22:30:15.123-03:00. The VM always sends `Z`. */
 export type Instant = string;
 
-/** Noise msg2, VM → app. A refusal is followed by close 4001. */
+/** Noise msg2, VM → app. A refusal is followed by close 4001. `name`: the name is invalid or someone else's. */
 export type Welcome =
-	{ ok: true; person: string; device: string } | { ok: false; error: "version" | "unknown_device" | "bad_code" | "try_later" };
+	{ ok: true; person: string; device: string } | { ok: false; error: "version" | "unknown_device" | "bad_code" | "name" | "try_later" };
 
 export type ClientMessage =
 	/** `id` comes from the app, so a resend is not a second message. `at`: the device's clock, with its offset, which
@@ -20,21 +21,27 @@ export type ClientMessage =
 	/** Asks for what came after `after`, the last seq the app has: the first thing to send on a connection. */
 	| { type: "sync"; after: number }
 	/** Replaces the group's instructions to the bot; empty clears them. `version`: the one it was edited from, 0 when
-	 * there was none. If another was saved meanwhile, by a person or the bot, the answer is the error `conflict`. */
+	 * there was none. If another was saved meanwhile, by a person or the bot, the bot joins the two and saves the result
+	 * as its own; the error `conflict` only when it could not. */
 	| { type: "instructions"; version: number; text: string }
+	/** Changes the person's name; everyone gets the new `people`. The error `name`: invalid or someone else's. */
+	| { type: "name"; name: string }
 	| { type: "push"; token: string | null };
 
 export type ServerMessage =
 	| { type: "ok"; id: string; seq: number }
+	/** Everyone in the chat, after the handshake and when someone joins or changes name. Authors are these ids, or
+	 * `bot`; the app shows each with the name the person has now. */
+	| { type: "people"; people: { id: string; name: string }[] }
 	/** Can arrive twice (a sync racing a live message): the app keeps them by seq. `cut`: too big for a frame. */
 	| { type: "msg"; seq: number; id: string; author: string; text: string; ts: Instant; cut?: true }
 	| { type: "synced"; seq: number; more: boolean }
 	/** The bot is working on an answer, or stopped. After the handshake and when it changes; off comes after the answer. */
 	| { type: "answering"; on: boolean }
-	/** The group's instructions and who wrote them (a person, or `bot`), after the handshake (if anyone ever did) and when they change. */
+	/** The group's instructions and who wrote them (a person's id, or `bot`), after the handshake (if anyone ever did) and when they change. */
 	| { type: "instructions"; version: number; text: string; person: string; at: Instant }
 	/** Use of the ChatGPT plan as of the bot's last request (`at`), after the handshake and when it changes. */
 	| { type: "plan"; at: Instant; name: string | null; windows: PlanWindow[] }
-	| { type: "error"; id?: string; error: "json" | "type" | "id" | "text" | "at" | "instructions" | "conflict" };
+	| { type: "error"; id?: string; error: "json" | "type" | "id" | "text" | "at" | "instructions" | "conflict" | "name" };
 
 type PlanWindow = { minutes: number; percent: number; resetAt: Instant };

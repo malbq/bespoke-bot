@@ -3,16 +3,19 @@
 import { type NodeSqliteDatabase, openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 export type Db = NodeSqliteDatabase;
+/** The database or a transaction on it. */
+export type Sql = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const SCHEMA = `
+-- A person keeps the id; the name is what the app shows, and the person changes it.
 CREATE TABLE IF NOT EXISTS chat_people (
-	name TEXT PRIMARY KEY,
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL UNIQUE COLLATE NOCASE,
 	created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS chat_devices (
 	id TEXT PRIMARY KEY,
-	person TEXT NOT NULL REFERENCES chat_people(name),
-	label TEXT NOT NULL,
+	person INTEGER NOT NULL REFERENCES chat_people(id),
 	public_key BLOB NOT NULL UNIQUE,
 	fcm_token TEXT,
 	acked_seq INTEGER NOT NULL DEFAULT 0,
@@ -22,7 +25,7 @@ CREATE TABLE IF NOT EXISTS chat_devices (
 );
 CREATE TABLE IF NOT EXISTS chat_pairing_codes (
 	code_hash TEXT PRIMARY KEY,
-	person TEXT NOT NULL,
+	person INTEGER,              -- null: the device brings a new person, named in the app
 	expires_at INTEGER NOT NULL,
 	used_at INTEGER
 );
@@ -30,7 +33,7 @@ CREATE TABLE IF NOT EXISTS chat_pairing_codes (
 CREATE TABLE IF NOT EXISTS chat_messages (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
 	id TEXT NOT NULL UNIQUE,
-	author TEXT NOT NULL,
+	author TEXT NOT NULL,        -- a person's id, or 'bot'
 	text TEXT NOT NULL,
 	ts INTEGER NOT NULL,
 	submitted INTEGER NOT NULL DEFAULT 0,
@@ -50,7 +53,7 @@ CREATE INDEX IF NOT EXISTS chat_reminders_pending ON chat_reminders(at) WHERE st
 CREATE TABLE IF NOT EXISTS chat_instructions (
 	id INTEGER PRIMARY KEY,
 	text TEXT NOT NULL,
-	person TEXT NOT NULL,
+	person TEXT NOT NULL,        -- a person's id, or 'bot'
 	ts INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_pending ON chat_messages(submitted) WHERE submitted = 0;
@@ -124,6 +127,10 @@ CREATE TABLE IF NOT EXISTS obs_limits (
 
 export async function openDb(path: string): Promise<Db> {
 	const db = await openNodeSqliteDatabase(path);
+	// People were once keyed by name. That was before any real use, so those people, devices and codes just go.
+	if (await db.get("SELECT 1 FROM pragma_table_info('chat_people') WHERE name = 'name' AND pk = 1")) {
+		await db.exec("DROP TABLE chat_devices; DROP TABLE chat_pairing_codes; DROP TABLE chat_people;");
+	}
 	await db.exec(SCHEMA);
 	// From the short time when notes were apart from the instructions.
 	await db.exec("DROP TABLE IF EXISTS chat_notes");

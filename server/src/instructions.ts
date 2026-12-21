@@ -12,12 +12,18 @@ export const INSTRUCTIONS_CHARS = 8_000;
 /** One version of the text. `person` wrote it, or the bot. */
 export type InstructionsVersion = { version: number; text: string; person: string; ts: number };
 
+/** Asks the model; the answer's text, or undefined when the request failed. */
+type Ask = (prompt: string) => Promise<string | undefined>;
+
 export class Instructions {
 	readonly #db: Db;
+	readonly #ask: Ask | undefined;
 	readonly #listeners = new Set<(current: InstructionsVersion) => void>();
 
-	constructor(db: Db) {
+	/** Without `ask`, an edit made from an old version is refused instead of merged. */
+	constructor(db: Db, ask?: Ask) {
 		this.#db = db;
+		this.#ask = ask;
 	}
 
 	/** The version in force; undefined when nobody ever wrote one. */
@@ -46,11 +52,44 @@ export class Instructions {
 		return true;
 	}
 
+	/**
+	 * A person's text, edited from `version`. If someone saved another version meanwhile, the model joins the two
+	 * edits and the result is saved as the bot's. `conflict` when it could not.
+	 */
+	async editFrom(person: string, ts: number, version: number, text: string): Promise<"saved" | "merged" | "conflict"> {
+		if (await this.edit(person, ts, (now) => (now.version === version ? text : undefined))) return "saved";
+		const base =
+			version === 0 ? "" : (await this.#db.get<{ text: string }>("SELECT text FROM chat_instructions WHERE id = ?", version))?.text;
+		if (this.#ask === undefined || base === undefined) return "conflict";
+		// Another edit can land while the model works: then it joins again, from the newer one.
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const saved = await this.current();
+			if (saved === undefined) return "conflict";
+			const merged = (await this.#ask(mergePrompt(base, saved.text, text.trim())))?.trim();
+			if (merged === undefined || merged.length > INSTRUCTIONS_CHARS) return "conflict";
+			if (await this.edit(BOT, Date.now(), (now) => (now.version === saved.version ? merged : undefined))) return "merged";
+		}
+		return "conflict";
+	}
+
 	/** Listeners hear every new version. */
 	onChange(listener: (current: InstructionsVersion) => void): () => void {
 		this.#listeners.add(listener);
 		return () => this.#listeners.delete(listener);
 	}
+}
+
+function mergePrompt(base: string, saved: string, late: string) {
+	const block = (tag: string, text: string) => `<${tag}>\n${text}\n</${tag}>`;
+	return [
+		"Duas pessoas editaram ao mesmo tempo as instruções de um grupo para um assistente, as duas a partir do mesmo texto.",
+		"Junte as duas edições num texto só: mantenha o que cada uma mudou em relação ao texto de partida. Quando as duas mudarem a mesma coisa de jeitos diferentes, fique com a que chegou por último.",
+		`Responda só com o texto final, sem comentários, com no máximo ${INSTRUCTIONS_CHARS} caracteres.`,
+		"",
+		block("partida", base),
+		block("salva_primeiro", saved),
+		block("chegou_por_ultimo", late),
+	].join("\n");
 }
 
 /** `text` with its only `old` replaced, or with `new` in a line at the end when there is no `old`; or what is wrong. */

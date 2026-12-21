@@ -66,7 +66,7 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 	const requests = await db.all<Request>("SELECT * FROM obs_requests WHERE ts >= ?", since);
 	const groups = new Map<string, Request[]>();
 	for (const r of requests) {
-		const key = `${r.model}${r.purpose === "answer" ? ` (${r.thinking ?? "-"})` : ""} · ${{ answer: "respostas", lines: "linhas", merge: "fusões" }[r.purpose] ?? r.purpose}`;
+		const key = `${r.model}${r.purpose === "answer" ? ` (${r.thinking ?? "-"})` : ""} · ${{ answer: "respostas", lines: "linhas", merge: "fusões", instructions: "instruções" }[r.purpose] ?? r.purpose}`;
 		groups.set(key, [...(groups.get(key) ?? []), r]);
 	}
 	const sum = (rows: Request[], pick: (r: Request) => number) => rows.reduce((n, r) => n + pick(r), 0);

@@ -20,7 +20,7 @@ export type EvalRun = { at: string; fingerprint: string; passed: boolean };
 export async function fingerprint(extra: unknown): Promise<string> {
 	const db = await openDb(":memory:");
 	const chatlog = new ChatLog(db);
-	await chatlog.addPerson("ana");
+	const ana = String((await chatlog.addPerson("ana"))?.id);
 	const faux = fauxProvider({ models: [{ id: "faux-1", contextWindow: 272_000 }] });
 	const models = createModels();
 	models.setProvider(faux.provider);
@@ -34,8 +34,8 @@ export async function fingerprint(extra: unknown): Promise<string> {
 	const ts = Date.UTC(2026, 0, 1);
 	const core = await Core.open({ db, chatlog, models, model: { provider: faux.getModel().provider, modelId: "faux-1" }, now: () => ts });
 	try {
-		await core.instructions.edit("ana", ts, () => "Seja breve.");
-		await core.receive((await chatlog.append({ id: "m1", author: "ana", text: "oi", ts, utc_offset: -180 })).message);
+		await core.instructions.edit(ana, ts, () => "Seja breve.");
+		await core.receive((await chatlog.append({ id: "m1", author: ana, text: "oi", ts, utc_offset: -180 })).message);
 		await core.harness.waitForIdle(BACKGROUND_CONTEXT);
 	} finally {
 		await core.close();

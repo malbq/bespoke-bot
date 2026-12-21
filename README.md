@@ -117,18 +117,18 @@ Configuração por variáveis de ambiente:
 | `BOT_THINKING` | `medium` | Nível de raciocínio |
 | `BOT_FILES` | nenhuma | Pasta de arquivos que o bot pode ler (o Dropbox); sem ela, o bot não tem ferramentas de arquivo |
 | `BOT_FILES_USER` | nenhum | Usuário do Linux com que as ferramentas de arquivo rodam (pelo `sudo`); sem ele, o do serviço |
+| `BOT_PUBLIC_URL` | nenhum | Endereço do WebSocket visto de fora (`wss://…`), que vai no QR Code de pareamento |
 
 Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas variáveis:
 
 | Comando | O que faz |
 | --- | --- |
 | `bot login` / `bot logout` | Entra ou sai da conta do ChatGPT (código de aparelho) |
-| `bot pair <pessoa>` | Gera um código de pareamento de uso único para um aparelho novo |
-| `bot devices` / `bot revoke <id>` | Lista ou revoga aparelhos |
+| `bot pair [pessoa]` | Mostra o QR Code de pareamento (uso único, 10 minutos): para alguém novo, ou para outro aparelho da pessoa |
+| `bot devices` / `bot revoke <id>` | Lista as pessoas e os aparelhos, ou revoga um aparelho |
 | `bot stats [dias]` | Uso e qualidade nos últimos dias (padrão: 7) |
-| `bot key` | Mostra a chave pública do servidor, que o app precisa conhecer |
 
-Enquanto o app não existe, dá para conversar pelo terminal, com o serviço rodando: gere um código com `bot pair ana`
+Enquanto o app não existe, dá para conversar pelo terminal, com o serviço rodando: gere um código com `bot pair`
 e rode `npm run chat -- ana <código>` (nas próximas vezes, sem o código).
 
 ## Estrutura
