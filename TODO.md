@@ -1,66 +1,38 @@
 # TODO
 
-O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.md` ou na skill certa e tire daqui.
-
-## Sem decisão
-
-- **Integrações por MCP** (skill `architecture`): Google (e-mail da esposa do dono, talvez o Drive) e GitHub. Em aberto:
-  - quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código);
-  - envio e outras ações que mudam algo: só depois do app, com confirmação na tela.
-- **Backup diário:** destino fora da VM, e se usa `sqlite3 .backup` ou snapshot da VM.
-- **Conteúdo do push:** sem conteúdo ou com a mensagem cifrada para a chave do aparelho. Decidir testando as duas
-  opções no app.
-- **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade do gatilho).
-  Ajustar com os números do `bot stats`.
-
-## Depende do dono do projeto
-
-- Projeto Firebase e credencial de service account para o FCM.
+O que está em aberto. Quando algo for decidido, registre a decisão no `AGENTS.md` ou na skill certa e tire daqui. O que
+falta no app está no começo da skill `android-app`.
 
 ## Próximos passos
 
-1. **Avaliações (evals).** As medidas já mostram custo, cache, espera, compactações e falhas (`bot stats`). O
-   `deploy/eval.sh` já tem os casos de data e hora e de instruções do grupo. Faltam casos para comparar:
-   - respostas do bot entre modelos, e o prompt da persona;
-   - `AGENTS.md` e skills: o que não melhora o resultado de um agente de código, sai.
+1. **Abrir o repositório.** O histórico inteiro foi conferido em 2026-12-21 (segredos, `.private-terms`, endereços,
+   e-mails, autores): nada sensível. Falta o dono escolher a licença (`LICENSE`), o idioma do README e mudar a
+   visibilidade no GitHub.
+2. **Áudio direto ao gpt-6.3-astra**, sem transcrição. O pi-ai 1.10.0 não tem conteúdo de áudio e marca o modelo como só
+   texto e imagem: pedir a mudança ao pi-ai e, até sair, uma correção local pequena. Formato do Codex: conteúdo
+   `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e 20 min). Conferir com o modelo real se a
+   assinatura aceita. Depois, a mensagem no protocolo para o app.
+3. **Push (FCM).** Pedir ao dono o projeto Firebase e a credencial de service account; ligar o FCM na opção `push` do
+   gateway. Conteúdo: nenhum, ou a mensagem cifrada para a chave do aparelho; decidir testando as duas com o app
+   fechado.
+4. **Backup diário** para fora da VM (as cópias do deploy ficam no mesmo disco): escolher o destino e entre
+   `sqlite3 .backup` e snapshot da VM; ligar e testar uma restauração.
+5. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
+   o `AGENTS.md` e as skills melhoram o resultado de um agente de código (o que não melhora, sai). Gasta a assinatura:
+   definir o tamanho antes.
+6. **Teste interno do Google Play.**
 
-   Gasta a assinatura; definir o tamanho antes.
-2. App Android mínimo, em `app/`, feito em outra máquina: entrada por QR Code, chat com anexos, sinal de resposta,
-   configurações (nome, instruções do grupo, uso da assinatura), chave no Keystore, Noise IK conferido com os vetores
-   de teste. Depende dos pedidos abaixo.
-3. FCM na opção `push` do gateway; testar a entrega com o app fechado e as duas opções de conteúdo.
-4. Ligar o backup diário e testar uma restauração.
-5. Distribuir pelo teste interno do Google Play.
+## Sem decisão
 
-## Para a sessão do app
-
-- Anexos: `upload`, `uploaded`, `download`, `part`, `files` no `send` e no `msg`, e os erros `upload`, `files` e
-  `file` (seção "Anexos" da skill `app-protocol`). Localização vai como texto na mensagem.
-
-## Pedidos do app para o backend
-
-Decididos no desenho do app (skill `android-app`). Ao fazer cada um, atualize a skill `app-protocol` e
-`server/src/protocol.ts`, e avise o que mudou no protocolo para o app acompanhar.
-
-1. **Áudio direto ao gpt-6.3-astra**, o modelo das respostas, sem transcrição.
-   - Falta suporte no pi-ai 1.10.0: não tem conteúdo de áudio e marca o gpt-6.3-astra como só texto e imagem.
-     Proposta: pedir a mudança ao pi-ai e, até sair, uma correção local pequena.
-   - Formato como o Codex manda: conteúdo `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e
-     20 min). O app grava num desses. Conferir com o modelo real se a assinatura aceita.
-
-## Antes de abrir o repositório
-
-- [ ] Conferir se a lista `.private-terms` está completa; a busca por segredos e dados pessoais já roda a cada envio.
-- [ ] Escolher a licença e adicionar `LICENSE`.
-- [ ] Decidir o idioma do README (português ou inglês).
-- [ ] Conferir se os testes e os fixtures não têm dados reais.
+- **Integrações por MCP** (skill `architecture`): Google (e-mail da esposa do dono, talvez o Drive) e GitHub. Em aberto
+  quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código), e
+  que o envio e outras ações que mudam algo só venham com confirmação na tela do app.
+- **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade do gatilho). Ajustar com
+  os números do `bot stats`.
 
 ## Ideias menores
 
-- CI no GitHub quando o app começar a enviar commits de outra máquina: hoje a barreira é o deploy da VM.
-- Vetores de teste do protocolo (JSON de cada mensagem) usados pelo servidor e pelo app.
-- `noUncheckedIndexedAccess` no TypeScript (umas 90 correções).
-- Vários chats, chats especializados e ramificações: só uma ideia, sem nada pronto.
 - Aviso quando algo vai mal (erros seguidos, login vencido, assinatura perto do limite), em vez de só no `bot stats`.
 - Aparelhos conectados e entregas nas medidas.
 - Aviso de falha durável (hoje se perde se o processo reiniciar no meio).
+- Vetores de teste das mensagens do protocolo (JSON), usados pelo servidor e pelo app.

@@ -58,7 +58,7 @@ Decisões de escopo:
   medida. Com a chave ligada, o chat mostra embaixo do campo de texto só duas barras finas e juntas, sem texto: verde
   para 5 h, azul para 7 dias. A chave é do aparelho, não vai para a VM.
 - Anexos, como num app de mensagens: foto da câmera (atalho no campo de texto), galeria, arquivo, localização e áudio
-  gravado (o microfone vira o botão de enviar quando há texto). O protocolo ainda não tem anexos: depende do backend.
+  gravado (o microfone vira o botão de enviar quando há texto). O protocolo já tem os anexos (seção "Anexos" da skill `app-protocol`); a localização vai como texto na mensagem.
 - Áudio vai direto ao gpt-6.3-astra, sem transcrição, e o grupo ouve o original no app. É o que o Codex faz: conteúdo
   `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e 20 min), só para modelos com entrada de áudio,
   que na assinatura hoje é só o gpt-6.3-astra. A escolha se confirma medindo o uso da assinatura e a qualidade das
