@@ -7,7 +7,9 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 
 ## A VM
 
-- Debian 13 numa VM pequena: 2 vCPUs, 3 GiB de RAM e 20 GiB de disco bastam.
+- Debian 13 numa VM pequena: 2 vCPUs, 3 GiB de RAM e 20 GiB de disco bastam para o bot. O Dropbox pede mais disco.
+- Disco maior: no host, `incus config device override <remote>:bot root size=<N>GiB` (ou `device set`, se o `root` já
+  for da instância); dentro da VM, `sudo growpart /dev/sda 2 && sudo resize2fs /dev/sda2`.
 - SSH só por uma VPN; nenhuma porta aberta para a internet.
 - O usuário `dev` (com sudo) desenvolve em `~/bot`.
 - Instalado: Node 24 (NodeSource), cloudflared (repositório da Cloudflare), sqlite3, build-essential, git e
