@@ -28,7 +28,7 @@ export async function updateMemory(
 	let fallbackTs = now;
 	const items = entries.flatMap((entry) => {
 		const out = itemsOf(entry, fallbackTs);
-		if (out.length > 0) fallbackTs = out[out.length - 1].ts;
+		fallbackTs = out.at(-1)?.ts ?? fallbackTs;
 		return out;
 	});
 	const fresh = await tree.newItems(conversation, items);
@@ -36,7 +36,7 @@ export async function updateMemory(
 	const condensed = await compactor.lines(long, run);
 	await tree.addLeaves(
 		conversation,
-		fresh.map((item) => ({ item, line: compactor.verbatim(item) ?? condensed[long.indexOf(item)] })),
+		fresh.map((item) => ({ item, line: compactor.verbatim(item) ?? condensed[long.indexOf(item)] ?? "" })),
 	);
 
 	let view = await tree.view(conversation);

@@ -52,6 +52,6 @@ test("wrong responder key fails, tampering fails", () => {
 	const { message, transport } = r.writeMessage2(Buffer.from("ok"));
 	const { transport: t } = i.readMessage2(message);
 	const c = t.send.encrypt(Buffer.alloc(0), Buffer.from("secret"));
-	c[3] ^= 1;
+	c[3] = (c[3] ?? 0) ^ 1;
 	assert.throws(() => transport.receive.decrypt(Buffer.alloc(0), c), NoiseError);
 });

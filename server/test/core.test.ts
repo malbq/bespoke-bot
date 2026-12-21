@@ -76,10 +76,11 @@ async function until<T>(check: () => Promise<T | undefined> | T | undefined, ms 
 }
 
 const botMessages = (r: Rig) => r.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE author = ? ORDER BY seq", BOT);
+/** The bot's messages once there is one: the first is always there. */
 const firstBotMessages = (r: Rig) =>
-	until(async () => {
-		const rows = await botMessages(r);
-		return rows.length > 0 ? rows : undefined;
+	until(async (): Promise<[ChatMessage, ...ChatMessage[]] | undefined> => {
+		const [first, ...rest] = await botMessages(r);
+		return first === undefined ? undefined : [first, ...rest];
 	});
 
 const textOf = (content: unknown) =>
@@ -123,7 +124,7 @@ describe("core", () => {
 			r.seen.map((s) => s.text),
 			["Oi, Ana!"],
 		);
-		assert.match(contexts[0].at(-1)!, /^\[ana · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\] oi$/);
+		assert.match(contexts[0]?.at(-1) ?? "", /^\[ana · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\] oi$/);
 		assert.equal((await r.chatlog.pendingSubmissions()).length, 0);
 		await r.core.close();
 	});
@@ -153,7 +154,7 @@ describe("core", () => {
 		await firstBotMessages(r);
 		await r.core.harness.waitForIdle(BG);
 		assert.equal(r.faux.state.callCount, 2);
-		const second = contexts[1].join("\n");
+		const second = (contexts[1] ?? []).join("\n");
 		assert.match(second, /\[ana · .*\] jantar sábado às 20h\?/);
 		assert.match(second, /\[bia · .*\] que horas é o jantar\?/);
 		assert.deepEqual((await botMessages(r)).map((m) => m.text).at(-1), "Sábado às 20h, Bia.");
@@ -364,8 +365,8 @@ describe("core", () => {
 		await r.core.receive(await say(r, "ana", "o que tem na lista?"));
 		assert.equal((await firstBotMessages(r))[0].text, "Pão e leite.");
 		assert.deepEqual(offered, [[], ["read", "bash"]]);
-		assert.match(prompts[0], /pão, leite/);
-		assert.match(prompts[0], /lista\.txt\\n/);
+		assert.match(prompts[0] ?? "", /pão, leite/);
+		assert.match(prompts[0] ?? "", /lista\.txt\\n/);
 		assert.equal(await readFile(join(folder, "Mercado", "lista.txt"), "utf8"), "pão, leite");
 		await r.core.close(); // the files daemon would keep the test process alive
 	});
@@ -403,22 +404,22 @@ describe("core", () => {
 		};
 		await r.core.instructions.edit("ana", 1, () => "Nada de emoji.");
 		await ask("lembra sempre da minha alergia, e que não tomo café");
-		assert.match(prompts[0], /Nada de emoji\./);
+		assert.match(prompts[0] ?? "", /Nada de emoji\./);
 		// Two edits at once: neither is lost.
 		const both = (await r.core.instructions.current())!;
 		assert.deepEqual(both.text.split("\n").sort(), ["Ana não toma café.", "Ana é alérgica a amendoim.", "Nada de emoji."]);
 		assert.equal(both.person, BOT);
 		await compact();
 		await ask("oi");
-		assert.match(prompts[2], /Nada de emoji\.\\nAna/);
+		assert.match(prompts[2] ?? "", /Nada de emoji\.\\nAna/);
 
 		await ask("pode esquecer a alergia");
-		assert.match(prompts[4], /Esse trecho não está nas instruções/);
+		assert.match(prompts[4] ?? "", /Esse trecho não está nas instruções/);
 		assert.equal((await r.core.instructions.current())!.text, "Nada de emoji.\nAna não toma café.");
 		await r.core.instructions.edit("ana", 2, () => "");
 		await compact();
 		await ask("e agora?");
-		assert.doesNotMatch(prompts[5], /Nada de emoji|Instruções que o grupo/);
+		assert.doesNotMatch(prompts[5] ?? "", /Nada de emoji|Instruções que o grupo/);
 		await r.core.close();
 	});
 

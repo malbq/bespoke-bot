@@ -132,11 +132,11 @@ export class MemoryTree {
 	 * the newest line divided by its size; on a tie, the oldest.
 	 */
 	pickPair(view: MemNode[]): [MemNode, MemNode] | undefined {
-		if (view.length < 2) return undefined;
-		const newest = view[view.length - 1].last_ord;
+		const newest = view.at(-1)?.last_ord ?? 0;
 		let best: { pair: [MemNode, MemNode]; score: number } | undefined;
-		for (let i = 0; i + 1 < view.length; i++) {
-			const [a, b] = [view[i], view[i + 1]];
+		for (const [i, a] of view.entries()) {
+			const b = view[i + 1];
+			if (b === undefined) break;
 			const size = nodeSize(a);
 			if (a.level !== b.level || a.first_ord % (2 * size) !== 0 || b.first_ord !== a.last_ord + 1) continue;
 			const score = (newest - b.last_ord) / size;

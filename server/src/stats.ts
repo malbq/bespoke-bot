@@ -15,9 +15,9 @@ export function quantile(values: number[], q: number): number | undefined {
 	return sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)];
 }
 function table(head: string[], rows: string[][]): string {
-	const width = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+	const width = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]?.length ?? 0)));
 	return [head, ...rows]
-		.map((r) => `  ${r.map((c, i) => (i === 0 ? c.padEnd(width[i]) : c.padStart(width[i]))).join("  ")}`.trimEnd())
+		.map((r) => `  ${r.map((c, i) => (i === 0 ? c.padEnd(width[i] ?? 0) : c.padStart(width[i] ?? 0))).join("  ")}`.trimEnd())
 		.join("\n");
 }
 

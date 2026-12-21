@@ -37,7 +37,8 @@ export class Compactor {
 
 	/** Lines for items too long to keep verbatim, condensed by the model, in the same order. */
 	async lines(items: MemoryItem[], run: CompactorRun): Promise<string[]> {
-		const fallback = items.map((i) => truncateBytes(`${i.author}: ${i.text.replace(/\s+/g, " ")}`, LINE_BYTES));
+		const cut = (item: MemoryItem) => truncateBytes(`${item.author}: ${item.text.replace(/\s+/g, " ")}`, LINE_BYTES);
+		const fallback = items.map(cut);
 		if (items.length === 0) return [];
 		const input = items.map((item, i) => ({
 			i,
@@ -61,7 +62,7 @@ export class Compactor {
 				// The author must lead the line; a summary that lost it keeps the truncated original instead.
 				if (line?.startsWith(`${item.author}:`)) return truncateBytes(line, LINE_BYTES);
 				run.fallbacks++;
-				return fallback[i];
+				return cut(item);
 			});
 		} catch {
 			// The parse error quotes the answer, which holds what people said: it stays out of the log.

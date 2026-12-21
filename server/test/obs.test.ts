@@ -98,10 +98,12 @@ describe("observability", () => {
 			],
 		);
 		// The faux provider counts a first prompt as written to the cache.
-		assert.ok(requests[0].input + requests[0].cache_read + requests[0].cache_write > 0);
-		assert.equal(requests[0].thinking, "medium");
-		assert.equal(requests[2].stop, "error");
-		assert.match(requests[2].error!, /400/);
+		const [first, , failed] = requests;
+		assert.ok(first && failed);
+		assert.ok(first.input + first.cache_read + first.cache_write > 0);
+		assert.equal(first.thinking, "medium");
+		assert.equal(failed.stop, "error");
+		assert.match(failed.error ?? "", /400/);
 		assert.deepEqual(
 			(await r.db.all<{ name: string; failed: number }>("SELECT name, failed FROM obs_tools")).map((t) => ({ ...t })),
 			[{ name: "reminder_list", failed: 0 }],
@@ -142,7 +144,8 @@ describe("observability", () => {
 
 		const rows = await r.db.all<Record<string, number | string>>("SELECT * FROM obs_compactions");
 		assert.equal(rows.length, 1);
-		const c = rows[0];
+		const [c] = rows;
+		assert.ok(c);
 		assert.equal(c.reason, "manual");
 		assert.equal(c.outcome, "summary");
 		assert.equal(c.condensed, 1);
@@ -154,7 +157,7 @@ describe("observability", () => {
 		const asked = await r.db.all<{ purpose: string; stop: string }>(
 			"SELECT purpose, stop FROM obs_requests WHERE purpose != 'answer' ORDER BY id",
 		);
-		assert.equal(asked[0].purpose, "lines");
+		assert.equal(asked[0]?.purpose, "lines");
 		assert.equal(asked.filter((a) => a.purpose === "merge").length, c.merges);
 		// Cut: the garbage line and every merge after the good one.
 		assert.equal(c.fallbacks, 1 + (c.merges as number) - 1);

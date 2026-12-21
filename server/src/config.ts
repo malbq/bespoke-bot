@@ -29,7 +29,7 @@ function modelRef(value: string, fallback: string): ModelRef {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-	const [host, port] = (env.BOT_LISTEN || "127.0.0.1:8787").split(":");
+	const [host = "127.0.0.1", port = "8787"] = (env.BOT_LISTEN || "127.0.0.1:8787").split(":");
 	const data = env.BOT_DATA || "/var/lib/bot";
 	const thinking = env.BOT_THINKING || "medium";
 	if (!["minimal", "low", "medium", "high", "xhigh"].includes(thinking)) throw new Error(`BOT_THINKING: ${thinking}`);

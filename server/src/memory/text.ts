@@ -6,7 +6,7 @@ export function truncateBytes(text: string, max: number): string {
 	if (bytes.length <= max) return text;
 	const ellipsis = "…";
 	let end = max - Buffer.byteLength(ellipsis);
-	while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--; // back off a continuation byte
+	while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--; // back off a continuation byte
 	return bytes.subarray(0, end).toString() + ellipsis;
 }
 

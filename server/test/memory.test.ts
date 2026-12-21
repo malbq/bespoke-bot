@@ -77,9 +77,10 @@ describe("memory, for any conversation", () => {
 						assert.equal(node.last_ord - node.first_ord + 1, size);
 						assert.equal(node.first_ord % size, 0, `#${node.id} is not aligned: the tree is no longer binary`);
 						const under = await leaves(tree, node);
-						assert.deepEqual(new Set(JSON.parse(node.authors)), new Set(under.map((l) => messages[l.first_ord].author)));
+						assert.deepEqual(new Set(JSON.parse(node.authors)), new Set(under.map((l) => messages[l.first_ord]?.author)));
 						for (const leaf of under) {
 							const said = messages[leaf.first_ord];
+							assert.ok(said);
 							assert.equal(leaf.full_text, said.text.trim());
 							assert.ok(leaf.text.startsWith(`${said.author}: `));
 						}

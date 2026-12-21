@@ -45,6 +45,7 @@ switch (command) {
 				// Headless VM: always the device code flow.
 				if (prompt.type === "select") {
 					const option = prompt.options.find((o) => /device/i.test(o.id)) ?? prompt.options[0];
+					if (option === undefined) throw new Error("login offered no way in");
 					return option.id;
 				}
 				throw new Error(`login asked for input this command cannot give: ${prompt.message}`);

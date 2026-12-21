@@ -69,7 +69,8 @@ class Client {
 		const end = Date.now() + ms;
 		for (;;) {
 			const i = this.inbox.findIndex(match);
-			if (i >= 0) return this.inbox.splice(i, 1)[0];
+			const [found] = i >= 0 ? this.inbox.splice(i, 1) : [];
+			if (found !== undefined) return found;
 			if (this.closed) throw new Error(`closed ${this.closed.code} ${this.closed.reason}`);
 			if (Date.now() > end) throw new Error(`timed out; inbox ${JSON.stringify(this.inbox)}`);
 			await new Promise<void>((resolve) => {

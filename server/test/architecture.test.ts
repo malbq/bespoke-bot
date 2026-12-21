@@ -12,7 +12,7 @@ const files = (dir: string) =>
 		.map((f) => join(dir, f));
 const read = (file: string) => readFileSync(join(SERVER, file), "utf8");
 const doc = (path: string) => readFileSync(join(ROOT, path), "utf8");
-const imports = (file: string) => [...read(file).matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map((m) => m[1]);
+const imports = (file: string) => [...read(file).matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map((m) => m[1] ?? "");
 const local = (file: string) =>
 	imports(file)
 		.filter((i) => i.startsWith("."))
@@ -70,7 +70,7 @@ describe("architecture", () => {
 	it("names every table by its owner", () => {
 		for (const f of src) {
 			for (const [, table] of read(f).matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)) {
-				assert.match(table, /^(chat|mem|obs)_/, `${f}: ${table} needs a chat_, mem_ or obs_ prefix; pi_ is pi-durable's`);
+				assert.match(table ?? "", /^(chat|mem|obs)_/, `${f}: ${table} needs a chat_, mem_ or obs_ prefix; pi_ is pi-durable's`);
 			}
 		}
 	});
@@ -118,15 +118,16 @@ describe("docs", () => {
 		for (const [, type] of code.matchAll(/type: "(\w+)"/g))
 			assert.match(skill, new RegExp(`- \`${type}\\b`), `app-protocol: ${type} is missing`);
 		for (const [, union] of code.matchAll(/error: ((?:"\w+"(?: \| )?)+)/g)) {
-			for (const [, error] of union.matchAll(/"(\w+)"/g))
+			for (const [, error] of (union ?? "").matchAll(/"(\w+)"/g))
 				assert.ok(skill.includes(`\`${error}\``), `app-protocol: error ${error} is missing`);
 		}
 	});
 
 	it("list no protocol message that is gone", () => {
 		const [, body] = doc(`${skills}/app-protocol/SKILL.md`).split("## Mensagens depois do handshake");
-		const types = new Set([...read("src/protocol.ts").matchAll(/type: "(\w+)"/g)].map((m) => m[1]));
-		for (const [, type] of body.split("\n## ")[0].matchAll(/^- `(\w+)/gm)) assert.ok(types.has(type), `app-protocol: ${type} is gone`);
+		const types = new Set([...read("src/protocol.ts").matchAll(/type: "(\w+)"/g)].map((m) => m[1] ?? ""));
+		const [section = ""] = (body ?? "").split("\n## ");
+		for (const [, type = ""] of section.matchAll(/^- `(\w+)/gm)) assert.ok(types.has(type), `app-protocol: ${type} is gone`);
 	});
 
 	it("list every setting and CLI command", () => {
@@ -145,7 +146,10 @@ describe("docs", () => {
 	it("point to files that exist", () => {
 		for (const path of ["AGENTS.md", "TODO.md", ...readdirSync(join(ROOT, skills)).map((s) => `${skills}/${s}/SKILL.md`)]) {
 			for (const [, file] of doc(path).matchAll(/`((?:server|src|test|deploy|scripts)\/[\w./-]+\.(?:ts|sh|service|json))`/g)) {
-				assert.ok(existsSync(join(ROOT, file)) || existsSync(join(SERVER, file)), `${path} mentions ${file}, which does not exist`);
+				assert.ok(
+					existsSync(join(ROOT, file ?? "")) || existsSync(join(SERVER, file ?? "")),
+					`${path} mentions ${file}, which does not exist`,
+				);
 			}
 		}
 	});
