@@ -24,8 +24,9 @@ falta no app está no começo da skill `android-app`.
 
 ## Sem decisão
 
-- **Integrações por MCP** (skill `architecture`): Google (e-mail da esposa do dono, talvez o Drive) e GitHub. Em aberto
-  quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código), e
+- **Integrações** (skill `architecture`): por MCP, Google (e-mail da esposa do dono, talvez o Drive) e GitHub; dados
+  bancários do dono pela API da Pluggy (proposta: ferramenta nossa, só leitura, com o segredo fora do alcance do
+  `botfiles`). Em aberto quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código), e
   que o envio e outras ações que mudam algo só venham com confirmação na tela do app.
 - **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade do gatilho). Ajustar com
   os números do `bot stats`.
