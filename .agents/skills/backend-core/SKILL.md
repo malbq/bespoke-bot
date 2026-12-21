@@ -68,13 +68,9 @@ compactação não o resume. Quando muda, o pi-durable acrescenta só essa seç�
 
 ## Arquivos (`src/files.ts`)
 
-Ferramentas `file_list`, `file_search` e `file_read`, só de leitura, sobre a pasta de `BOT_FILES` (o Dropbox). Sem a
-variável, não existem.
-
-- Caminho relativo à pasta. Nada fora dela, nem por link simbólico; as entradas `.dropbox*` ficam ocultas.
-- `file_read`: texto UTF-8 ou PDF (pelo `pdftotext`, do pacote `poppler-utils`), 20 mil caracteres por vez, com `offset`
-  para continuar. Outros formatos (imagens, docx) ainda não.
-- A busca é pelo nome, com todas as palavras, sem maiúsculas nem acentos.
+Com `BOT_FILES`, o bot ganha o `read` e o `bash` do próprio pi-durable, que começam nessa pasta (o Dropbox), e uma
+seção do prompt que diz onde ela está. Sem a variável, nada disso existe. Para PDF, o `bash` usa o `pdftotext` (pacote
+`poppler-utils`). As ferramentas rodam com os direitos do serviço, sem isolamento (ver Riscos na skill `architecture`).
 
 ## Prompt e modelo
 

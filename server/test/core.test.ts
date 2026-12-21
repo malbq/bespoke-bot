@@ -331,7 +331,7 @@ describe("core", () => {
 			context.messages
 				.flatMap((m) => (m.role === "system" ? (m.toolsAdded ?? []) : []))
 				.map((t) => t.name)
-				.filter((n) => n.startsWith("file_"));
+				.filter((n) => n === "read" || n === "bash");
 
 		const without = await rig();
 		const offered: string[][] = [];
@@ -349,7 +349,9 @@ describe("core", () => {
 		r.faux.setResponses([
 			(context) => {
 				offered.push(tools(context));
-				return fauxAssistantMessage([fauxToolCall("file_read", { path: "lista.txt" })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("read", { path: "lista.txt" }), fauxToolCall("bash", { command: "ls" })], {
+					stopReason: "toolUse",
+				});
 			},
 			(context) => {
 				prompts.push(JSON.stringify(context.messages));
@@ -358,8 +360,9 @@ describe("core", () => {
 		]);
 		await r.core.receive(await say(r, "ana", "o que tem na lista?"));
 		assert.equal((await firstBotMessages(r))[0].text, "Pão e leite.");
-		assert.deepEqual(offered, [[], ["file_list", "file_search", "file_read"]]);
+		assert.deepEqual(offered, [[], ["read", "bash"]]);
 		assert.match(prompts[0], /pão, leite/);
+		assert.match(prompts[0], /lista\.txt\\n/);
 	});
 
 	it("follows the group's instructions, which the bot edits too, in every request and after a compaction", async () => {

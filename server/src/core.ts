@@ -32,7 +32,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { int, obj, str } from "@earendil-works/pi-schema";
 import { BOT, type ChatLog, type ChatMessage } from "./chatlog.ts";
 import type { Db } from "./db.ts";
-import { createFilesExtension, Files } from "./files.ts";
+import { createFilesExtension, filesEnv } from "./files.ts";
 import { createInstructionsExtension, Instructions } from "./instructions.ts";
 import { Compactor, type Report } from "./memory/compactor.ts";
 import { createMemoryExtension } from "./memory/extension.ts";
@@ -261,7 +261,8 @@ export class Core {
 		registry.install(Persona);
 		registry.install(createInstructionsExtension(instructions));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs }));
-		if (options.files !== undefined) registry.install(createFilesExtension(new Files(options.files, () => chatlog.askerOffset())));
+		if (options.files !== undefined) registry.install(createFilesExtension(options.files));
+		const env = options.files === undefined ? undefined : filesEnv(options.files);
 
 		const harness = await Harness.open(
 			await SqliteStorage.open(db, { prefix: "pi_" }),
@@ -269,6 +270,7 @@ export class Core {
 				models,
 				registry,
 				identity: { attribution: null },
+				env: env && (() => env),
 				now: options.now,
 				settings: () => ({
 					compaction: {
