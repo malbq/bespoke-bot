@@ -62,8 +62,8 @@ type CoreOptions = {
 	files?: string;
 	/** The Linux user the file tools run as (through sudo); without it, the service's own user. */
 	filesUser?: string;
-	/** Where uploads wait, in the bot's own data. With `files`, people can send files in the chat. */
-	uploads?: string;
+	/** The chat's copy of every file sent in it, in the bot's own data. With `files`, people can send files. */
+	chatFiles?: string;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
 	now?: () => number;
@@ -312,7 +312,9 @@ export class Core {
 			});
 		if (options.files !== undefined) registry.install(createFilesExtension(options.files, images));
 		const attachments =
-			options.files !== undefined && options.uploads !== undefined ? new Attachments(chatlog, options.uploads, options.files) : undefined;
+			options.files !== undefined && options.chatFiles !== undefined
+				? new Attachments(chatlog, options.chatFiles, options.files)
+				: undefined;
 		const files = options.files === undefined ? undefined : filesEnv(options.files, options.filesUser, (text) => log(`files: ${text}`));
 
 		const harness = await Harness.open(

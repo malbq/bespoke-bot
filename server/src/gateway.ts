@@ -277,7 +277,6 @@ export class Gateway {
 				if (message.author !== person) return this.#send(session, { type: "error", id, error: "id" });
 				this.#send(session, { type: "ok", id, seq: message.seq });
 				if (!created) return;
-				await core.attachments?.discard(fileIds);
 				this.#deliver(message, session);
 				// Errors leave the message unsubmitted; `recover()` hands it over at the next start.
 				core.receive(message).catch((error) => this.#report(`gateway: receive ${id}`, error));
@@ -299,8 +298,7 @@ export class Gateway {
 				const id = str(msg.id, 64);
 				const offset = seqOf(msg.offset);
 				const got = id && offset !== undefined ? await core.attachments?.part(id, offset) : undefined;
-				if (got === undefined || got.file.message === null)
-					return this.#send(session, { type: "error", ...(id ? { id } : {}), error: "file" });
+				if (got === undefined) return this.#send(session, { type: "error", ...(id ? { id } : {}), error: "file" });
 				return this.#send(session, {
 					type: "part",
 					id: got.file.id,

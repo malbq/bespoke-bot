@@ -7,8 +7,8 @@ type Config = {
 	dbPath: string;
 	credentialsPath: string;
 	keyPath: string;
-	/** Where uploads wait until a message carries them. */
-	uploadsPath: string;
+	/** The chat's copy of every file sent in it. */
+	chatFilesPath: string;
 	listen: { host: string; port: number };
 	model: ModelRef;
 	compactorModel: ModelRef;
@@ -37,7 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		dbPath: join(data, "bot.sqlite"),
 		credentialsPath: join(data, "credentials.json"),
 		keyPath: join(data, "noise.key"),
-		uploadsPath: join(data, "uploads"),
+		chatFilesPath: join(data, "chat-files"),
 		listen: { host, port: Number(port) },
 		model: modelRef(env.BOT_MODEL ?? "", "openai-codex/gpt-6-luna"),
 		compactorModel: modelRef(env.BOT_COMPACTOR_MODEL ?? "", "openai-codex/gpt-6.1-terra"),

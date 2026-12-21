@@ -106,7 +106,7 @@ describe("gateway", () => {
 			models,
 			model: { provider: model.provider, modelId: model.id },
 			files: join(dir, "dropbox"),
-			uploads: join(dir, "uploads"),
+			chatFiles: join(dir, "chat-files"),
 		});
 		server = generateKeyPair();
 		gateway = await Gateway.start({
@@ -415,7 +415,7 @@ describe("gateway", () => {
 		}
 	});
 
-	it("takes files in parts, puts them in the inbox, shows photos to the bot and lets others download", async () => {
+	it("takes files in parts, puts them in the inbox, shows photos to the bot and lets anyone download them", async () => {
 		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
 		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
 		const png = Buffer.from(PNG, "base64");
@@ -485,19 +485,24 @@ describe("gateway", () => {
 		await a.next((m) => m.type === "msg" && m.text === "Outra nota.");
 		assert.deepEqual(await readFile(join(inbox, "nota (2).txt")), png);
 
-		// Bia downloads in parts; after the bot organizes the file, it is gone from the chat.
-		const parts: Buffer[] = [];
-		for (let offset = 0; offset < note.length; ) {
-			b.send({ type: "download", id: "f1", offset });
-			const part = await b.next((m) => m.type === "part" && m.offset === offset);
-			assert.equal(part.size, note.length);
-			parts.push(Buffer.from(String(part.data), "base64"));
-			offset += parts.at(-1)!.length;
-		}
-		assert.deepEqual(Buffer.concat(parts), note);
+		// Bia downloads in parts, the same after the bot moves the file to organize the Dropbox: the chat keeps its copy.
+		const download = async () => {
+			const parts: Buffer[] = [];
+			for (let offset = 0; offset < note.length; ) {
+				b.send({ type: "download", id: "f1", offset });
+				const part = await b.next((m) => m.type === "part" && m.offset === offset);
+				assert.equal(part.size, note.length);
+				parts.push(Buffer.from(String(part.data), "base64"));
+				offset += parts.at(-1)!.length;
+			}
+			return Buffer.concat(parts);
+		};
+		assert.deepEqual(await download(), note);
 		await mkdir(join(dir, "dropbox", "Notas"));
 		await rename(join(inbox, "nota.txt"), join(dir, "dropbox", "Notas", "nota.txt"));
-		for (const id of ["f1", "f3", "nada"]) {
+		assert.deepEqual(await download(), note);
+		// Only files in a message: not an upload still in parts, nor what does not exist.
+		for (const id of ["f3", "nada"]) {
 			b.send({ type: "download", id, offset: 0 });
 			assert.equal((await b.next((m) => m.type === "error" && m.id === id)).error, "file");
 		}

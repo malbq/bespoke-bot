@@ -1,6 +1,7 @@
-// Files sent in the chat. The app uploads a file in parts; it waits under the bot's data until a message carries it,
-// then goes to the group's inbox in the Dropbox, where anyone downloads it and the bot reads and organizes it.
-import { chmod, constants, copyFile, mkdir, open, rm, stat } from "node:fs/promises";
+// Files sent in the chat. The app uploads a file in parts into the bot's own folder, which keeps it for the chat: what
+// the app downloads comes from there, so the chat stays whole. When a message carries it, a copy goes to the group's
+// inbox in the Dropbox, where the bot reads it and moves it when asked to organize.
+import { chmod, constants, copyFile, mkdir, open, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { ChatFile, ChatLog } from "./chatlog.ts";
 
@@ -28,18 +29,18 @@ function cleanName(name: string) {
 
 export class Attachments {
 	readonly #chatlog: ChatLog;
-	readonly #uploads: string;
+	readonly #kept: string;
 	readonly root: string;
 
-	/** `uploads`: the bot's own folder for parts; `root`: the group's files (BOT_FILES). */
-	constructor(chatlog: ChatLog, uploads: string, root: string) {
+	/** `kept`: the bot's own folder, the chat's copy of each file; `root`: the group's files (BOT_FILES). */
+	constructor(chatlog: ChatLog, kept: string, root: string) {
 		this.#chatlog = chatlog;
-		this.#uploads = uploads;
+		this.#kept = kept;
 		this.root = root;
 	}
 
 	#staged(id: string) {
-		return join(this.#uploads, id);
+		return join(this.#kept, id);
 	}
 	async #held(id: string) {
 		return (await stat(this.#staged(id)).catch(() => undefined))?.size ?? 0;
@@ -59,7 +60,7 @@ export class Attachments {
 		const held = await this.#held(file.id);
 		if (part.offset !== held || part.data.length === 0) return held;
 		if (held + part.data.length > file.size) return undefined;
-		await mkdir(this.#uploads, { recursive: true });
+		await mkdir(this.#kept, { recursive: true });
 		const handle = await open(this.#staged(file.id), "a");
 		try {
 			await handle.write(part.data);
@@ -102,16 +103,11 @@ export class Attachments {
 		return placed;
 	}
 
-	/** Forgets the parts of files already in a message. */
-	async discard(ids: string[]) {
-		for (const id of ids) await rm(this.#staged(id), { force: true });
-	}
-
-	/** Up to PART_BYTES of a sent file from `offset`; undefined when it is unknown or no longer where it was put. */
+	/** Up to PART_BYTES of a sent file from `offset`, from the chat's copy; undefined when no message carries it. */
 	async part(id: string, offset: number): Promise<{ file: ChatFile; data: Buffer } | undefined> {
 		const file = await this.#chatlog.file(id);
-		if (file?.path == null) return undefined;
-		const handle = await open(join(this.root, file.path), "r").catch(() => undefined);
+		if (file?.message == null) return undefined;
+		const handle = await open(this.#staged(id), "r").catch(() => undefined);
 		if (handle === undefined) return undefined;
 		try {
 			const data = Buffer.alloc(Math.max(0, Math.min(PART_BYTES, file.size - offset)));

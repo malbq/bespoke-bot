@@ -31,7 +31,7 @@ core = await Core.open({
 	thinkingLevel: config.thinkingLevel,
 	files: config.files,
 	filesUser: config.filesUser,
-	uploads: config.uploadsPath,
+	chatFiles: config.chatFilesPath,
 	report: log,
 });
 const gateway = await Gateway.start({
