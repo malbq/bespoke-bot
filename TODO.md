@@ -31,6 +31,8 @@ falta no app está no começo da skill `android-app`.
 ## Ideias menores
 
 - Aviso quando algo vai mal (erros seguidos, login vencido, assinatura perto do limite), em vez de só no `bot stats`.
+- Compactar sem cota na assinatura corta os textos em vez de resumir, e isso não se refaz sozinho (visto em 2026-12-22,
+  refazendo a memória). Na pausa, dá para adiar até a cota renovar.
 - Aparelhos conectados e entregas nas medidas.
 - Aviso de falha durável (hoje se perde se o processo reiniciar no meio).
 - Vetores de teste das mensagens do protocolo (JSON), usados pelo servidor e pelo app.
