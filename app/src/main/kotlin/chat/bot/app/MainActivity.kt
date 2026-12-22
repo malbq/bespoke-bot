@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * A debug build also takes the pairing link and the name from the intent, for tests driven by adb:
-     * `adb shell am start -n chat.bot.app/.MainActivity --es link 'bot://pair?…' --es name Ana`.
+     * `adb shell am start -n chat.bot.app.dev/chat.bot.app.MainActivity --es link 'bot://pair?…' --es name Ana`.
      */
     private fun debugPairing(intent: Intent) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return

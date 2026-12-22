@@ -18,6 +18,13 @@ android {
         versionName = "0.1"
     }
 
+    buildTypes {
+        // The app being developed sits next to the one people use, with its own data and pairing.
+        debug { applicationIdSuffix = ".dev" }
+        // Until Google Play signs it: this machine's debug key, so that it installs over adb.
+        release { signingConfig = signingConfigs.getByName("debug") }
+    }
+
     buildFeatures {
         compose = true
     }

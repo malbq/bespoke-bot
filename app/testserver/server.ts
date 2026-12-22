@@ -7,7 +7,7 @@
 //   { "cmd": "pair", "person": 1 }          → the same, for another device of person 1
 //   { "cmd": "reply", "texts": ["Oi."] }    → { "ok": true }   the bot's next answers
 //   { "cmd": "plan", "limits": {…} }        → { "ok": true }   the subscription's usage (PlanLimits), sent as `plan`
-// The link points at ws://127.0.0.1:<port>; `"url": "ws://10.0.2.2:<port>"` in `pair` changes it (emulator).
+// The link points at ws://127.0.0.1:<port>; on a phone, `adb reverse tcp:<port> tcp:<port>` brings it there.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ for await (const line of input) {
 	const command = JSON.parse(line);
 	if (command.cmd === "pair") {
 		const code = await chatlog.createPairingCode(command.person);
-		out({ code, link: pairingLink(command.url ?? `ws://127.0.0.1:${gateway.port}`, key.publicKey, code) });
+		out({ code, link: pairingLink(`ws://127.0.0.1:${gateway.port}`, key.publicKey, code) });
 	} else if (command.cmd === "reply") {
 		faux.setResponses(command.texts.map((text: string) => fauxAssistantMessage(text)));
 		out({ ok: true });

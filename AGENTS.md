@@ -1,8 +1,7 @@
-# Bot (backend)
+# Bot
 
-Chat em grupo com um agente persistente (pi-durable) que responde a todos. Esta VM roda só o backend: núcleo
-pi-durable, gateway Noise sobre WebSocket e, depois, cloudflared. O app Android vai ficar neste mesmo repositório, em
-`app/`, mas é feito em outra máquina.
+Chat em grupo com um agente persistente (pi-durable) que responde a todos. O backend (`server/`: núcleo pi-durable e
+gateway Noise sobre WebSocket) e o app Android (`app/`) são feitos nesta VM, que também roda a produção.
 
 O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
 `README.md`; decisões e detalhes nas skills; o que está em aberto no `TODO.md`.
@@ -36,7 +35,7 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
   projeto, com uma ação simples.
 - Esta VM é desenvolvimento, teste e produção ao mesmo tempo. Desenvolva em `~/bot`; a produção só muda por
   `deploy/deploy.sh`. Testes nunca usam o banco, a chave nem a porta da produção.
-- Esta VM fica só com o backend. Nada de Android SDK, Gradle ou emulador aqui; o app é feito em outra máquina.
+- O app também é feito aqui, sem emulador nem Android Studio: os testes na tela são num celular de verdade, pelo `adb`.
 - Modelo e nível de raciocínio se mudam só na VM (`bot.env`), nunca pelo app.
 - Lembretes e instruções do grupo são código nosso: não dependem do pi-durable, que pode ser trocado.
 - O sistema deve ser observável: toda mudança relevante no núcleo ou na memória registra o que for preciso para
@@ -52,8 +51,7 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
   - `src/gateway.ts` e `src/noise.ts`: protocolo do app.
   - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
   - `src/obs.ts` e `src/stats.ts`: medidas (tabelas `obs_*`) e o `bot stats`.
-- `app/`: o app Android, em Kotlin com Compose, feito em outra máquina. Usa o mesmo protocolo e os mesmos vetores de
-  teste.
+- `app/`: o app Android, em Kotlin com Compose. Usa o mesmo protocolo e os mesmos vetores de teste.
 - `deploy/`: unidade do systemd, comando `bot`, deploy e teste com o modelo real.
 - Documentação do pi-durable: `server/node_modules/@earendil-works/pi-durable/README.md`.
 
@@ -75,6 +73,7 @@ Apague código morto e padrões velhos em vez de explicá-los: o próximo agente
 ```sh
 cd server && npm run fix     # formata e corrige o que dá
 cd server && npm run check   # lint, tipos e testes
+cd app && ./gradlew check    # testes e lint do app
 ```
 
 Ao terminar, mostre a prova: o resultado do comando, do teste ou do `bot stats`, não só a descrição da mudança.

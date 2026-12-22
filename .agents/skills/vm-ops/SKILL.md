@@ -7,7 +7,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 
 ## A VM
 
-- Debian 13 numa VM pequena: 2 vCPUs, 3 GiB de RAM e 20 GiB de disco bastam para o bot. O Dropbox pede mais disco.
+- Debian 13, com 4 vCPUs, 8 GiB de RAM e 20 GiB de disco, por causa da compilação do app; só o bot roda com 2 vCPUs e
+  1,5 GiB. O Dropbox pede mais disco.
 - Disco maior: no host, `incus config device override <remote>:bot root size=<N>GiB` (ou `device set`, se o `root` já
   for da instância); dentro da VM, `sudo growpart /dev/sda 2 && sudo resize2fs /dev/sda2`.
 - Dropbox: cliente oficial sem tela, no serviço `dropbox` (unidade em `/etc/systemd/system`, fora do deploy), usuário
@@ -22,8 +23,11 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   (`ReadWritePaths`).
 - SSH só por uma VPN; nenhuma porta aberta para a internet.
 - O usuário `dev` (com sudo) desenvolve em `~/bot`.
-- Instalado: Node 24 (NodeSource), cloudflared (repositório da Cloudflare), sqlite3, build-essential, git e
-  unattended-upgrades.
+- `adb`: o servidor dele (127.0.0.1:5037) obedece a qualquer usuário local e controla o celular do dono. O
+  `/etc/nftables.conf` (serviço `nftables`, fora do deploy) só deixa o `dev` chegar a ele; sem isso, o bash do bot
+  chegaria. Conferir: `sudo -u botfiles bash -c '</dev/tcp/127.0.0.1/5037'` tem de falhar com o `adb` rodando.
+- Instalado: Node 24 (NodeSource), cloudflared (repositório da Cloudflare), sqlite3, build-essential, git,
+  unattended-upgrades, nftables, JDK 21 e o Android SDK (skill `android-app`).
 
 ## Processos
 

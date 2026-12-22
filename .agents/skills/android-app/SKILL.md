@@ -8,37 +8,38 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 O app pareia pelo QR Code (ou pelo link dele, digitado ou colado), conversa no chat com anexos, guarda mensagens e
 arquivos no aparelho e tem a tela de configurações. Falta o push, e o ícone é provisório.
 Ele fica neste mesmo repositório, na pasta `app/`, ao lado de `server/`: o protocolo e os vetores de teste do Noise são
-os mesmos dos dois lados. Ele é feito em outra máquina, num clone do repositório, não na VM: nada de Android SDK, Gradle
-ou emulador lá. O deploy da VM só publica `server/` e `deploy/`.
+os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se confere num celular de verdade.
 
 ## Como trabalhar no app
 
 - Um projeto Gradle só, na raiz de `app/` (wrapper com checksum). Kotlin com Compose, `compileSdk` 37.2 (os AndroidX
   atuais pedem 37.1 ou mais), `targetSdk` 37, `minSdk` 29. Bibliotecas em `gradle/libs.versions.toml`.
-- Na máquina do app: JDK 21 e o Android SDK em `~/Android/Sdk` (`local.properties`, fora do git). O SDK se mexe pelo
-  `android` das cmdline-tools (`android sdk`, `android emulator`, `android run`, `android screen capture`), sempre
-  com `--no-metrics`. O `sdkmanager` foi descontinuado. Não rodar `android init`: instala skills em todas as pastas de
+- Na VM: JDK 21 (`openjdk-21-jdk-headless`) e o Android SDK em `~/Android/Sdk` (`local.properties`, fora do git). O SDK se mexe pelo
+  `android` das cmdline-tools (`android sdk`), sempre com `--no-metrics`. O `sdkmanager` foi descontinuado. Não rodar `android init`: instala skills em todas as pastas de
   agentes da máquina.
 - Conferência: `cd app && ./gradlew check`, que roda os testes e o lint do Android; um aviso do lint também falha. O
   lint pega o que o teste na JVM não vê, como uma API que não existe no `minSdk`. O `NoiseTest` lê `../server/test/fixtures/cacophony-ik-sha256.json`. O
   `ConnectionTest` conversa com o gateway de verdade: `app/testserver/server.ts` sobe o núcleo com o provider faux,
   numa pasta temporária e numa porta livre, e por isso precisa de `npm ci` em `server/` (o teste faz o link de
   `node_modules`). Um servidor por teste: o grupo é um só, e um teste veria as mensagens do outro.
-- No emulador: rode `node app/testserver/server.ts` (imprime porta e chave) e mande no stdin, uma linha por comando,
-  `{"cmd":"pair","url":"ws://10.0.2.2:<porta>"}`, que dá o link do QR Code, e `{"cmd":"plan","limits":{…}}`, que
-  manda um uso da assinatura (os campos de `PlanLimits` em `server/src/obs.ts`). Pareie a versão de desenvolvimento com
-  `adb shell am start -n chat.bot.app/.MainActivity --es link '<link>' --es name Ana`. Só a versão de desenvolvimento
-  aceita esse intent e `ws://` sem TLS, e só para 10.0.2.2 (`src/debug/`). Para testar o campo do link, o
-  `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre eles: de uma vez, o teclado perde
-  o resto. A área de transferência do emulador não acompanha a do desktop. O leitor de QR abre no emulador (câmera
-  traseira em cena virtual), mas mostrar um QR a ele não é prático: `-virtualscene-poster wall=<png>` põe a imagem
-  numa parede da cena, e a câmera só anda com Alt e as teclas na janela do emulador. A leitura de um QR de verdade se
-  confere num celular.
-- Anexos no emulador: a câmera é o app de câmera dele (cena virtual); para a galeria e o arquivo, `adb push` de uma
-  imagem para `/sdcard/Pictures` e de um PDF para `/sdcard/Download`, com o broadcast
-  `android.intent.action.MEDIA_SCANNER_SCAN_FILE`; a localização chega com `adb emu geo fix <lon> <lat>` enquanto o
-  app espera; o microfone grava. Para ver anexos de outra pessoa, um script em Node pareia com o mesmo `noise.ts` do
-  servidor e manda `upload` e `send`.
+- O Gradle e o compilador do Kotlin ocupam até uns 4,5 GB (2 GB de heap cada um, em `gradle.properties`) e ficam na
+  memória depois da compilação. Ao terminar, `./gradlew --stop`.
+- Duas versões, que ficam lado a lado no aparelho: a de desenvolvimento (`assembleDebug`, `chat.bot.app.dev`, "Bot dev"),
+  com dados e pareamento próprios, e a que as pessoas usam (`assembleRelease`, `chat.bot.app`), assinada com a chave de
+  depuração desta máquina (`~/.android/debug.keystore`) até o Google Play assinar. Teste sempre na primeira. O Android
+  só atualiza um app assinado com a mesma chave: se recusar, não desinstale o do dono sem perguntar, porque isso apaga o
+  pareamento.
+- Celular: "Depuração por Wi-Fi" nas opções do desenvolvedor, `adb pair <ip:porta> <código>` uma vez e
+  `adb connect <ip:porta>` (a porta muda quando a opção é religada). É o celular pessoal do dono: mexa só no app de
+  desenvolvimento e não abra outras telas. O `adb` só atende o usuário `dev` (skill `vm-ops`).
+- Conversar com um gateway de teste: rode `node app/testserver/server.ts` (imprime porta e chave), traga a porta para o
+  celular com `adb reverse tcp:<porta> tcp:<porta>` e mande no stdin, uma linha por comando, `{"cmd":"pair"}`, que dá o
+  link do QR Code, e `{"cmd":"plan","limits":{…}}`, que manda um uso da assinatura (os campos de `PlanLimits` em
+  `server/src/obs.ts`). Pareie com `adb shell am start -n chat.bot.app.dev/chat.bot.app.MainActivity --es link '<link>'
+  --es name Ana`. Só a versão de desenvolvimento aceita esse intent e `ws://` sem TLS, e só para 127.0.0.1 (`src/debug/`).
+  Para testar o campo do link, o `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre
+  eles: de uma vez, o teclado perde o resto. Tela: `adb exec-out screencap -p`.
+- Anexos de outra pessoa: um script em Node pareia com o mesmo `noise.ts` do servidor e manda `upload` e `send`.
 - Peças: `Connection` (WebSocket, Noise, reconexão com espera crescente, `sync` e `ack`), `ChatStore` (mensagens num
   arquivo de linhas JSON, a última linha de um `id` vale, os nomes das pessoas e os arquivos em `files/<id>`), `Chat`
   (reenvia o que não foi confirmado a cada conexão, com os arquivos antes; sobe e baixa em partes), `DeviceKey` (chave

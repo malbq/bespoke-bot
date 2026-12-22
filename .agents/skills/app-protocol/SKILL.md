@@ -35,7 +35,7 @@ bot://pair?v=1&url=wss%3A%2F%2F<endereço público>&key=<chave pública da VM>&c
 - `code`: o código de uso único, só os 8 dígitos. Vale 10 minutos; só o hash é gravado.
 - `v`: a versão do formato. O app recusa um QR de outra versão.
 
-Embaixo do QR, `bot pair` mostra o mesmo link em texto, para colar no app quando a câmera não lê (no emulador).
+Embaixo do QR, `bot pair` mostra o mesmo link em texto, para colar no app quando a câmera não lê.
 
 `bot pair` sem argumento é para alguém novo: a pessoa é criada com o nome que escreveu no app. `bot pair <nome ou id>`
 é para outro aparelho de quem já está no chat (celular novo, app reinstalado): o aparelho entra como a mesma pessoa,

@@ -148,7 +148,7 @@ server/
   src/chatlog.ts     log, pessoas, aparelhos, pareamento
   scripts/chat.ts    cliente de chat no terminal, para testes
   test/              testes (node --test)
-app/                 app Android em Kotlin (começando: Noise e tipos do protocolo)
+app/                 app Android em Kotlin com Compose
 deploy/              serviço systemd, deploy com testes e volta automática
 AGENTS.md            regras e contexto para agentes de código
 .agents/skills/      documentação detalhada: protocolo, núcleo, arquitetura, app, operação
