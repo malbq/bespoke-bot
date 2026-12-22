@@ -60,7 +60,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | `BOT_DATA` | /var/lib/bot (pasta de `bot.sqlite`, `credentials.json` e `noise.key`) |
 | `BOT_LISTEN` | 127.0.0.1:8787 |
 | `BOT_MODEL` | openai-codex/gpt-6.3-astra; a avaliação e o `live-test` usam sempre o gpt-6-luna (`TEST_MODEL`) |
-| `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6.1-terra |
+| `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6.2-sol |
 | `BOT_THINKING` | medium |
 | `BOT_FILES` | nenhuma; em produção, `/var/lib/dropbox/Dropbox` |
 | `BOT_FILES_USER` | nenhum; em produção, `botfiles` |

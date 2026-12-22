@@ -111,6 +111,20 @@ export class MemoryTree {
 		}
 		return out;
 	}
+	/**
+	 * What the merge of `a` and `b` is written from: the nodes 1 to 4 levels below it, at the level that is a multiple
+	 * of 4. So up to 16 messages come as their lines, 32 to 256 as the summaries of 16, and a merge never reads more
+	 * than 16 texts. Summarizing summaries at every level loses about half of the figures at each one.
+	 */
+	sources(conversation: string, a: MemNode, b: MemNode) {
+		return this.db.all<MemNode>(
+			"SELECT * FROM mem_nodes WHERE conversation = ? AND level = ? AND first_ord BETWEEN ? AND ? ORDER BY first_ord",
+			conversation,
+			a.level - (a.level % 4),
+			a.first_ord,
+			b.last_ord,
+		);
+	}
 	/** Lines in a time range, optionally containing `query`, oldest first. */
 	search(conversation: string, from: number, to: number, query: string | undefined, limit: number) {
 		const like = query ? `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : "%";

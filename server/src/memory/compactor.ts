@@ -13,10 +13,14 @@ export type Report = (message: string, error?: unknown) => void;
 /** One compaction's use of the compactor: what to measure, and how many texts had to be cut instead. */
 export type CompactorRun = { onRequest: (purpose: "lines" | "merge", message: AssistantMessage) => Promise<void>; fallbacks: number };
 
+/** Without reasoning the summaries narrate the chat and lose its conclusions. */
+export const COMPACTOR_THINKING = "medium";
+
 const LINE_RULES = `Você resume mensagens de um chat em grupo com um bot, para a memória do bot.
 Regras:
 - Cada resumo diz sempre quem falou, pelo nome. Nunca troque o autor e nunca junte duas pessoas num “nós”: “Ana prefere X” não vira “preferimos X”.
 - Preserve, nesta ordem: as palavras de cada pessoa (pedidos, decisões, datas, preferências); efeitos que duram e falhas (lembrete marcado, compra feita, algo que deu errado); o que foi descoberto e o que ficou em aberto; por último, os passos de ferramenta.
+- Copie exatos os valores, as datas e os nomes que ainda importam, e diga o motivo de cada decisão. Se não couber tudo, fique com as decisões e os fatos que continuam valendo e deixe de fora as etapas da conversa.
 - Não invente nada. Escreva em português, sem floreio.`;
 
 export class Compactor {
@@ -72,12 +76,12 @@ export class Compactor {
 		}
 	}
 
-	/** One summary of two sibling nodes. */
-	async merge(a: MemNode, b: MemNode, run: CompactorRun): Promise<string> {
+	/** One summary of two sibling nodes, written from their `sources` (see `MemoryTree.sources`), not from their texts. */
+	async merge(a: MemNode, b: MemNode, sources: MemNode[], run: CompactorRun): Promise<string> {
 		const fallback = truncateBytes(`${truncateBytes(a.text, LINE_BYTES / 2 - 2)} | ${b.text}`, LINE_BYTES);
 		const part = (n: MemNode) => `[${formatRange(n.first_ts, n.last_ts)}] ${n.text}`;
 		const answer = await this.#ask(
-			`${LINE_RULES}\n\nJunte os dois trechos seguidos abaixo num só resumo de até 450 caracteres, em ordem cronológica, mantendo o nome de quem disse cada coisa. Responda só com o resumo.\n\n1) ${part(a)}\n2) ${part(b)}`,
+			`${LINE_RULES}\n\nJunte os trechos seguidos abaixo num só resumo de até 450 caracteres, em ordem cronológica, mantendo o nome de quem disse cada coisa. Responda só com o resumo.\n\n${sources.map((n, i) => `${i + 1}) ${part(n)}`).join("\n")}`,
 			"merge",
 			run,
 		);
@@ -95,9 +99,13 @@ export class Compactor {
 			return undefined;
 		}
 		try {
-			const message = await this.#models.completeSimple(model, {
-				messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-			});
+			const message = await this.#models.completeSimple(
+				model,
+				{
+					messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+				},
+				{ reasoning: COMPACTOR_THINKING },
+			);
 			await run.onRequest(purpose, message);
 			if (message.stopReason === "error" || message.stopReason === "aborted") {
 				this.#report(`compactor: ${message.stopReason} ${message.errorMessage ?? ""}`);

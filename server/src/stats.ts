@@ -117,7 +117,7 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 						.slice(0, 10)
 						.map((c) => [
 							formatTime(c.ts),
-							`${c.reason}${c.blocking ? " (segurou)" : ""}`,
+							`${{ manual: "pausa", threshold: "tamanho", overflow: "estouro" }[c.reason] ?? c.reason}${c.blocking ? " (segurou)" : ""}`,
 							seconds(c.duration_ms),
 							c.context_tokens === null ? "-" : int(c.context_tokens),
 							c.context_after === null ? "-" : int(c.context_after),

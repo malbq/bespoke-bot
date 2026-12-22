@@ -18,7 +18,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
-import { Core, triggerTokens, viewCapBytes } from "../src/core.ts";
+import { Core, contextSizes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
 import { applyEdit, INSTRUCTIONS_CHARS } from "../src/instructions.ts";
 import type { PluggyAccess } from "../src/pluggy.ts";
@@ -36,7 +36,14 @@ after(async () => {
 });
 
 let n = 0;
-type RigOptions = { path?: string; faux?: FauxProviderHandle; keepRecentTokens?: number; files?: string; pluggy?: PluggyAccess };
+type RigOptions = {
+	path?: string;
+	faux?: FauxProviderHandle;
+	keepRecentTokens?: number;
+	idleMs?: number;
+	files?: string;
+	pluggy?: PluggyAccess;
+};
 async function rig(options: RigOptions = {}): Promise<Rig> {
 	const path = options.path ?? join(dir, `t${++n}.sqlite`);
 	const db = await openDb(path);
@@ -52,6 +59,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
 		model: { provider: model.provider, modelId: model.id },
 		files: options.files,
 		pluggy: options.pluggy,
+		idleMs: options.idleMs,
 		compaction:
 			options.keepRecentTokens === undefined
 				? undefined
@@ -101,12 +109,10 @@ function recording(into: string[][], answer: string): FauxResponseStep {
 	};
 }
 
-describe("view cap", () => {
-	it("is half the compaction trigger, in bytes", () => {
-		assert.equal(triggerTokens(272_000), 100_000);
-		assert.equal(viewCapBytes(triggerTokens(272_000)), 150_000);
-		assert.equal(triggerTokens(100_000), 80_000);
-		assert.equal(viewCapBytes(triggerTokens(100_000)), 120_000);
+describe("context sizes", () => {
+	it("are three equal parts, also in a small window", () => {
+		assert.deepEqual(contextSizes(272_000), { limit: 130_000, start: 120_000, keepRecent: 40_000, viewCapBytes: 120_000 });
+		assert.deepEqual(contextSizes(100_000), { limit: 80_000, start: 70_000, keepRecent: 23_333, viewCapBytes: 69_999 });
 	});
 });
 
@@ -551,6 +557,39 @@ describe("core", () => {
 			assert.match(rows[0].text, says);
 			await r.core.close();
 		}
+	});
+
+	it("compacts after a pause, also one that began before a restart, and only when there is something to compact", async () => {
+		const compactions = (r: Rig) => r.db.all<{ reason: string; blocking: number }>("SELECT reason, blocking FROM obs_compactions");
+		const answers = (count: number) => Array.from({ length: count }, (_, i) => fauxAssistantMessage(`resposta ${i}`));
+		const r = await rig({ keepRecentTokens: 1, idleMs: 300 });
+		await r.chatlog.addPerson("ana");
+		r.faux.setResponses(answers(2));
+		for (const text of ["um", "dois"]) {
+			await r.core.receive(await say(r, "ana", text));
+			await r.core.harness.waitForIdle(BG);
+		}
+		assert.equal((await compactions(r)).length, 0, "compacted while the chat was active");
+		await until(async () => (await compactions(r)).length === 1);
+		assert.deepEqual({ ...(await compactions(r))[0] }, { reason: "manual", blocking: 0 });
+		await until(async () => (await r.core.conversation.context(BG)).head?.kind === "pi.compaction");
+		await r.core.close();
+
+		// Nothing was said since: the pause is over at the start, and there is nothing left to compact.
+		const again = await rig({ path: r.path, faux: r.faux, keepRecentTokens: 1, idleMs: 300 });
+		await again.core.recover();
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		assert.equal((await compactions(again)).length, 1);
+		// Answered, then stopped before the pause ended: the next start finishes it.
+		again.faux.setResponses(answers(1));
+		await again.core.receive(await say(again, "ana", "três"));
+		await again.core.harness.waitForIdle(BG);
+		await again.core.close();
+		const last = await rig({ path: r.path, faux: r.faux, keepRecentTokens: 1, idleMs: 300 });
+		assert.equal((await compactions(last)).length, 1);
+		await last.core.recover();
+		await until(async () => (await compactions(last)).length === 2);
+		await last.core.close();
 	});
 
 	it("compacts into the memory view", async () => {

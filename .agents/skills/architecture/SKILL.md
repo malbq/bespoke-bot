@@ -21,7 +21,7 @@ chega à VM por um Cloudflare Tunnel. Na VM:
 | Chat | App Android nativo em Kotlin, sem Expo, distribuído pelo teste interno do Google Play. Cada aparelho tem uma chave. A conexão é WebSocket com Noise IK. Quem está offline recebe push pelo FCM. Ver a skill `android-app`. |
 | Infraestrutura | VM pequena, nenhuma porta aberta, SSH só pela VPN, SQLite com backup diário. |
 
-Sobre a memória: quando o contexto passa do gatilho, o hook `beforeCompact` transforma as mensagens mais antigas em
+Sobre a memória: quando o contexto enche ou a conversa para por 30 minutos, o hook `beforeCompact` transforma as mensagens mais antigas em
 linhas, funde resumos se a view passar do teto e devolve a view como resumo.
 
 ## Diagrama
@@ -35,8 +35,8 @@ Caminho de uma mensagem:
    online; por push do FCM, para quem está offline, e o app então conecta e busca o que falta.
 3. O núcleo recebe a mensagem com `submit`, tendo o id da mensagem como `requestId`, para um reenvio não virar
    duplicata.
-4. Quando o contexto passa do gatilho, o pi-durable chama o `beforeCompact`, e a memória troca as mensagens mais
-   antigas pela view atualizada. Com `backgroundTokens`, a compactação começa um pouco antes do gatilho, em segundo
+4. Quando o contexto enche ou a conversa para por 30 minutos, o pi-durable chama o `beforeCompact`, e a memória troca as mensagens mais
+   antigas pela view atualizada. Com `backgroundTokens`, a compactação começa um pouco antes do limite, em segundo
    plano, e a resposta não espera o compactor.
 5. O hook `afterRun` grava a resposta no log, e o gateway a entrega como qualquer outra mensagem.
 
@@ -82,7 +82,7 @@ O que o pi-durable **não** resolve:
 Em vez de resumir a conversa inteira quando ela enche:
 
 - cada mensagem que sai da janela recente vira uma linha curta;
-- linhas antigas viram resumos de resumos;
+- linhas antigas viram resumos, cada vez de mais mensagens;
 - a view nunca passa de um teto.
 
 O OptMem usa a mesma árvore para notas; aqui ela vale para a conversa toda.
@@ -100,7 +100,9 @@ O OptMem usa a mesma árvore para notas; aqui ela vale para a conversa toda.
    - Em empate, vai o mais antigo.
    - Só irmãos do mesmo tamanho se juntam.
 5. **Compactor.** Uma mensagem que cabe em 512 bytes vira linha literal, sem modelo, e o autor não se perde.
-   - Um modelo mais barato escreve só as linhas longas e os resumos.
+   - Um modelo mais barato, com raciocínio, escreve só as linhas longas e os resumos.
+   - Um resumo é escrito a partir das mensagens, não dos dois resumos de baixo: até 16 mensagens, lê as linhas; de 32 a
+     256, os resumos de 16; e assim por diante, nunca mais de 16 textos.
    - Se ele falhar, o texto é cortado.
    - Uma linha que não começa com o nome do autor é descartada.
 6. **Zoom.** O modelo tem ferramentas para abrir um resumo nos filhos e para buscar por data (`memory_date`).
@@ -115,31 +117,56 @@ A view só muda numa compactação, então o cache do prompt vale de uma compact
 
 ### Tamanhos
 
-**Decidido: a view tem metade do gatilho da compactação, qualquer que seja o modelo** (`VIEW_SHARE` em `core.ts`). Ela é
-medida em bytes, a 3 bytes por token (`viewCapBytes`). Como texto costuma dar de 3 a 4 bytes por token, a conta erra
-para mais, o que dá margem, já que os tokenizadores diferem.
-
-**Decidido (2026-12-22): o gatilho é bem menor que a janela do modelo.** O chat é esporádico, e o cache do prompt só é
-garantido por 30 minutos sem uso ([documentação](https://developers.openai.com/api/docs/guides/prompt-caching)): quase
-toda resposta paga o contexto inteiro. Um contexto menor custa menos, e o detalhe antigo continua acessível pelo zoom.
+**Decidido (2026-12-22): o contexto tem três partes iguais** (`contextSizes` em `core.ts`). Sai de `[memória | mais
+antigas | recentes]`; a compactação passa as mais antigas para a memória, e sobra `[memória nova | recentes]`.
 
 | Item | Tamanho |
 | --- | --- |
-| Gatilho da compactação: min(100K, 80% da janela) | 100K |
-| Teto da view (metade do gatilho) | 50K (150.000 bytes) |
-| Prompt do sistema e ferramentas | poucos milhares |
-| Mensagens recentes mantidas (`keepRecentTokens`) | 20K |
-| Folga entre compactações com a view no teto | ~28K, que em chat dá mais de 100 mensagens |
+| Memória (teto da view) | 40K (120.000 bytes) |
+| Mensagens mais antigas, as próximas a compactar (com o prompt do sistema e as ferramentas, poucos milhares) | 40K |
+| Mensagens recentes, que ficam inteiras (`keepRecentTokens`) | 40K |
+| A compactação começa, em segundo plano | 120K |
+| Limite: acima dele, a resposta espera a compactação | 130K, ou 80% de uma janela menor |
 
-Uma resposta grande de ferramenta (a da Pluggy vai até 60 KB, uns 20K) gasta boa parte da folga. Se o `bot stats` mostrar
-compactações segurando respostas, o gatilho é o que ajustar.
+A view é medida em bytes, a 3 por token. Como texto costuma dar de 3 a 4 bytes por token, a conta erra para mais, o que dá
+margem, já que os tokenizadores diferem.
 
-A folga é o espaço que as mensagens recentes têm para crescer até a próxima compactação. Cada compactação muda a
-view e quebra o cache do prompt, então menos folga significa mais quebras.
+**Decidido (2026-12-22): o contexto é bem menor que a janela do modelo.** O chat é esporádico, e o cache do prompt só é
+garantido por 30 minutos sem uso ([documentação](https://developers.openai.com/api/docs/guides/prompt-caching)): a
+resposta que vem depois disso paga o contexto inteiro. O detalhe antigo continua acessível pelo zoom.
 
-Enquanto a view não chega ao teto, a folga é maior, e a compactação só acrescenta linhas no fim dela, então o
-começo do cache continua valendo. Com a view no teto, a folga é a conta acima; se ela ficar curta demais, o gatilho
-e o keepRecent são o que ajustar.
+**Decidido (2026-12-22): compactar também na pausa, 30 minutos depois da última resposta.** O cache já venceu, então
+mudar a view não custa nada, e a próxima resposta paga um contexto menor. Não antes dos 30 minutos: o compactor é outro
+modelo e não aproveita o cache da conversa, e uma mensagem ainda poderia chegar a tempo de usá-lo.
+
+Os dois saíram de uma simulação sobre os horários de 1.514 mensagens reais em 111 dias (custo por mês pela tabela da API;
+a faixa vai de nenhuma ferramenta a 4K tokens de ferramentas por resposta):
+
+| Memória, a compactar, recentes | Custo | Mensagens inteiras, em média |
+| --- | --- | --- |
+| 50K, 18K, 20K (o anterior) | US$ 30 a 54 | 26K a 28K |
+| o anterior, com a pausa | US$ 26 a 47 | 21K a 27K |
+| 40K, 40K, 40K | US$ 32 a 54 | 49K a 58K |
+| **40K, 40K, 40K, com a pausa** | US$ 28 a 45 | 38K a 51K |
+| 30K, 30K, 30K, com a pausa | US$ 22 a 38 | 30K a 39K |
+
+Se a cota da assinatura apertar, o passo seguinte são as partes de 30K. Se o `bot stats` mostrar compactações segurando
+respostas (uma resposta grande de ferramenta, como a da Pluggy, gasta uns 20K), o limite é o que ajustar.
+
+### Quem escreve os resumos
+
+**Decidido (2026-12-22): gpt-6.2-sol com raciocínio médio, lendo as mensagens.** Comparado em 20 grupos de 16 mensagens
+reais, com 211 valores e datas:
+
+| Variação | Valores mantidos | US$ por resumo | Tempo |
+| --- | --- | --- | --- |
+| gpt-6.1-terra sem raciocínio, juntando dois resumos (o anterior) | 22% | - | - |
+| gpt-6.1-terra médio, lendo as mensagens | 21% | 0,0021 | 3,9 s |
+| **gpt-6.2-sol médio, lendo as mensagens** | 28% | 0,0059 | 8,9 s |
+| gpt-6.3-astra médio, lendo as mensagens | 22% | 0,0205 | 10,1 s |
+
+Numa leitura às cegas de 7 grupos, o anterior foi o pior nos 7: narrava as etapas da conversa e perdia as conclusões. Entre os
+três modelos lendo as mensagens não houve vencedor claro no texto.
 
 Janelas dos modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm 500K, com saída de 128K. Os outros, como
 gpt-6.3-astra e gpt-6-luna, têm 272K.

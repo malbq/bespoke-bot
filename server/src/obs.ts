@@ -155,4 +155,10 @@ export class Obs {
 		);
 		return row?.n ?? null;
 	}
+
+	/** When the last request for an answer went to the model, failed or not: the prompt cache ages from there. */
+	async lastAnswerRequest(): Promise<number | undefined> {
+		const row = await this.#db.get<{ ts: number }>("SELECT ts FROM obs_requests WHERE purpose = 'answer' ORDER BY id DESC LIMIT 1");
+		return row?.ts;
+	}
 }

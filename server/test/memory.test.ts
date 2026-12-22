@@ -91,6 +91,28 @@ describe("memory, for any conversation", () => {
 		);
 	});
 
+	it("writes a merge from at most 16 texts, which tell all its messages: lines, or summaries of a multiple of 16", async () => {
+		await fc.assert(
+			fc.asyncProperty(fc.integer({ min: 2, max: 150 }), (count) =>
+				build([Array.from({ length: count }, (_, i) => ({ author: "ana", text: `mensagem ${i}` }))], 300, async ({ tree }) => {
+					const nodes = await tree.db.all<MemNode>("SELECT * FROM mem_nodes WHERE level > 0");
+					assert.ok(nodes.length > 0);
+					for (const node of nodes) {
+						const [a, b] = await tree.children("c", node);
+						assert.ok(a && b);
+						const sources = await tree.sources("c", a, b);
+						assert.ok(sources.length >= 2 && sources.length <= 16);
+						assert.ok(sources.every((s) => s.level % 4 === 0 && (node.level > 4 || s.level === 0)));
+						assert.equal(sources[0]?.first_ord, node.first_ord);
+						assert.equal(sources.at(-1)?.last_ord, node.last_ord);
+						for (const [i, s] of sources.entries()) if (i > 0) assert.equal(s.first_ord, (sources[i - 1]?.last_ord ?? 0) + 1);
+					}
+				}),
+			),
+			{ numRuns: 15 },
+		);
+	});
+
 	it("adds nothing when a compaction repeats", async () => {
 		await fc.assert(
 			fc.asyncProperty(history, (batches) =>

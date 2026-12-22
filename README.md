@@ -57,7 +57,7 @@ mensagens recentes inteiras. A memória segue a ideia do UniiChat:
 
 - cada mensagem que sai da janela recente vira uma linha curta, com o autor;
 - linhas antigas são fundidas, duas a duas, numa árvore de resumos;
-- a view nunca passa de metade do ponto em que a compactação dispara.
+- a view nunca passa de um terço do contexto.
 
 Nada é apagado. O modelo pode abrir um resumo para ver as linhas originais ou buscar por data.
 
@@ -66,15 +66,15 @@ flowchart LR
   msg["Mensagem nova<br/>com o autor"] --> transcript["Transcript<br/>tudo, nunca apagado"]
   msg --> log["Log do chat<br/>entrega aos aparelhos"]
   transcript --> linhas["Linhas<br/>até 512 bytes, com autor"] --> arvore["Árvore de resumos<br/>fundidos só no teto"]
-  linhas --> view["View<br/>até metade do gatilho"]
+  linhas --> view["View<br/>até um terço do contexto"]
   arvore --> view
   transcript -->|janela recente| recentes["Mensagens recentes<br/>inteiras"]
   view --> modelo["Modelo"]
   recentes --> modelo
 ```
 
-A view só muda quando o contexto passa do gatilho de compactação. Por isso, o cache do prompt continua valendo de uma
-compactação até a próxima.
+A view só muda numa compactação: quando o contexto enche ou depois de 30 minutos sem conversa, quando o cache do prompt já
+venceu. Por isso, enquanto as pessoas conversam, o cache quase sempre continua valendo.
 
 ### Medidas
 
@@ -113,7 +113,7 @@ Configuração por variáveis de ambiente:
 | `BOT_DATA` | `/var/lib/bot` | Pasta do banco, do token da assinatura e da chave Noise do servidor |
 | `BOT_LISTEN` | `127.0.0.1:8787` | Endereço do WebSocket |
 | `BOT_MODEL` | `openai-codex/gpt-6.3-astra` | Modelo das respostas (os testes automáticos com o modelo real usam sempre o gpt-6-luna) |
-| `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6.1-terra` | Modelo dos resumos |
+| `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6.2-sol` | Modelo dos resumos |
 | `BOT_THINKING` | `medium` | Nível de raciocínio |
 | `BOT_FILES` | nenhuma | Pasta de arquivos que o bot lê e organiza (o Dropbox); sem ela, o bot não tem ferramentas de arquivo |
 | `BOT_FILES_USER` | nenhum | Usuário do Linux com que as ferramentas de arquivo rodam (pelo `sudo`); sem ele, o do serviço |

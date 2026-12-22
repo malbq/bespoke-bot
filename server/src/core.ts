@@ -56,7 +56,7 @@ type CoreOptions = {
 	/** The cheaper model of the memory's lines and summaries; without it, the memory cuts text instead. */
 	compactorModel?: ModelRef;
 	thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
-	/** Bytes the memory view may take. Default: half the compaction trigger (see `viewCapBytes`). */
+	/** Bytes the memory view may take. Default: a third of the context (see `contextSizes`). */
 	viewCapBytes?: number;
 	/** The folder of files the bot may read; without it, no file tools. */
 	files?: string;
@@ -68,6 +68,8 @@ type CoreOptions = {
 	pluggy?: PluggyAccess;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
+	/** How long without a model request until the chat compacts, for tests. Default: 30 minutes. */
+	idleMs?: number;
 	now?: () => number;
 	report?: Report;
 };
@@ -75,27 +77,31 @@ type CoreOptions = {
 const NAME = "Bot";
 
 /**
- * Compaction: compact at 100K tokens (or 80% of a smaller window), keep 20K recent, start 10K early. Far below the
- * window: messages come hours apart, after the prompt cache expired, so most answers pay for the whole context.
+ * The context, in three parts of 40K tokens: the memory view, the older messages (the next to be compacted) and the
+ * recent ones, which a compaction keeps whole. Full at 120K, or at what leaves 20% of a smaller window: then a
+ * compaction starts in the background, and an answer waits for it only past the limit, 10K above. Far below the window:
+ * messages come hours apart, after the prompt cache expired, so those answers pay for the whole context.
  */
-const TRIGGER_TOKENS = 100_000;
-const KEEP_RECENT_TOKENS = 20_000;
+const LIMIT_TOKENS = 130_000;
 const BACKGROUND_TOKENS = 10_000;
-/** The memory view takes half the tokens at which compaction triggers, whatever the model. */
-const VIEW_SHARE = 0.5;
 /** The view is measured in bytes; at 3 bytes a token the count errs high, since text runs 3 to 4 bytes a token. */
 const BYTES_PER_TOKEN = 3;
 const DEFAULT_WINDOW = 272_000;
 
-/** Tokens at which compaction triggers, for a context window in tokens. */
-export function triggerTokens(contextWindow: number): number {
-	return Math.min(TRIGGER_TOKENS, Math.floor(contextWindow * 0.8));
+/** The sizes of the context, for a model's window in tokens. */
+export function contextSizes(contextWindow: number) {
+	const limit = Math.min(LIMIT_TOKENS, Math.floor(contextWindow * 0.8));
+	const start = limit - BACKGROUND_TOKENS;
+	const part = Math.floor(start / 3);
+	return { limit, start, keepRecent: part, viewCapBytes: part * BYTES_PER_TOKEN };
 }
 
-/** The memory view's cap in bytes, for a compaction trigger in tokens. */
-export function viewCapBytes(trigger: number): number {
-	return Math.floor(trigger * VIEW_SHARE) * BYTES_PER_TOKEN;
-}
+/**
+ * After this long without a model request the prompt cache is gone (the provider promises 30 minutes), and compacting
+ * breaks nothing: the next answer pays for a smaller context. Not sooner: the compactor is another model, with no use for
+ * the cache, and a message could still come in time to use it.
+ */
+const IDLE_MS = 30 * 60_000;
 
 /** The text blocks of an assistant message. */
 function answerText(model: unknown): string {
@@ -127,6 +133,9 @@ export class Core {
 	#answering = false;
 	#lastNotice = 0;
 	#closing = false;
+	readonly #idleMs: number;
+	readonly #now: () => number;
+	#idle: NodeJS.Timeout | undefined;
 
 	private constructor(parts: {
 		harness: Harness;
@@ -140,6 +149,8 @@ export class Core {
 		closeFiles?: () => Promise<void>;
 		attachments?: Attachments;
 		picture?: (path: string, mime: string) => Promise<ImageContent | undefined>;
+		idleMs: number;
+		now: () => number;
 	}) {
 		this.harness = parts.harness;
 		this.conversation = parts.conversation;
@@ -152,6 +163,8 @@ export class Core {
 		this.#closeFiles = parts.closeFiles;
 		this.attachments = parts.attachments;
 		this.#picture = parts.picture;
+		this.#idleMs = parts.idleMs;
+		this.#now = parts.now;
 	}
 
 	static async open(options: CoreOptions): Promise<Core> {
@@ -324,8 +337,8 @@ export class Core {
 		});
 
 		const contextWindow = models.getModel(model.provider, model.modelId)?.contextWindow ?? DEFAULT_WINDOW;
-		const trigger = triggerTokens(contextWindow);
-		const viewCap = options.viewCapBytes ?? viewCapBytes(trigger);
+		const sizes = contextSizes(contextWindow);
+		const viewCap = options.viewCapBytes ?? sizes.viewCapBytes;
 		const registry = createRegistry();
 		registry.install(Persona);
 		registry.install(createInstructionsExtension(instructions));
@@ -358,8 +371,8 @@ export class Core {
 						enabled: true,
 						modelOverrides: {
 							[`${model.provider}/${model.modelId}`]: {
-								reserveTokens: contextWindow - trigger,
-								keepRecentTokens: KEEP_RECENT_TOKENS,
+								reserveTokens: contextWindow - sizes.limit,
+								keepRecentTokens: sizes.keepRecent,
 								backgroundTokens: BACKGROUND_TOKENS,
 							},
 						},
@@ -391,11 +404,13 @@ export class Core {
 			closeFiles: files?.close,
 			attachments,
 			picture,
+			idleMs: options.idleMs ?? IDLE_MS,
+			now,
 		});
 		await core.#watchRuns();
 		await obs.event(
 			"start",
-			`modelo ${model.modelId} (${thinkingLevel}), compactor ${options.compactorModel?.modelId ?? "-"}, gatilho ${trigger}, teto da view ${viewCap} bytes`,
+			`modelo ${model.modelId} (${thinkingLevel}), compactor ${options.compactorModel?.modelId ?? "-"}, compacta em ${sizes.start} (limite ${sizes.limit}), mantém ${sizes.keepRecent}, teto da view ${viewCap} bytes`,
 		);
 		return core;
 	}
@@ -426,8 +441,22 @@ export class Core {
 			const on = call.kind === "value" && !call.retired && call.value.run !== undefined;
 			if (on === this.#answering) return;
 			this.#answering = on;
+			if (on) clearTimeout(this.#idle);
+			else this.#compactAfter(this.#idleMs);
 			this.#tell(this.#answeringListeners, on);
 		});
+	}
+
+	/** Compacts once the chat has been quiet for this long. With nothing older than what stays whole, it does nothing. */
+	#compactAfter(ms: number) {
+		clearTimeout(this.#idle);
+		if (this.#closing) return;
+		this.#idle = setTimeout(() => {
+			this.conversation.compact(undefined, CONTEXT).catch((error) => {
+				if (!this.#closing) this.#report("idle compaction", error);
+			});
+		}, ms);
+		this.#idle.unref();
 	}
 
 	#tell<T>(listeners: Set<(value: T) => void>, value: T) {
@@ -536,11 +565,15 @@ export class Core {
 	async recover(): Promise<void> {
 		for (const message of await this.#chatlog.pendingSubmissions()) await this.receive(message);
 		this.harness.resume();
+		// The pause may have started before this process did.
+		const last = await this.obs.lastAnswerRequest();
+		if (!this.#answering && last !== undefined) this.#compactAfter(Math.max(0, last + this.#idleMs - this.#now()));
 		this.#reminders.start();
 	}
 
 	async close(): Promise<void> {
 		this.#closing = true;
+		clearTimeout(this.#idle);
 		await this.#reminders.close();
 		this.obs.close();
 		await this.harness.close(CONTEXT);

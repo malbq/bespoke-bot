@@ -3,14 +3,14 @@ import { CompactionTask, defineExtension, defineTool, hook, LiveDoc, section } f
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Obs } from "../obs.ts";
 import { parseInstant } from "../time.ts";
-import type { Compactor, CompactorRun, Report } from "./compactor.ts";
+import { COMPACTOR_THINKING, type Compactor, type CompactorRun, type Report } from "./compactor.ts";
 import { itemsOf } from "./items.ts";
 import type { MemoryTree } from "./tree.ts";
 
 type MemoryOptions = {
 	tree: MemoryTree;
 	compactor: Compactor;
-	/** The view stays at or below this many bytes: half the compaction trigger, measured in bytes with margin. */
+	/** The view stays at or below this many bytes: a third of the context, measured in bytes with margin. */
 	viewCapBytes: number;
 	report: Report;
 	obs: Obs;
@@ -48,7 +48,7 @@ export async function updateMemory(
 			options.report(`memory: view of ${conversation} is over the cap and nothing can merge`);
 			break;
 		}
-		const text = await compactor.merge(pair[0], pair[1], run);
+		const text = await compactor.merge(pair[0], pair[1], await tree.sources(conversation, pair[0], pair[1]), run);
 		if (await tree.merge(conversation, pair[0], pair[1], text)) merges++;
 		view = await tree.view(conversation);
 	}
@@ -119,7 +119,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 					let before = { blocking: false, context_tokens: null as number | null, view_bytes_before: 0 };
 					const run: CompactorRun = {
 						fallbacks: 0,
-						onRequest: (purpose, message) => options.obs.request(purpose, message, undefined),
+						onRequest: (purpose, message) => options.obs.request(purpose, message, COMPACTOR_THINKING),
 					};
 					try {
 						const view = await tree.view(conversation);
