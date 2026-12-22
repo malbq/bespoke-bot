@@ -74,10 +74,13 @@ type CoreOptions = {
 
 const NAME = "Bot";
 
-/** Compaction: compact at 360K tokens (or 80% of a smaller window), keep 40K recent, start 30K early. */
-const TRIGGER_TOKENS = 360_000;
-const KEEP_RECENT_TOKENS = 40_000;
-const BACKGROUND_TOKENS = 30_000;
+/**
+ * Compaction: compact at 100K tokens (or 80% of a smaller window), keep 20K recent, start 10K early. Far below the
+ * window: messages come hours apart, after the prompt cache expired, so most answers pay for the whole context.
+ */
+const TRIGGER_TOKENS = 100_000;
+const KEEP_RECENT_TOKENS = 20_000;
+const BACKGROUND_TOKENS = 10_000;
 /** The memory view takes half the tokens at which compaction triggers, whatever the model. */
 const VIEW_SHARE = 0.5;
 /** The view is measured in bytes; at 3 bytes a token the count errs high, since text runs 3 to 4 bytes a token. */

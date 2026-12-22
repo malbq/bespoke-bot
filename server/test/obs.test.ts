@@ -38,7 +38,7 @@ async function rig(name: string, options: { viewCapBytes?: number; compactor?: b
 		model,
 		compactorModel: options.compactor ? model : undefined,
 		viewCapBytes: options.viewCapBytes,
-		// Without it, the production settings apply: the 360K trigger of a 500K window.
+		// Without it, the production settings apply: the 100K trigger.
 		compaction:
 			options.keepRecentTokens === undefined
 				? undefined
@@ -169,8 +169,8 @@ describe("observability", () => {
 
 	it("marks a compaction an answer had to wait for", async () => {
 		const r = await rig("blocking");
-		// A context over the 360K trigger: the next request has to compact first.
-		r.faux.setResponses([fauxAssistantMessage("ok"), fauxAssistantMessage("grande ".repeat(220_000)), fauxAssistantMessage("depois")]);
+		// A context over the 100K trigger: the next request has to compact first.
+		r.faux.setResponses([fauxAssistantMessage("ok"), fauxAssistantMessage("grande ".repeat(70_000)), fauxAssistantMessage("depois")]);
 		await r.say("um");
 		await r.say("dois");
 		await r.say("três");

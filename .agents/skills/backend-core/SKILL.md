@@ -89,8 +89,8 @@ Photon do pi-durable, o mesmo do `read`. Para guardar no Dropbox, o bot copia co
 
 - Seção `persona`: nome, pessoas e "responde a todas".
 - Settings: `afterFailedRun: "continue"`, `identity: { attribution: null }`.
-- Compactação via `compaction.modelOverrides`: gatilho min(360K, 80% da janela), `reserveTokens` = janela − gatilho,
-  keepRecent 40K, background 30K.
+- Compactação via `compaction.modelOverrides`: gatilho min(100K, 80% da janela), `reserveTokens` = janela − gatilho,
+  keepRecent 20K, background 10K. O porquê está em "Tamanhos", na skill `architecture`.
 - Modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm janela de 500K; os outros, 272K.
 
 ## Tempo (`src/time.ts`)
@@ -109,6 +109,10 @@ Photon do pi-durable, o mesmo do `read`. Para guardar no Dropbox, o bot copia co
 Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
 
 - O hook `beforeCompact` transforma a parte compactada em itens e nós da árvore (`mem_*`).
+- Folhas com `item_key` que começa por `grok:` são conversas do dono com três bots anteriores, importadas em
+  2026-12-22 para o começo da memória. Os autores dizem de quem são ("Grok Finance", "<nome> (ao Finance)"). Não estão no
+  transcript: apagar as tabelas `mem_*` as perde. Foi um script de uma vez só, fora do repositório; só deu para pôr no
+  começo porque a memória estava vazia (as folhas só entram no fim).
 - Teto da view: metade do gatilho da compactação, em bytes a 3 por token (`viewCapBytes(triggerTokens(window))` em
   `core.ts`).
 

@@ -1,8 +1,8 @@
 // The summary tree, UniiChat style. Leaves are lines (one per memory item); two sibling nodes of the same level merge
 // into a node one level up. The view is every node not merged into another, oldest first.
 //
-// The tree is derived from pi-durable's transcript, which stays the source: the mem_ tables can be dropped and rebuilt.
-// It lives in our own tables, beside pi's in the same file, because hooks cannot commit pi documents.
+// The tree is derived from pi-durable's transcript, except for leaves imported from elsewhere (item_key "grok:…"), which
+// exist only here: do not drop the mem_ tables. It lives in our own tables, beside pi's in the same file, because hooks cannot commit pi documents.
 import type { Db } from "../db.ts";
 import { formatRange } from "../time.ts";
 import type { MemoryItem } from "./items.ts";

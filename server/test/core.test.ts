@@ -103,10 +103,10 @@ function recording(into: string[][], answer: string): FauxResponseStep {
 
 describe("view cap", () => {
 	it("is half the compaction trigger, in bytes", () => {
-		assert.equal(triggerTokens(500_000), 360_000);
-		assert.equal(viewCapBytes(triggerTokens(500_000)), 540_000);
-		assert.equal(triggerTokens(272_000), 217_600);
-		assert.equal(viewCapBytes(triggerTokens(272_000)), 326_400);
+		assert.equal(triggerTokens(272_000), 100_000);
+		assert.equal(viewCapBytes(triggerTokens(272_000)), 150_000);
+		assert.equal(triggerTokens(100_000), 80_000);
+		assert.equal(viewCapBytes(triggerTokens(100_000)), 120_000);
 	});
 });
 

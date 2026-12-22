@@ -119,15 +119,20 @@ A view só muda numa compactação, então o cache do prompt vale de uma compact
 medida em bytes, a 3 bytes por token (`viewCapBytes`). Como texto costuma dar de 3 a 4 bytes por token, a conta erra
 para mais, o que dá margem, já que os tokenizadores diferem.
 
-O resto é ponto de partida, a ajustar depois de medir:
+**Decidido (2026-12-22): o gatilho é bem menor que a janela do modelo.** O chat é esporádico, e o cache do prompt só é
+garantido por 30 minutos sem uso ([documentação](https://developers.openai.com/api/docs/guides/prompt-caching)): quase
+toda resposta paga o contexto inteiro. Um contexto menor custa menos, e o detalhe antigo continua acessível pelo zoom.
 
-| Item | Janela de 500K | Janela de 272K |
-| --- | --- | --- |
-| Gatilho da compactação: min(360K, 80% da janela) | 360K | 217K |
-| Teto da view (metade do gatilho) | 180K (540.000 bytes) | 109K (326.400 bytes) |
-| Prompt do sistema | ~20K | ~20K |
-| Mensagens recentes mantidas (`keepRecentTokens`) | 40K | 40K |
-| Folga entre compactações com a view no teto | ~120K, uns 40 turnos de 3K | ~49K, uns 16 turnos de 3K |
+| Item | Tamanho |
+| --- | --- |
+| Gatilho da compactação: min(100K, 80% da janela) | 100K |
+| Teto da view (metade do gatilho) | 50K (150.000 bytes) |
+| Prompt do sistema e ferramentas | poucos milhares |
+| Mensagens recentes mantidas (`keepRecentTokens`) | 20K |
+| Folga entre compactações com a view no teto | ~28K, que em chat dá mais de 100 mensagens |
+
+Uma resposta grande de ferramenta (a da Pluggy vai até 60 KB, uns 20K) gasta boa parte da folga. Se o `bot stats` mostrar
+compactações segurando respostas, o gatilho é o que ajustar.
 
 A folga é o espaço que as mensagens recentes têm para crescer até a próxima compactação. Cada compactação muda a
 view e quebra o cache do prompt, então menos folga significa mais quebras.
