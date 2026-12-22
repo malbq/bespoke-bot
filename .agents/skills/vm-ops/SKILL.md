@@ -36,6 +36,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   mão. Abre o mesmo SQLite, nunca o Harness. Comandos em inglês, saída em português:
   - `login`: login do ChatGPT por device code (provider `openai-codex`);
   - `logout`;
+  - `pluggy`: pede o client ID e o secret da Pluggy (o secret sem eco), confere com a própria Pluggy e guarda em
+    `credentials.json`. O serviço lê na partida: depois, `sudo systemctl restart bot`;
   - `pair [pessoa]`: QR Code de pareamento (formato na skill `app-protocol`), com um código de 8 dígitos válido por
     10 min. Sem argumento, para alguém novo; com nome ou id, para outro aparelho da pessoa. Desenha o QR com o
     `qrencode` (apt) e precisa de `BOT_PUBLIC_URL`; sem eles, mostra o link ou só o código;
@@ -63,6 +65,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   - modo 0600, gravação atômica (tmp `wx`, fsync, rename);
   - trava entre processos em `<arquivo>.lock` (open `wx`; com mais de 60 s, é considerada abandonada);
   - a trava existe porque o `bot login` e o serviço, que renova o token, gravam o mesmo arquivo.
+- O mesmo arquivo guarda as credenciais da Pluggy (`pluggy`: o secret como `key`, o client ID em `env`). O
+  `botfiles`, usuário do bash do bot, não lê o arquivo nem o ambiente do serviço (o `sudo` limpa as variáveis).
 - Nunca peça o token no chat.
 - `src/models.ts`: só o provider `openai-codex`. O pi-ai indica o "Sign in with ChatGPT" do provider `openai`, mas
   ele exige callback de navegador; device code só existe no `openai-codex`.

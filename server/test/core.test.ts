@@ -1,6 +1,8 @@
 // End to end through pi-durable with pi-ai's faux provider: no network, no account.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -19,6 +21,9 @@ import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
 import { Core, triggerTokens, viewCapBytes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
 import { applyEdit, INSTRUCTIONS_CHARS } from "../src/instructions.ts";
+import type { PluggyAccess } from "../src/pluggy.ts";
+import { nextTime } from "../src/reminders.ts";
+import { parseInstant } from "../src/time.ts";
 
 type Rig = { db: Db; chatlog: ChatLog; core: Core; faux: FauxProviderHandle; seen: ChatMessage[]; path: string };
 
@@ -31,7 +36,8 @@ after(async () => {
 });
 
 let n = 0;
-async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRecentTokens?: number; files?: string } = {}): Promise<Rig> {
+type RigOptions = { path?: string; faux?: FauxProviderHandle; keepRecentTokens?: number; files?: string; pluggy?: PluggyAccess };
+async function rig(options: RigOptions = {}): Promise<Rig> {
 	const path = options.path ?? join(dir, `t${++n}.sqlite`);
 	const db = await openDb(path);
 	const chatlog = new ChatLog(db);
@@ -45,6 +51,7 @@ async function rig(options: { path?: string; faux?: FauxProviderHandle; keepRece
 		models,
 		model: { provider: model.provider, modelId: model.id },
 		files: options.files,
+		pluggy: options.pluggy,
 		compaction:
 			options.keepRecentTokens === undefined
 				? undefined
@@ -222,6 +229,101 @@ describe("core", () => {
 		});
 		const view = await r.core.conversation.context(BG);
 		assert.ok(view.messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("lembrete enviado por você")));
+		await r.core.close();
+	});
+
+	it("runs a routine: at its time the bot does what it says and answers in the chat, and it comes back", async () => {
+		const r = await rig();
+		await r.core.recover();
+		await r.chatlog.addPerson("ana");
+		// In a second and a half, written on a São Paulo clock.
+		const at = new Date(Date.now() + 1_500 - 3 * 3_600_000).toISOString().replace("Z", "-03:00");
+		const asked: string[] = [];
+		r.faux.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("reminder_create", { at, text: "Mandar à Ana o resumo da semana", task: true, every: "PT1H" }),
+					fauxToolCall("reminder_create", { at, text: "rápido demais", task: true, every: "PT30M" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage(fauxText("Combinado.")),
+			(context) => {
+				asked.push(textOf(context.messages.at(-1)?.content));
+				return fauxAssistantMessage(fauxText("Ana, o resumo da semana: tudo certo."));
+			},
+		]);
+		await r.core.receive(await say(r, "ana", "toda hora me manda o resumo"));
+		const sent = await until(async () => (await botMessages(r)).find((m) => m.text.startsWith("Ana, o resumo")));
+		assert.equal(sent.author, BOT);
+		assert.match(asked[0] ?? "", /^\[Bot · .+-03:00\] \(rotina 1, marcada por você\) Mandar à Ana o resumo da semana$/);
+		const row = await until(() =>
+			r.db.get<{ at: number; status: string; n: number }>(
+				"SELECT at, status, (SELECT COUNT(*) FROM chat_reminders) AS n FROM chat_reminders WHERE at > ?",
+				parseInstant(at),
+			),
+		);
+		assert.deepEqual({ ...row }, { at: parseInstant(at) + 3_600_000, status: "pending", n: 1 });
+		assert.ok(!(await botMessages(r)).some((m) => m.text.includes("⏰")), "a routine sends no reminder text");
+		await r.core.close();
+	});
+
+	it("puts a repeat after a long stop at its next time, without the ones it missed", () => {
+		const day = Date.UTC(2027, 0, 4, 12);
+		const weekly = { id: 1, at: day, text: "", task: 1 as const, every: "P1W", first_at: day, utc_offset: -180 };
+		assert.equal(nextTime(weekly, day + 1_000), day + 7 * 86_400_000);
+		assert.equal(nextTime(weekly, day + 20 * 86_400_000), day + 21 * 86_400_000);
+		assert.equal(nextTime({ ...weekly, every: null }, day), undefined);
+	});
+
+	it("reaches Pluggy's API with a key the model never sees, only on Pluggy's host", async () => {
+		const seen: string[] = [];
+		let keys = 0;
+		const server = createServer((req, res) => {
+			if (req.url === "/auth") {
+				let body = "";
+				req.on("data", (c) => {
+					body += c;
+				});
+				req.on("end", () => {
+					const ok = JSON.parse(body).clientSecret === "segredo";
+					res.writeHead(ok ? 200 : 401).end(JSON.stringify(ok ? { apiKey: `chave${++keys}` } : { message: "no" }));
+				});
+				return;
+			}
+			seen.push(`${req.method} ${req.url} ${req.headers["x-api-key"]}`);
+			// The first key is dropped before its time: the tool asks for a new one.
+			if (req.headers["x-api-key"] === "chave1") res.writeHead(401).end("{}");
+			else res.writeHead(200).end(JSON.stringify({ results: [{ name: "Conta corrente", balance: 10 }] }));
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		const r = await rig({ pluggy: { clientId: "id", clientSecret: "segredo", url } });
+		await r.chatlog.addPerson("ana");
+		const results: string[] = [];
+		r.faux.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("pluggy_request", { method: "GET", path: "/accounts?itemId=1" }),
+					fauxToolCall("pluggy_request", { method: "GET", path: "//outro.example/accounts" }),
+					fauxToolCall("pluggy_request", { method: "POST", path: "/x", body: "{nada" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			(context) => {
+				for (const m of context.messages) if (m.role === "toolResult") results.push(textOf(m.content));
+				return fauxAssistantMessage(fauxText("Você tem 10 reais."));
+			},
+		]);
+		await r.core.receive(await say(r, "ana", "quanto tenho na conta?"));
+		await until(async () => ((await botMessages(r)).some((m) => m.text === "Você tem 10 reais.") ? true : undefined));
+		server.close();
+		assert.deepEqual(seen, ["GET /accounts?itemId=1 chave1", "GET /accounts?itemId=1 chave2"]);
+		assert.match(results[0] ?? "", /^HTTP 200\n.*Conta corrente/s);
+		assert.match(results[1] ?? "", /só o caminho/);
+		assert.match(results[2] ?? "", /JSON/);
+		const prompt = JSON.stringify(await r.core.conversation.context(BG));
+		assert.ok(!prompt.includes("segredo") && !prompt.includes("chave"), "the secret and the key stay out of the model's context");
 		await r.core.close();
 	});
 

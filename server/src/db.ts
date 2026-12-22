@@ -50,14 +50,20 @@ CREATE TABLE IF NOT EXISTS chat_files (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files (message);
--- Reminders (reminders.ts). key: the request that set it, so a repeated one sets nothing new.
+-- Reminders and routines (reminders.ts). key: the request that set it, so a repeated one sets nothing new. at: the
+-- next time. task: 1 when the bot does what the text asks (a routine). every: ISO 8601 duration of a repeat, counted
+-- from first_at on the clock of utc_offset minutes.
 CREATE TABLE IF NOT EXISTS chat_reminders (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	key TEXT NOT NULL UNIQUE,
 	at INTEGER NOT NULL,
 	text TEXT NOT NULL,
 	status TEXT NOT NULL DEFAULT 'pending',
-	created_at INTEGER NOT NULL
+	created_at INTEGER NOT NULL,
+	task INTEGER NOT NULL DEFAULT 0,
+	every TEXT,
+	first_at INTEGER,
+	utc_offset INTEGER
 );
 CREATE INDEX IF NOT EXISTS chat_reminders_pending ON chat_reminders(at) WHERE status = 'pending';
 -- The group's instructions to the bot: the last row is the current text, the others its history.
@@ -144,6 +150,14 @@ export async function openDb(path: string): Promise<Db> {
 	}
 	// The files once had a copy in the Dropbox, at `path`; that was before any file was sent.
 	if (await db.get("SELECT 1 FROM pragma_table_info('chat_files') WHERE name = 'path'")) await db.exec("DROP TABLE chat_files");
+	// Reminders before routines: neither tasks nor repeats.
+	if (await db.get("SELECT 1 FROM sqlite_master WHERE name = 'chat_reminders'")) {
+		if ((await db.get("SELECT 1 FROM pragma_table_info('chat_reminders') WHERE name = 'task'")) === undefined) {
+			await db.exec(
+				"ALTER TABLE chat_reminders ADD COLUMN task INTEGER NOT NULL DEFAULT 0; ALTER TABLE chat_reminders ADD COLUMN every TEXT; ALTER TABLE chat_reminders ADD COLUMN first_at INTEGER; ALTER TABLE chat_reminders ADD COLUMN utc_offset INTEGER;",
+			);
+		}
+	}
 	await db.exec(SCHEMA);
 	// From the short time when notes were apart from the instructions.
 	await db.exec("DROP TABLE IF EXISTS chat_notes");

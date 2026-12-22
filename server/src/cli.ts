@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 // The `bot` command, for the person who runs the VM. It opens the same files as the service, never the Harness.
 import { spawnSync } from "node:child_process";
+import { createInterface } from "node:readline/promises";
 import { ChatLog } from "./chatlog.ts";
 import { loadConfig } from "./config.ts";
+import { FileCredentialStore } from "./credentials.ts";
 import { openDb } from "./db.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
 import { pairingLink } from "./pairing.ts";
+import { PLUGGY_CREDENTIAL, pluggyKey } from "./pluggy.ts";
 import { stats } from "./stats.ts";
 import { formatTime } from "./time.ts";
 
 const USAGE = `uso: bot <comando>
   login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
   logout             apaga o login do ChatGPT
+  pluggy             guarda o client ID e o secret da Pluggy, depois de conferi-los; o bot ganha a ferramenta
+                     dos dados bancários quando o serviço reinicia
   pair [pessoa]      mostra o QR Code de pareamento, que vale 10 minutos e uma vez: para alguém novo, que escreve o
                      nome no app, ou para outro aparelho da pessoa (nome ou id)
   devices            lista as pessoas e os aparelhos pareados
@@ -59,6 +64,26 @@ switch (command) {
 			},
 		});
 		console.log("Login feito. O serviço usa o token na próxima mensagem; não precisa reiniciar.");
+		break;
+	}
+	case "pluggy": {
+		const input = createInterface({ input: process.stdin, output: process.stdout });
+		const clientId = (await input.question("Client ID: ")).trim();
+		// The secret is not shown while it is typed or pasted.
+		const tty = process.stdin.isTTY;
+		if (tty) spawnSync("stty", ["-echo"], { stdio: "inherit" });
+		const clientSecret = (
+			await input.question("Client secret: ").finally(() => tty && spawnSync("stty", ["echo"], { stdio: "inherit" }))
+		).trim();
+		input.close();
+		console.log("");
+		await pluggyKey({ clientId, clientSecret });
+		await new FileCredentialStore(config.credentialsPath).modify(PLUGGY_CREDENTIAL, async () => ({
+			type: "api_key",
+			key: clientSecret,
+			env: { clientId },
+		}));
+		console.log("A Pluggy aceitou e as credenciais estão guardadas. O bot ganha a ferramenta quando o serviço reiniciar.");
 		break;
 	}
 	case "logout":

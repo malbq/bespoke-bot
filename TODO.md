@@ -24,18 +24,11 @@ falta no app está no começo da skill `android-app`.
 
 ## Sem decisão
 
-- **Integrações** (skill `architecture`): por MCP, Google (e-mail da esposa do dono, talvez o Drive) e GitHub; dados
-  bancários do dono pela API da Pluggy, com a ferramenta `pluggy_request` (método, caminho e corpo; o host é sempre o
-  da Pluggy e o serviço põe e renova a chave, que o `botfiles` não alcança). Sem skill: a descrição da ferramenta só
-  aponta a documentação, feita para agentes (`https://docs.pluggy.ai/pt/llms.txt`), que o bot lê pelo bash quando
-  precisa. Em aberto quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código), e
+- **Integrações por MCP** (skill `architecture`): Google (e-mail da esposa do dono, talvez o Drive) e GitHub. Em aberto
+  quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código), e
   que o envio e outras ações que mudam algo só venham com confirmação na tela do app.
 - **Tamanhos da compactação:** gatilho e keepRecent são ponto de partida (a view é sempre metade do gatilho). Ajustar com
   os números do `bot stats`.
-
-- **Rotinas:** o bot age sozinho numa hora marcada (ex.: resumo semanal dos gastos). Proposta: o próprio lembrete
-  ganha a opção de ser uma tarefa (na hora, o bot recebe o texto como pedido e responde no chat) e a de repetir (início
-  em ISO 8601 com deslocamento e intervalo como `P7D` ou `P1M`, sem cron nem fuso).
 
 ## Ideias menores
 

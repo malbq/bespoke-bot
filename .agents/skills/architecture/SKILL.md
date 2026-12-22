@@ -191,6 +191,12 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
   cobre um engano do bot ao organizar.
 - Arquivo repetido não é tratado; só se um dia virar problema de espaço.
 - Nada da Microsoft, por decisão do dono: o OneDrive deu lugar ao Dropbox, e o Outlook fica sem integração.
+- Dados bancários pela API HTTP da Pluggy (Open Finance), com a ferramenta nossa `pluggy_request` (`src/pluggy.ts`):
+  qualquer método, mas o host é sempre o da Pluggy, e o modelo passa só caminho e corpo. O client ID e o secret ficam
+  no arquivo de credenciais, e a ferramenta os troca pela chave que vence em 2 h. Pelo `bash` com curl o segredo
+  ficaria ao alcance de quem pedisse no chat; um servidor MCP de terceiros seria código de fora com acesso ao banco.
+  Sem skill da API: a descrição da ferramenta aponta a documentação da Pluggy feita para agentes (`llms.txt`), lida ao
+  vivo, que não envelhece. Tudo o que o bot lê dela aparece para o grupo.
 - O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
 - O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do
   servidor não entra sozinha.

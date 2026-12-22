@@ -33,7 +33,7 @@ import {
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { int, obj, str } from "@earendil-works/pi-schema";
+import { bool, int, obj, opt, str } from "@earendil-works/pi-schema";
 import { Attachments } from "./attachments.ts";
 import { BOT, type ChatLog, type ChatMessage } from "./chatlog.ts";
 import type { Db } from "./db.ts";
@@ -44,8 +44,9 @@ import { createMemoryExtension } from "./memory/extension.ts";
 import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
 import { MemoryTree } from "./memory/tree.ts";
 import { Obs } from "./obs.ts";
+import { createPluggyExtension, type PluggyAccess } from "./pluggy.ts";
 import { type Reminder, Reminders } from "./reminders.ts";
-import { formatTime, parseInstant } from "./time.ts";
+import { addDuration, formatTime, offsetOf, parseDuration, parseInstant } from "./time.ts";
 
 type CoreOptions = {
 	db: Db;
@@ -63,6 +64,8 @@ type CoreOptions = {
 	filesUser?: string;
 	/** The chat's copy of every file sent in it; without it, people cannot send files. */
 	chatFiles?: string;
+	/** Pluggy's credentials (`bot pluggy`); without them, no bank tool. */
+	pluggy?: PluggyAccess;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
 	now?: () => number;
@@ -206,8 +209,9 @@ export class Core {
 			now,
 			report,
 			fire: async (reminder) => {
-				await self().#remind(reminder, now());
-				await obs.event("reminder", `atraso ${now() - reminder.at} ms`);
+				if (reminder.task === 1) await self().#routine(reminder, now());
+				else await self().#remind(reminder, now());
+				await obs.event("reminder", `${reminder.task === 1 ? "rotina" : "lembrete"} ${reminder.id}, atraso ${now() - reminder.at} ms`);
 			},
 		});
 
@@ -215,13 +219,24 @@ export class Core {
 
 		const remind = defineTool({
 			name: "reminder_create",
-			description: "Marca um lembrete: na hora, o bot manda o texto no chat. Use quando alguém pedir para ser lembrado de algo.",
+			description:
+				"Marca um lembrete (na hora, o bot manda o texto no chat) ou uma rotina (na hora, você recebe o texto como um pedido e faz o que ele diz, como conferir algo ou mandar um resumo). Os dois podem se repetir. Use quando alguém pedir.",
 			parameters: obj({
 				at: str({
 					description:
-						"Data e hora com o deslocamento do fuso de quem pediu, como 2026-12-20T09:00-03:00, ou em UTC, como 2026-12-20T12:00Z",
+						"Data e hora (da primeira vez, se repetir) com o deslocamento do fuso de quem pediu, como 2026-12-20T09:00-03:00, ou em UTC, como 2026-12-20T12:00Z",
 				}),
-				text: str({ description: "O que lembrar, como será enviado, com o nome de quem pediu se for o caso" }),
+				text: str({
+					description:
+						"O lembrete, como será enviado, com o nome de quem pediu se for o caso; numa rotina, o que fazer, para quem e por quê, já que na hora você só terá este texto",
+				}),
+				task: opt(bool({ description: "true para uma rotina" })),
+				every: opt(
+					str({
+						description:
+							"Para repetir: o intervalo em ISO 8601, como P1D (todo dia), P1W (toda semana), P1M (todo mês) ou PT6H; no mínimo 1 hora",
+					}),
+				),
 			}),
 			replay: "safe",
 			execute: async (args, api) => {
@@ -229,26 +244,39 @@ export class Core {
 				if (Number.isNaN(at)) return text("Data inválida; use data e hora com Z ou deslocamento, como 2026-12-20T09:00-03:00.", true);
 				const offset = await chatlog.askerOffset();
 				if (at <= api.now()) return text(`Esse horário já passou (agora são ${formatTime(api.now(), offset)}).`, true);
-				const { id } = await reminders.add(String(api.taskId), at, args.text.trim());
-				return text(`Lembrete ${id} marcado para ${formatTime(at, offset)}.`);
+				const every = args.every?.trim().toUpperCase();
+				const duration = every === undefined ? undefined : parseDuration(every);
+				if (every !== undefined && duration === undefined)
+					return text("Intervalo inválido; use ISO 8601, como P1D, P1W, P1M ou PT6H.", true);
+				if (duration !== undefined && addDuration(at, duration, 1, 0) - at < 3_600_000)
+					return text("O intervalo mínimo é de 1 hora.", true);
+				const task = args.task === true;
+				const { id } = await reminders.add(String(api.taskId), at, args.text.trim(), { task, every, offset: offsetOf(args.at) });
+				return text(
+					`${task ? "Rotina" : "Lembrete"} ${id} marcado para ${formatTime(at, offset)}${every ? `, repetindo a cada ${every}` : ""}.`,
+				);
 			},
 		});
 
 		const list = defineTool({
 			name: "reminder_list",
-			description: "Lista os lembretes pendentes, com o id de cada um.",
+			description: "Lista os lembretes e as rotinas pendentes, com o id de cada um.",
 			parameters: obj({}),
 			execute: async () => {
 				const rows = await reminders.pending();
 				if (rows.length === 0) return text("Nenhum lembrete pendente.");
 				const offset = await chatlog.askerOffset();
-				return text(rows.map((r) => `${r.id} · ${formatTime(r.at, offset)} · ${r.text}`).join("\n"));
+				const line = (r: Reminder) =>
+					[r.id, formatTime(r.at, offset), r.task === 1 ? "rotina" : "lembrete", r.every && `a cada ${r.every}`, r.text]
+						.filter(Boolean)
+						.join(" · ");
+				return text(rows.map(line).join("\n"));
 			},
 		});
 
 		const cancel = defineTool({
 			name: "reminder_cancel",
-			description: "Cancela um lembrete pendente pelo id (veja reminder_list).",
+			description: "Cancela um lembrete ou uma rotina pelo id (veja reminder_list), com todas as repetições.",
 			parameters: obj({ id: int() }),
 			execute: async (args) =>
 				(await reminders.cancel(args.id)) ? text(`Lembrete ${args.id} cancelado.`) : text(`Não há lembrete pendente ${args.id}.`, true),
@@ -310,6 +338,7 @@ export class Core {
 				return prepared && { type: "image", data: prepared.data, mimeType: prepared.mimeType };
 			});
 		if (options.files !== undefined) registry.install(createFilesExtension(options.files, images));
+		if (options.pluggy !== undefined) registry.install(createPluggyExtension(options.pluggy));
 		const attachments = options.chatFiles === undefined ? undefined : new Attachments(chatlog, options.chatFiles);
 		const files = options.files === undefined ? undefined : filesEnv(options.files, options.filesUser, (text) => log(`files: ${text}`));
 
@@ -418,13 +447,25 @@ export class Core {
 
 	/** A reminder that came due: in the chat, and in the transcript (so in the memory too) for the bot to know it. */
 	async #remind(reminder: Reminder, now: number) {
-		const { id, text, ts } = await this.#say(`lembrete:${reminder.id}`, `⏰ ${reminder.text}`, now);
+		const { id, text, ts } = await this.#say(`lembrete:${reminder.id}:${reminder.at}`, `⏰ ${reminder.text}`, now);
 		const data: ChatEntryData = { author: BOT, text, ts, messageId: id };
 		const content = `[${NAME} · ${formatTime(ts)}] (lembrete enviado por você) ${reminder.text}`;
 		await this.conversation.submit(
 			{ type: "write", requestId: id, entry: { kind: CHAT_ENTRY, data, model: [{ role: "user", content, timestamp: ts }] } },
 			CONTEXT,
 		);
+	}
+
+	/** A routine that came due: the bot gets its text as a request and answers in the chat, as it would a person. */
+	async #routine(reminder: Reminder, now: number) {
+		const id = `rotina:${reminder.id}:${reminder.at}`;
+		const data: ChatEntryData = { author: BOT, text: reminder.text, ts: now, messageId: id };
+		const content = `[${NAME} · ${formatTime(now, reminder.utc_offset)}] (rotina ${reminder.id}, marcada por você) ${reminder.text}`;
+		const submission = await this.conversation.submit(
+			{ type: "input", content, entry: { kind: CHAT_ENTRY, data }, requestId: id, whenBusy: "steer" },
+			CONTEXT,
+		);
+		void this.#settle(submission, { id, ts: now });
 	}
 
 	/** Tells the bot that someone changed name, so it knows the old one in what came before. Not in the chat. */
@@ -466,7 +507,7 @@ export class Core {
 	 * Once the message settles, measures it, and tells the chat when it ended without an answer, so a model error or an
 	 * expired login is not silence. Held in memory only: after a restart, a failed request says nothing (the log has it).
 	 */
-	async #settle(submission: Submission, message: ChatMessage) {
+	async #settle(submission: Submission, message: { id: string; ts: number }) {
 		try {
 			const settled = await submission.wait(CONTEXT);
 			await this.obs.answer(message, Date.now(), settled.status === "unanswered" ? (settled.reason ?? "unanswered") : settled.status);

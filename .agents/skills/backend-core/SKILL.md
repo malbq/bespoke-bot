@@ -44,15 +44,23 @@ Em seguida chama `markSubmitted`. `recover()` reenvia o que não foi submetido, 
 - `core.answering` e `onAnswering`: se o bot está respondendo. Vem do `run` do `LiveDoc`, o estado real da conversa, e
   por isso vale também para um run retomado. Desliga depois da entrega.
 
-## Lembretes (`src/reminders.ts`)
+## Lembretes e rotinas (`src/reminders.ts`)
 
-Tabela `chat_reminders` e um timer nosso, sem nada do pi-durable.
+Tabela `chat_reminders` e um timer nosso, sem nada do pi-durable. Uma rotina é um lembrete com `task`: na hora, o bot
+recebe o texto como pedido e age sozinho. Não há sistema à parte.
 
-- Ferramentas `reminder_create`, `reminder_list` e `reminder_cancel` (em `core.ts`). O id da tarefa da ferramenta é a chave que
-  impede um segundo lembrete quando a chamada se repete.
+- Ferramentas `reminder_create` (com `task` e `every`), `reminder_list` e `reminder_cancel` (em `core.ts`). O id da
+  tarefa da ferramenta é a chave que impede um segundo lembrete quando a chamada se repete.
 - O timer dorme até o próximo, no máximo 1 minuto por vez: um relógio que pula ou uma entrega que falhou esperam só isso.
 - `start()` manda primeiro o que venceu com o serviço parado.
-- A entrega grava `lembrete:<id>` no log e uma entrada no transcript, as duas idempotentes, e só então marca `sent`.
+- Lembrete: grava `lembrete:<id>:<at>` no log e uma entrada no transcript, as duas idempotentes.
+- Rotina: submete à conversa, com `requestId` `rotina:<id>:<at>`, a linha `[Bot · hora] (rotina <id>, marcada por
+  você) <texto>`, como a mensagem de uma pessoa (steer, aviso de falha, `obs_answers`). Não aparece no chat: só a
+  resposta do bot. Na hora, o bot só tem o texto, por isso a ferramenta pede o que fazer, para quem e por quê.
+- Repetição: `every` é uma duração ISO 8601 (P1D, P1W, P1M, PT6H), de no mínimo 1 hora, para não gastar a assinatura
+  sem perceber. Cada vez é contada de `first_at` no relógio de quem pediu (`utc_offset`): todo mês é o mesmo dia, ou o
+  último do mês quando ele é mais curto. Depois de uma parada longa, vai só uma vez e segue para a próxima.
+- Depois de entregar, marca `sent` ou passa `at` para a próxima vez.
 
 ## Instruções do grupo (`src/instructions.ts`)
 
@@ -160,6 +168,8 @@ Casos cobertos:
 - lembrete que dispara;
 - lembrete que sobrevive a reinício;
 - lembrete vencido com o serviço parado, e cancelado;
+- rotina que dispara, o bot responde e volta na próxima hora; repetição depois de parada longa;
+- Pluggy com servidor falso: a chave renova, o host é fixo, o segredo fica fora do contexto;
 - sinal de resposta;
 - instruções no prompt, editadas pelo bot, também depois de compactar;
 - aviso de falha;

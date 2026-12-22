@@ -21,8 +21,9 @@ type Case = {
 	/** The group's instructions. */
 	instructions?: string;
 	says: string[];
-	/** What must be true at the end: the reminder's time, the instructions, the last answer. */
+	/** What must be true at the end: the reminder's time, a routine's interval, the instructions, the last answer. */
 	reminder?: string;
+	routine?: RegExp;
 	saved?: RegExp;
 	answer?: RegExp;
 };
@@ -43,6 +44,13 @@ const CASES: Case[] = [
 		clock: SP,
 		says: ["me lembra amanhã às 9h de regar as plantas"],
 		reminder: "2026-12-20T12:00Z",
+	},
+	{
+		name: "rotina semanal",
+		...DAY,
+		says: ["toda segunda às 9h, me manda um resumo do que conversamos na semana"],
+		reminder: "2026-12-21T12:00Z",
+		routine: /^P(1W|7D)$/,
 	},
 	{ name: "daqui a 2 horas", at: NIGHT, clock: SP, says: ["me lembra daqui a 2 horas de tirar o bolo"], reminder: "2026-12-20T03:30Z" },
 	{
@@ -160,6 +168,10 @@ async function attempt(c: Case): Promise<string | undefined> {
 		const set = (await db.all<{ at: number }>("SELECT at FROM chat_reminders")).map((r) => formatTime(r.at)).join(", ");
 		if (c.reminder !== undefined && set !== c.reminder)
 			return `lembrete em ${set || "nenhum"}, esperado ${c.reminder}; disse: ${last?.text}`;
+		const routines = await db.all<{ every: string | null }>("SELECT every FROM chat_reminders WHERE task = 1");
+		if (c.routine !== undefined && !routines.some((r) => c.routine?.test(r.every ?? "")))
+			return `rotinas: ${JSON.stringify(routines)}; disse: ${last?.text}`;
+		if (c.routine === undefined && routines.length > 0) return `marcou rotina sem pedirem; disse: ${last?.text}`;
 		const saved = (await core.instructions.current())?.text ?? "";
 		if (c.saved !== undefined && !c.saved.test(saved)) return `instruções: ${JSON.stringify(saved)}; disse: ${last?.text}`;
 		if (c.answer !== undefined && !c.answer.test(last?.text ?? "")) return `disse: ${last?.text}`;

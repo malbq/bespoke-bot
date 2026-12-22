@@ -32,7 +32,15 @@ export async function fingerprint(extra: unknown): Promise<string> {
 		},
 	]);
 	const ts = Date.UTC(2026, 0, 1);
-	const core = await Core.open({ db, chatlog, models, model: { provider: faux.getModel().provider, modelId: "faux-1" }, now: () => ts });
+	const core = await Core.open({
+		db,
+		chatlog,
+		models,
+		model: { provider: faux.getModel().provider, modelId: "faux-1" },
+		// Never called: only so its tool is in the request.
+		pluggy: { clientId: "-", clientSecret: "-" },
+		now: () => ts,
+	});
 	try {
 		await core.instructions.edit(ana, ts, () => "Seja breve.");
 		await core.receive((await chatlog.append({ id: "m1", author: ana, text: "oi", ts, utc_offset: -180 })).message);

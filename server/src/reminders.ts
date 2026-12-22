@@ -1,9 +1,33 @@
-// Reminders: a table and a timer of our own, so they do not depend on the agent library. The table is the truth: at
-// start, whatever came due while the service was down goes out at once. The core says what "going out" means.
+// Reminders and routines: a table and a timer of our own, so they do not depend on the agent library. The table is the
+// truth: at start, whatever came due while the service was down goes out at once, once. The core says what "going
+// out" means: a reminder sends its text to the chat, a routine (task) gives it to the bot to do. Either can repeat.
 import type { Db } from "./db.ts";
 import type { Report } from "./memory/compactor.ts";
+import { addDuration, parseDuration } from "./time.ts";
 
-export type Reminder = { id: number; at: number; text: string };
+export type Reminder = {
+	id: number;
+	at: number;
+	text: string;
+	task: 0 | 1;
+	every: string | null;
+	first_at: number | null;
+	utc_offset: number | null;
+};
+const COLUMNS = "id, at, text, task, every, first_at, utc_offset";
+
+/** A repeat, and the clock (minutes from UTC) its days and months are counted on. */
+type Repeat = { task: boolean; every?: string; offset?: number };
+
+/** After a repeating one went out: its next time after `now`, skipping the ones a long stop missed. */
+export function nextTime(reminder: Reminder, now: number): number | undefined {
+	const duration = reminder.every === null ? undefined : parseDuration(reminder.every);
+	if (duration === undefined) return undefined;
+	const start = reminder.first_at ?? reminder.at;
+	let times = 1;
+	while (addDuration(start, duration, times, reminder.utc_offset ?? 0) <= Math.max(now, reminder.at)) times++;
+	return addDuration(start, duration, times, reminder.utc_offset ?? 0);
+}
 
 /** The longest sleep: a clock that jumps, or a delivery that failed, waits no more than this. */
 const MAX_SLEEP_MS = 60_000;
@@ -41,10 +65,20 @@ export class Reminders {
 	}
 
 	/** Sets a reminder. `key` names the request: a repeated one returns the reminder it already set. */
-	async add(key: string, at: number, text: string): Promise<Reminder> {
+	async add(key: string, at: number, text: string, repeat: Repeat = { task: false }): Promise<Reminder> {
 		const { db, now } = this.#options;
-		await db.run("INSERT OR IGNORE INTO chat_reminders (key, at, text, created_at) VALUES (?, ?, ?, ?)", key, at, text, now());
-		const row = await db.get<Reminder>("SELECT id, at, text FROM chat_reminders WHERE key = ?", key);
+		await db.run(
+			"INSERT OR IGNORE INTO chat_reminders (key, at, text, created_at, task, every, first_at, utc_offset) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			key,
+			at,
+			text,
+			now(),
+			repeat.task ? 1 : 0,
+			repeat.every ?? null,
+			repeat.every === undefined ? null : at,
+			repeat.offset ?? null,
+		);
+		const row = await db.get<Reminder>(`SELECT ${COLUMNS} FROM chat_reminders WHERE key = ?`, key);
 		if (row === undefined) throw new Error(`reminder ${key} was not stored`);
 		await this.#arm();
 		return row;
@@ -52,7 +86,7 @@ export class Reminders {
 
 	/** The next ones first. */
 	pending() {
-		return this.#options.db.all<Reminder>("SELECT id, at, text FROM chat_reminders WHERE status = 'pending' ORDER BY at, id");
+		return this.#options.db.all<Reminder>(`SELECT ${COLUMNS} FROM chat_reminders WHERE status = 'pending' ORDER BY at, id`);
 	}
 
 	async cancel(id: number) {
@@ -86,7 +120,9 @@ export class Reminders {
 			if (!this.#started || reminder.at > now()) break;
 			try {
 				await fire(reminder);
-				await db.run("UPDATE chat_reminders SET status = 'sent' WHERE id = ?", reminder.id);
+				const next = nextTime(reminder, now());
+				if (next === undefined) await db.run("UPDATE chat_reminders SET status = 'sent' WHERE id = ?", reminder.id);
+				else await db.run("UPDATE chat_reminders SET at = ? WHERE id = ?", next, reminder.id);
 			} catch (error) {
 				failed = true;
 				report(`reminder ${reminder.id} was not delivered`, error);

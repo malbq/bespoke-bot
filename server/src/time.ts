@@ -33,3 +33,35 @@ export function offsetOf(text: string): number | undefined {
 	const m = /([+-])(\d{2}):(\d{2})$/.exec(text.trim());
 	return m === null ? 0 : (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
 }
+
+/** A repeat interval: ISO 8601 duration of whole units, as P1D, P1W, P1M, PT6H or P1DT12H. */
+type Duration = { years: number; months: number; days: number; ms: number };
+
+/** The duration of an ISO 8601 text of whole units; undefined for anything else, or for zero. */
+export function parseDuration(text: string): Duration | undefined {
+	const m = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/i.exec(text.trim());
+	if (m === null || text.trim().toUpperCase().endsWith("T")) return undefined;
+	const [y, mo, w, d, h, mi] = m.slice(1).map((v) => Number(v ?? 0));
+	const duration = { years: y ?? 0, months: mo ?? 0, days: (w ?? 0) * 7 + (d ?? 0), ms: ((h ?? 0) * 60 + (mi ?? 0)) * 60_000 };
+	return Object.values(duration).some((v) => v > 0) ? duration : undefined;
+}
+
+/**
+ * `start` plus `times` the duration, on the clock of `offset` minutes: a month later is the same day of the month
+ * there (or the month's last day, when it is shorter), at the same hour.
+ */
+export function addDuration(start: number, duration: Duration, times: number, offset: number): number {
+	const wall = new Date(start + offset * 60_000);
+	const month = wall.getUTCMonth() + (duration.years * 12 + duration.months) * times;
+	const lastDay = new Date(Date.UTC(wall.getUTCFullYear(), month + 1, 0)).getUTCDate();
+	const moved = Date.UTC(
+		wall.getUTCFullYear(),
+		month,
+		Math.min(wall.getUTCDate(), lastDay),
+		wall.getUTCHours(),
+		wall.getUTCMinutes(),
+		wall.getUTCSeconds(),
+		wall.getUTCMilliseconds(),
+	);
+	return moved - offset * 60_000 + (duration.days * 86_400_000 + duration.ms) * times;
+}
