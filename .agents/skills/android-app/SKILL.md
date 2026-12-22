@@ -31,7 +31,9 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   pareamento.
 - Celular: "Depuração por Wi-Fi" nas opções do desenvolvedor, `adb pair <ip:porta> <código>` uma vez e
   `adb connect <ip:porta>` (a porta muda quando a opção é religada). É o celular pessoal do dono: mexa só no app de
-  desenvolvimento e não abra outras telas. O `adb` só atende o usuário `dev` (skill `vm-ops`).
+  desenvolvimento, confira antes de cada toque que ele está na frente (`dumpsys window`, `mCurrentFocus`) e não abra
+  outras telas. Uma captura pega também as notificações que chegam: para saber o que está na tela, prefira o
+  `uiautomator dump`; capture só para ver o visual, com o "Não perturbe" ligado pelo dono, e apague a imagem depois. O `adb` só atende o usuário `dev` (skill `vm-ops`).
 - Conversar com um gateway de teste: rode `node app/testserver/server.ts` (imprime porta e chave), traga a porta para o
   celular com `adb reverse tcp:<porta> tcp:<porta>` e mande no stdin, uma linha por comando, `{"cmd":"pair"}`, que dá o
   link do QR Code, e `{"cmd":"plan","limits":{…}}`, que manda um uso da assinatura (os campos de `PlanLimits` em

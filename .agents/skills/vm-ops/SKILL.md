@@ -22,6 +22,9 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   `chat-files` (0750 e 0640) e não lista nem lê o resto (0600). A unidade do bot abre só o Dropbox para escrita
   (`ReadWritePaths`).
 - SSH só por uma VPN; nenhuma porta aberta para a internet.
+- Uma ACL do Incus na placa da VM rejeita toda rede privada (a local, a da VPN, as outras instâncias), menos o celular de
+  teste. Se o IP dele mudar, a ACL precisa mudar no host. Nela, um `reject` vence qualquer `allow`: a exceção é um
+  buraco nas faixas rejeitadas. Para ver se um IP está bloqueado: `ping -t 1 <ip>` sem resposta do gateway.
 - O usuário `dev` (com sudo) desenvolve em `~/bot`.
 - `adb`: o servidor dele (127.0.0.1:5037) obedece a qualquer usuário local e controla o celular do dono. O
   `/etc/nftables.conf` (serviço `nftables`, fora do deploy) só deixa o `dev` chegar a ele; sem isso, o bash do bot
