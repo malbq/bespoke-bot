@@ -24,7 +24,7 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   `node_modules`). Um servidor por teste: o grupo é um só, e um teste veria as mensagens do outro.
 - O Gradle e o compilador do Kotlin ocupam até uns 4,5 GB (2 GB de heap cada um, em `gradle.properties`) e ficam na
   memória depois da compilação. Ao terminar, `./gradlew --stop`.
-- Duas versões, que ficam lado a lado no aparelho: a de desenvolvimento (`assembleDebug`, `dev.malbq.bot.dev`, "Bot dev"),
+- Duas versões, que ficam lado a lado no aparelho: a de desenvolvimento (`assembleDebug`, `dev.malbq.bot.dev`, "Bespoke Bot dev"),
   com dados e pareamento próprios, e a que as pessoas usam (`dev.malbq.bot`), do Google Play. Teste sempre na primeira. O
   Android só atualiza um app assinado com a mesma chave: se recusar, não desinstale o do dono sem perguntar, porque isso
   apaga o pareamento.
@@ -59,6 +59,7 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   com o mesmo `id`.
 - `applicationId` `dev.malbq.bot`, definitivo (2026-12-23): o Google Play não deixa mudar. O pacote do código segue
   `chat.bot.app`, que ninguém vê.
+- O app se chama "Bespoke Bot", no celular e na loja; dentro do chat, o agente continua "Bot".
 - Sem backup nem transferência entre aparelhos (`allowBackup` e as regras em `res/xml/no_backup*.xml`): a chave do
   aparelho, cifrada pelo Keystore, não serve em outro aparelho.
 - Ícone provisório: vetor adaptativo cinza (um balão com três pontos), com versão monocromática. Para trocar, basta um
