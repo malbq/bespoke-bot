@@ -24,11 +24,10 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   `node_modules`). Um servidor por teste: o grupo é um só, e um teste veria as mensagens do outro.
 - O Gradle e o compilador do Kotlin ocupam até uns 4,5 GB (2 GB de heap cada um, em `gradle.properties`) e ficam na
   memória depois da compilação. Ao terminar, `./gradlew --stop`.
-- Duas versões, que ficam lado a lado no aparelho: a de desenvolvimento (`assembleDebug`, `chat.bot.app.dev`, "Bot dev"),
-  com dados e pareamento próprios, e a que as pessoas usam (`assembleRelease`, `chat.bot.app`), assinada com a chave de
-  depuração desta máquina (`~/.android/debug.keystore`) até o Google Play assinar. Teste sempre na primeira. O Android
-  só atualiza um app assinado com a mesma chave: se recusar, não desinstale o do dono sem perguntar, porque isso apaga o
-  pareamento.
+- Duas versões, que ficam lado a lado no aparelho: a de desenvolvimento (`assembleDebug`, `dev.malbq.bot.dev`, "Bot dev"),
+  com dados e pareamento próprios, e a que as pessoas usam (`dev.malbq.bot`), do Google Play. Teste sempre na primeira. O
+  Android só atualiza um app assinado com a mesma chave: se recusar, não desinstale o do dono sem perguntar, porque isso
+  apaga o pareamento.
 - Celular: "Depuração por Wi-Fi" nas opções do desenvolvedor, `adb pair <ip:porta> <código>` uma vez e
   `adb connect <ip:porta>` (a porta muda quando a opção é religada). É o celular pessoal do dono: mexa só no app de
   desenvolvimento, confira antes de cada toque que ele está na frente (`dumpsys window`, `mCurrentFocus`) e não abra
@@ -37,12 +36,12 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
 - Conversar com um gateway de teste: rode `node app/testserver/server.ts` (imprime porta e chave), traga a porta para o
   celular com `adb reverse tcp:<porta> tcp:<porta>` e mande no stdin, uma linha por comando, `{"cmd":"pair"}`, que dá o
   link do QR Code, e `{"cmd":"plan","limits":{…}}`, que manda um uso da assinatura (os campos de `PlanLimits` em
-  `server/src/obs.ts`). Pareie com `adb shell am start -n chat.bot.app.dev/chat.bot.app.MainActivity --es link '<link>'
+  `server/src/obs.ts`). Pareie com `adb shell am start -n dev.malbq.bot.dev/chat.bot.app.MainActivity --es link '<link>'
   --es name Ana`. Só a versão de desenvolvimento aceita esse intent e `ws://` sem TLS, e só para 127.0.0.1 (`src/debug/`).
   Para testar o campo do link, o `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre
   eles: de uma vez, o teclado perde o resto. Tela: `adb exec-out screencap -p`.
 - Notificação de verdade: passe ao servidor de teste o caminho da chave do Firebase (`node app/testserver/server.ts <chave>`),
-  feche o app, `adb shell am kill chat.bot.app.dev`, e mande uma mensagem como outra pessoa. Para ver o que chegou:
+  feche o app, `adb shell am kill dev.malbq.bot.dev`, e mande uma mensagem como outra pessoa. Para ver o que chegou:
   `dumpsys notification --noredact`, só as linhas do app de desenvolvimento. Testado assim em 2026-12-23: chega em uns 3 s.
 - Anexos de outra pessoa: um script em Node pareia com o mesmo `noise.ts` do servidor e manda `upload` e `send`.
 - Peças: `Connection` (WebSocket, Noise, reconexão com espera crescente, `sync` e `ack`), `ChatStore` (mensagens num
@@ -58,8 +57,8 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
 - Mensagens guardam o id do autor; o nome vem da última `people`, guardada no aparelho, e muda também nas antigas.
   A VM não devolve a mensagem de quem mandou: responde `ok` com o `seq`, e uma sincronização do zero a traz como `msg`
   com o mesmo `id`.
-- `applicationId` `chat.bot.app` é provisório: escolher o definitivo antes do primeiro envio ao Google Play, quando
-  ele deixa de poder mudar.
+- `applicationId` `dev.malbq.bot`, definitivo (2026-12-23): o Google Play não deixa mudar. O pacote do código segue
+  `chat.bot.app`, que ninguém vê.
 - Sem backup nem transferência entre aparelhos (`allowBackup` e as regras em `res/xml/no_backup*.xml`): a chave do
   aparelho, cifrada pelo Keystore, não serve em outro aparelho.
 - Ícone provisório: vetor adaptativo cinza (um balão com três pontos), com versão monocromática. Para trocar, basta um
@@ -130,7 +129,11 @@ Alternativas que ficaram de fora:
 ## Distribuição
 
 Teste interno do Google Play, sem loja pública. A regra dos 12 testadores por 14 dias só vale para publicar em
-produção numa conta pessoal criada depois de 13/11/2023.
+produção numa conta pessoal criada depois de 13/11/2023. A Play Store atualiza o app sozinha.
+
+- O Google guarda a chave que assina o app. Aqui fica só a de envio, em `~/.android/bot-upload.keystore`, com a senha em
+  `~/.gradle/gradle.properties` (0600). Perdida, pede-se outra no Play Console; por isso não precisa de backup.
+- O primeiro pacote (AAB, `bundleRelease`) sobe pela mão do dono no Play Console: a API só aceita um app que já tem um.
 
 ## Conexão
 
@@ -195,5 +198,5 @@ Decidido com base no que o mercado faz (dez/2026):
   rebaixa o app. A permissão é pedida uma vez, ao abrir o chat; depois, só nas configurações do Android.
 - A API [`android_v2`](https://firebase.google.com/docs/cloud-messaging/send/v2-api) ficou de fora: em dez/2026 é prévia, e o
   SDK dela vem num zip, fora do repositório do Google.
-- `app/google-services.json` é o projeto Firebase da instalação, fora do git, com `chat.bot.app` e `chat.bot.app.dev`. Sem ele
+- `app/google-services.json` é o projeto Firebase da instalação, fora do git, com `dev.malbq.bot` e `dev.malbq.bot.dev`. Sem ele
   o app compila, sem push; o `deploy/app.sh` exige.

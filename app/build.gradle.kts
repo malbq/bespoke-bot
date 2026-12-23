@@ -14,18 +14,30 @@ android {
     }
 
     defaultConfig {
-        applicationId = "chat.bot.app"
+        // For good: Google Play ties the app to it. Another installation of the bot needs its own.
+        applicationId = "dev.malbq.bot"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
+        // Google Play takes each number once; the deploy gives the count of commits.
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
         versionName = "0.1"
+    }
+
+    // The key that proves to Google Play who sends the app; Google signs what people install. It is in this machine's
+    // ~/.gradle/gradle.properties. Without it, the debug key, which installs by hand.
+    val upload = providers.gradleProperty("botUploadKeystore").orNull?.let { path ->
+        signingConfigs.create("upload") {
+            storeFile = file(path)
+            storePassword = providers.gradleProperty("botUploadPassword").get()
+            keyAlias = "upload"
+            keyPassword = storePassword
+        }
     }
 
     buildTypes {
         // The app being developed sits next to the one people use, with its own data and pairing.
         debug { applicationIdSuffix = ".dev" }
-        // Until Google Play signs it: this machine's debug key, so that it installs over adb.
-        release { signingConfig = signingConfigs.getByName("debug") }
+        release { signingConfig = upload ?: signingConfigs.getByName("debug") }
     }
 
     buildFeatures {

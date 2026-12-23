@@ -15,8 +15,10 @@ falta no app está no começo da skill `android-app`.
 3. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
    o `AGENTS.md` e as skills melhoram o resultado de um agente de código (o que não melhora, sai). Gasta a assinatura:
    definir o tamanho antes.
-4. **Teste interno do Google Play**, que também atualiza o app sozinho. Sem ele, a outra saída é o app baixar a versão nova
-   da VM e se instalar (Android 12 ou mais novo, sem perguntar depois da primeira vez).
+4. **Google Play, teste interno**, que também atualiza o app sozinho. O app já gera o pacote assinado. Falta, nesta ordem:
+   o `google-services.json` com `dev.malbq.bot` e `dev.malbq.bot.dev`; o primeiro envio, pela mão do dono; uma conta de
+   serviço para a API do Google Play; o `deploy/app.sh` enviar as versões seguintes. Com isso funcionando, saem o `bot app`,
+   o `src/download.ts` e o `app.keystore` do backup.
 
 ## Sem decisão
 
