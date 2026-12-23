@@ -42,8 +42,8 @@ export async function backup(db: Db, paths: Paths, now = Date.now()): Promise<st
 	const attachments = join(folder, "anexos");
 	for (const dir of [folder, attachments]) {
 		await mkdir(dir, { recursive: true });
-		// The Dropbox client, in the group, reads it; the bot's file tools, also in the group, cannot delete it.
-		await chmod(dir, 0o2750);
+		// The Dropbox client, in the group, sends only what it can also write.
+		await chmod(dir, 0o2770);
 	}
 	const stage = await mkdtemp(join(data, "backup-"));
 	/** Encrypted here first: the Dropbox never sees half a file. */
@@ -53,7 +53,7 @@ export async function backup(db: Db, paths: Paths, now = Date.now()): Promise<st
 		// Written anew, to take the folder's group: `copyFile` would bring this one's, which the Dropbox client is not in.
 		await rm(to, { force: true });
 		await writeFile(to, createReadStream(sealed));
-		await chmod(to, 0o640);
+		await chmod(to, 0o660);
 		await rm(sealed);
 	};
 	try {

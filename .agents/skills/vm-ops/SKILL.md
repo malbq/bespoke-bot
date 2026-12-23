@@ -140,7 +140,9 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
   chave Noise e a de assinatura do app (`src/backup.ts`). Ficam 14 dias. Os anexos do chat vão uma vez cada, em `anexos/`.
 - Cifrado com o `age` (apt) para uma chave que só o dono tem: `bot backup key` a mostra uma vez, e ele a guarda. A VM fica
   com a parte pública (`backup.pub`): escreve, mas não lê. Sem ela, o timer não faz nada.
-- O bot não apaga os backups, embora mexa no resto do Dropbox: a pasta é do `botd`, e o grupo só lê.
+- O cliente do Dropbox só envia o que pode ler e escrever: sem isso, o `dropbox filestatus` diz `unsyncable`, e o status geral
+  segue "Up to date". Por isso o grupo `dropbox` escreve na pasta, e o bot, no mesmo grupo, também poderia apagar os backups;
+  a lixeira do Dropbox cobre.
 - Os logins dos serviços e o do ChatGPT ficam de fora: os tokens se renovam, e uma cópia velha não serve. Depois de
   restaurar, refaça-os.
 - Cada backup, ou a falha dele, aparece no `bot stats`.

@@ -41,10 +41,14 @@ it("opens again with the owner's key, and only with it", async () => {
 	const kept = (await readdir(folder)).filter((f) => f.startsWith("bot-")).sort();
 	assert.deepEqual([kept.length, kept[0], kept.at(-1)], [14, "bot-2026-01-03.tar.gz.age", "bot-2026-01-16.tar.gz.age"]);
 	assert.deepEqual(await readdir(join(folder, "anexos")), ["enviado.age"]);
-	assert.equal((await stat(folder)).mode & 0o777, 0o750, "the group, where the bot's file tools are, only reads");
-	for (const file of [kept[0] ?? "", "anexos/enviado.age"]) {
+	for (const [file, wanted] of [
+		["", 0o770],
+		["anexos", 0o770],
+		[kept[0] ?? "", 0o660],
+		["anexos/enviado.age", 0o660],
+	] as const) {
 		const { gid, mode } = await stat(join(folder, file));
-		assert.deepEqual([gid, mode & 0o777], [group, 0o640], `${file}: the Dropbox client reads it through the group`);
+		assert.deepEqual([gid, mode & 0o777], [group, wanted], `${file}: the Dropbox client only sends what its group reads and writes`);
 	}
 	assert.deepEqual(
 		(await readdir(dir)).filter((f) => f.startsWith("backup-")),
