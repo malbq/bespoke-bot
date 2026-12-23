@@ -1,16 +1,13 @@
 // Notifications on phones, through Firebase Cloud Messaging: its HTTP v1 API, called with the service account's key.
 // Google carries each notice without reading it: it goes sealed for the device's own key.
-import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ChatLog, ChatMessage, Device } from "./chatlog.ts";
+import { googleToken, type ServiceAccount } from "./google.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, seal } from "./noise.ts";
 import type { Obs, PushOutcome } from "./obs.ts";
 import type { PushNotice } from "./protocol.ts";
-
-/** What we use of the key file Firebase gives. */
-type Account = { project_id: string; client_email: string; private_key: string; token_uri: string };
 
 type PushOptions = {
 	key: KeyPair;
@@ -39,11 +36,11 @@ export function loadPush(path: string, options: PushOptions): Push | undefined {
 }
 
 class Push {
-	readonly #account: Account;
+	readonly #account: ServiceAccount;
 	readonly #options: PushOptions;
 	#access: { token: Promise<string>; until: number } | undefined;
 
-	constructor(account: Account, options: PushOptions) {
+	constructor(account: ServiceAccount, options: PushOptions) {
 		this.#account = account;
 		this.#options = options;
 	}
@@ -110,35 +107,12 @@ class Push {
 	/** Google's access token for the service account, good for an hour. One request at a time asks for it. */
 	#token(): Promise<string> {
 		if (this.#access !== undefined && Date.now() < this.#access.until) return this.#access.token;
-		const access = { token: this.#login(), until: Date.now() + 50 * 60_000 };
+		const access = { token: googleToken(this.#account, "firebase.messaging"), until: Date.now() + 50 * 60_000 };
 		access.token.catch(() => {
 			if (this.#access === access) this.#access = undefined;
 		});
 		this.#access = access;
 		return access.token;
-	}
-
-	async #login(): Promise<string> {
-		const { client_email, private_key, token_uri } = this.#account;
-		const now = Math.floor(Date.now() / 1000);
-		const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-		const claims = {
-			iss: client_email,
-			scope: "https://www.googleapis.com/auth/firebase.messaging",
-			aud: token_uri,
-			iat: now,
-			exp: now + 3600,
-		};
-		const unsigned = `${part({ alg: "RS256", typ: "JWT" })}.${part(claims)}`;
-		const assertion = `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(private_key, "base64url")}`;
-		const response = await fetch(token_uri, {
-			method: "POST",
-			body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
-			signal: AbortSignal.timeout(TIMEOUT_MS),
-		});
-		// The answer to a good request is the secret itself, so only the status goes in the error.
-		if (!response.ok) throw new Error(`FCM login: ${response.status}`);
-		return ((await response.json()) as { access_token: string }).access_token;
 	}
 }
 

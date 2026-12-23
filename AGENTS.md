@@ -52,6 +52,7 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
   - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
   - `src/services.ts` e `src/service-login.ts`: serviços de fora, com o cofre dos segredos (`bot service`); login pelo navegador.
   - `src/backup.ts` e `src/download.ts`: backup cifrado (`bot backup`); link para baixar o app (`bot app`).
+  - `src/google.ts`: login de conta de serviço, das notificações e do envio do app ao Google Play (`scripts/play.ts`).
   - `src/obs.ts` e `src/stats.ts`: medidas (tabelas `obs_*`) e o `bot stats`.
 - `app/`: o app Android, em Kotlin com Compose. Usa o mesmo protocolo e os mesmos vetores de teste.
 - `deploy/`: unidade do systemd, comando `bot`, deploy e teste com o modelo real.

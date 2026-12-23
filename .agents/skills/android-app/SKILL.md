@@ -134,6 +134,9 @@ produção numa conta pessoal criada depois de 13/11/2023. A Play Store atualiza
 - O Google guarda a chave que assina o app. Aqui fica só a de envio, em `~/.android/bot-upload.keystore`, com a senha em
   `~/.gradle/gradle.properties` (0600). Perdida, pede-se outra no Play Console; por isso não precisa de backup.
 - O primeiro pacote (AAB, `bundleRelease`) sobe pela mão do dono no Play Console: a API só aceita um app que já tem um.
+- Os seguintes vão com `deploy/app.sh`, só quando o app muda: confere, compila e envia pela API (`server/scripts/play.ts`), e a
+  Play Store atualiza os celulares. A versão é o número de commits. `deploy/app.sh --validate` só pergunta ao Google se
+  ele aceitaria. A chave é de uma conta de serviço só para isso, em `~/.config/bot/play.json` (0600), fora da produção.
 
 ## Conexão
 
