@@ -9,19 +9,19 @@ import { openDb } from "./db.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
 import { pairingLink } from "./pairing.ts";
-import { hasDeviceLogin, signIn } from "./service-login.ts";
-import { METHODS, type Service, Services, serverTools } from "./services.ts";
+import { findLogin, isPrivate, signInByBrowser, signInByCode } from "./service-login.ts";
+import { type Service, Services, serverTools } from "./services.ts";
 import { stats } from "./stats.ts";
 import { formatTime } from "./time.ts";
 
 const USAGE = `uso: bot <comando>
   login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
   logout             apaga o login do ChatGPT
-  service add <nome>          liga um serviço de fora ao bot: pergunta o endereço e o token, sem mostrá-lo, ou
+  service add <nome>          liga um servidor MCP ao bot: pergunta o endereço e o token, sem mostrá-lo, ou
                               entra pelo navegador. Se já existe, troca só o token ou o login
   service list                lista os serviços ligados, sem os tokens
-  service tools <nome>        lista o que o serviço oferece e o que está liberado para o bot
-  service allow <nome> <…>    troca o que está liberado: ferramentas (MCP) ou métodos HTTP (API)
+  service tools <nome>        lista as ferramentas do serviço e marca as que o bot pode usar
+  service allow <nome> <…>    troca as ferramentas que o bot pode usar
   service about <nome> <texto>  troca a descrição do serviço, que o bot lê em toda resposta
   service remove <nome>       desliga o serviço e apaga o token
   pair [pessoa]      mostra o QR Code de pareamento, que vale 10 minutos e uma vez: para alguém novo, que escreve o
@@ -65,12 +65,14 @@ async function asking<T>(work: (ask: (question: string) => Promise<string>, secr
 	}
 }
 
+const released = (s: Service) => s.tools.map((t) => t.name).join(" ") || "nada";
+
 async function service([action, name = "", ...rest]: string[]) {
 	const services = new Services(new FileCredentialStore(config.credentialsPath));
 	if (action === "list") {
 		const all = await services.all();
 		if (all.length === 0) console.log("Nenhum serviço ligado.");
-		for (const s of all) console.log(`${s.name}  ${s.kind}  ${s.url}\n    ${s.about}\n    liberado: ${s.allow.join(" ") || "nada"}`);
+		for (const s of all) console.log(`${s.name}  ${s.url}\n    ${s.about}\n    liberado: ${released(s)}`);
 		return;
 	}
 	if (!["add", "tools", "allow", "about", "remove"].includes(action ?? "") || !/^[a-z0-9-]+$/.test(name))
@@ -80,47 +82,52 @@ async function service([action, name = "", ...rest]: string[]) {
 	const saved = await services.get(name);
 	if (action === "add") {
 		const next = await asking(async (ask, secret): Promise<Service> => {
-			let base: Omit<Service, "secret" | "login">;
-			if (saved !== undefined) {
-				base = saved;
-				console.log(`${name} já existe: só a entrada muda.`);
-			} else {
-				const url = await ask("Endereço (https://…): ");
-				if (!URL.canParse(url) || new URL(url).protocol !== "https:") throw new Error("o endereço precisa começar com https://");
-				const kind = /^s/i.test(await ask("É um servidor MCP, feito para assistentes de IA? (s/n) ")) ? "mcp" : "api";
-				const about = await ask("Para que serve (o bot lê isto): ");
-				base = { name, kind, url, about, header: "Authorization", prefix: "Bearer ", allow: kind === "api" ? ["GET"] : [] };
+			let base = saved;
+			if (base !== undefined) console.log(`${name} já existe: só a entrada muda.`);
+			else {
+				const url = await ask("Endereço do servidor MCP (https://…): ");
+				if (!isPrivate(url)) throw new Error("o endereço precisa começar com https://");
+				const about = await ask("O que o bot deve saber sobre ele (opcional): ");
+				base = { name, url, about, secret: "", tools: [] };
 			}
-			const { login: _, ...service } = { login: undefined, ...base };
-			const byCode = base.kind === "mcp" && (await hasDeviceLogin(base.url));
-			const token = await secret(`Token (não aparece na tela${byCode ? "; vazio para entrar pelo navegador" : ""}): `);
-			if (token === "" && !byCode) throw new Error("falta o token");
-			if (token === "") {
-				const login = await signIn(base.url, (address, code, minutes) =>
+			const { login: _, ...service } = base;
+			const found = await findLogin(base.url);
+			const token = await secret(`Token (não aparece na tela${found ? "; vazio para entrar pelo navegador" : ""}): `);
+			if (token !== "") return { ...service, secret: token };
+			if (found === undefined) throw new Error("falta o token");
+			if (found.codes !== undefined) {
+				const login = await signInByCode(found, (address, code, minutes) =>
 					console.log(`Abra ${address} em qualquer aparelho e confirme o código ${code} (vale ${minutes} min). Esperando…`),
 				);
 				return { ...service, secret: "", login };
 			}
-			if (saved !== undefined || base.kind === "mcp") return { ...service, secret: token };
-			const header = (await ask("Cabeçalho do token [Authorization]: ")) || "Authorization";
-			return { ...service, secret: token, header, prefix: header.toLowerCase() === "authorization" ? "Bearer " : "" };
+			const client = found.registers
+				? {}
+				: {
+						clientId: await ask("ID do cliente OAuth, criado no site do serviço: "),
+						clientSecret: await secret("Chave secreta do cliente (não aparece na tela): "),
+					};
+			// The least the server offers: what only reads, when it says so.
+			const reading = found.scopes.filter((s) => s.endsWith("readonly")).join(" ");
+			const scope = reading && ((await ask(`Permissões (vazio para só leitura: ${reading}): `)) || reading);
+			const login = await signInByBrowser(found, { ...client, ...(scope && { scope }) }, async (address) => {
+				console.log(`Abra este endereço no navegador e autorize:\n\n${address}\n`);
+				return await ask("No fim, o navegador mostra um erro de conexão. Cole aqui o endereço da barra dele: ");
+			});
+			return { ...service, secret: "", login };
 		});
 		await services.save(next);
-		if (next.kind === "mcp") {
-			try {
-				const tools = await serverTools(services, next);
-				// A new server starts with the tools it says only read.
-				if (saved === undefined) next.allow = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
-			} catch (error) {
-				// Refused: what was there before comes back.
-				await (saved === undefined ? services.remove(name) : services.save(saved));
-				throw error;
-			}
-			await services.update(name, { allow: next.allow });
+		try {
+			const offered = await serverTools(services, next);
+			// A new server starts with the tools it says only read.
+			next.tools = offered.filter((t) => (saved === undefined ? t.readOnly : saved.tools.some((s) => s.name === t.name)));
+		} catch (error) {
+			// Refused: what was there before comes back.
+			await (saved === undefined ? services.remove(name) : services.save(saved));
+			throw error;
 		}
-		console.log(
-			`Guardado; o bot já pode usar. Liberado: ${next.allow.join(" ") || "nada ainda"}. Para ver e mudar: bot service tools ${name}`,
-		);
+		await services.update(name, { tools: next.tools });
+		console.log(`Guardado; o bot já pode usar. Liberado: ${released(next)}. Para ver e mudar: bot service tools ${name}`);
 		return;
 	}
 	if (saved === undefined) throw new Error(`não há serviço ${name}; veja bot service list`);
@@ -136,20 +143,14 @@ async function service([action, name = "", ...rest]: string[]) {
 		console.log("Trocada; vale já na próxima resposta.");
 		return;
 	}
-	const offered =
-		saved.kind === "mcp"
-			? (await serverTools(services, saved)).map((t) => ({
-					name: t.name,
-					about: `${t.annotations?.readOnlyHint === true ? "[só leitura] " : ""}${(t.description ?? t.title ?? "").split("\n")[0]}`,
-				}))
-			: METHODS.map((m) => ({ name: m as string, about: m === "GET" ? "[só leitura]" : "" }));
-	if (action === "allow") {
-		const unknown = rest.filter((r) => !offered.some((o) => o.name === r));
-		if (unknown.length > 0) throw new Error(`${name} não oferece: ${unknown.join(" ")}`);
-		saved.allow = rest;
-		await services.update(name, { allow: rest });
-	}
-	for (const o of offered) console.log(`${saved.allow.includes(o.name) ? "✓" : " "} ${o.name}  ${o.about}`);
+	const offered = await serverTools(services, saved);
+	const unknown = rest.filter((r) => !offered.some((t) => t.name === r));
+	if (action === "allow" && unknown.length > 0) throw new Error(`${name} não oferece: ${unknown.join(" ")}`);
+	const names = action === "allow" ? rest : saved.tools.map((t) => t.name);
+	// Saved also when only listing: the server may have changed what it says of a tool.
+	await services.update(name, { tools: offered.filter((t) => names.includes(t.name)) });
+	for (const t of offered)
+		console.log(`${names.includes(t.name) ? "✓" : " "} ${t.name}  ${t.readOnly ? "[só leitura] " : ""}${t.description?.split("\n")[0]}`);
 }
 
 const when = (ts: number | null) => (ts === null ? "-" : formatTime(ts));

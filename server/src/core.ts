@@ -45,7 +45,7 @@ import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
 import { MemoryTree } from "./memory/tree.ts";
 import { Obs } from "./obs.ts";
 import { type Reminder, Reminders } from "./reminders.ts";
-import { createServicesExtension, type Services } from "./services.ts";
+import type { Services } from "./services.ts";
 import { addDuration, formatTime, offsetOf, parseDuration, parseInstant } from "./time.ts";
 
 type CoreOptions = {
@@ -64,7 +64,7 @@ type CoreOptions = {
 	filesUser?: string;
 	/** The chat's copy of every file sent in it; without it, people cannot send files. */
 	chatFiles?: string;
-	/** The outside services (`bot service`); without them, no service tools. */
+	/** The outside services (`bot service`); their tools change while the bot runs. */
 	services?: Services;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
@@ -128,6 +128,7 @@ export class Core {
 	readonly #reminders: Reminders;
 	readonly #report: Report;
 	readonly #closeFiles?: () => Promise<void>;
+	readonly #closeServices?: () => void;
 	readonly #listeners = new Set<(message: ChatMessage) => void>();
 	readonly #answeringListeners = new Set<(on: boolean) => void>();
 	#answering = false;
@@ -147,6 +148,7 @@ export class Core {
 		reminders: Reminders;
 		report: Report;
 		closeFiles?: () => Promise<void>;
+		closeServices?: () => void;
 		attachments?: Attachments;
 		picture?: (path: string, mime: string) => Promise<ImageContent | undefined>;
 		idleMs: number;
@@ -161,6 +163,7 @@ export class Core {
 		this.#reminders = parts.reminders;
 		this.#report = parts.report;
 		this.#closeFiles = parts.closeFiles;
+		this.#closeServices = parts.closeServices;
 		this.attachments = parts.attachments;
 		this.#picture = parts.picture;
 		this.#idleMs = parts.idleMs;
@@ -354,7 +357,7 @@ export class Core {
 				return prepared && { type: "image", data: prepared.data, mimeType: prepared.mimeType };
 			});
 		if (options.files !== undefined) registry.install(createFilesExtension(options.files, images));
-		if (options.services !== undefined) registry.install(createServicesExtension(options.services));
+		const closeServices = await options.services?.install(registry, (error) => report("services", error));
 		const attachments = options.chatFiles === undefined ? undefined : new Attachments(chatlog, options.chatFiles);
 		const files = options.files === undefined ? undefined : filesEnv(options.files, options.filesUser, (text) => log(`files: ${text}`));
 
@@ -402,6 +405,7 @@ export class Core {
 			reminders,
 			report,
 			closeFiles: files?.close,
+			closeServices,
 			attachments,
 			picture,
 			idleMs: options.idleMs ?? IDLE_MS,
@@ -574,6 +578,7 @@ export class Core {
 	async close(): Promise<void> {
 		this.#closing = true;
 		clearTimeout(this.#idle);
+		this.#closeServices?.();
 		await this.#reminders.close();
 		this.obs.close();
 		await this.harness.close(CONTEXT);

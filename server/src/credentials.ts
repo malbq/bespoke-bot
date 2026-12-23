@@ -2,8 +2,9 @@
 // `bot login` (another process) and the service both write it: every modify re-reads the file under a lock file, and
 // writes go to a temporary file renamed over the old one, so a reader never sees half a file. Mode 0600.
 import { randomBytes } from "node:crypto";
+import { mkdirSync, watch } from "node:fs";
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
 
 type FileShape = Record<string, Credential>;
@@ -49,6 +50,16 @@ export class FileCredentialStore implements CredentialStore {
 			delete all[providerId];
 			await this.#save(all);
 		}, options);
+	}
+
+	/** Calls `listener` after each write, by any process, until the function returned is called. */
+	onChange(listener: () => void): () => void {
+		// The folder, not the file: each write puts a new file in its place.
+		mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
+		const watcher = watch(dirname(this.path), { persistent: false }, (_event, name) => {
+			if (name === basename(this.path)) listener();
+		});
+		return () => watcher.close();
 	}
 
 	/** Runs `work` while no other process runs one of the same name. Apart from the file's own lock: `work` may write it. */

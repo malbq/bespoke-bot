@@ -43,10 +43,12 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   mão. Abre o mesmo SQLite, nunca o Harness. Comandos em inglês, saída em português:
   - `login`: login do ChatGPT por device code (provider `openai-codex`);
   - `logout`;
-  - `service add|list|tools|allow|about|remove`: os serviços de fora do bot, com o segredo de cada um (`src/services.ts`). O
-    `add` pergunta tudo no terminal, sem eco no segredo. Um MCP é conferido na hora, e a entrada antiga volta se a nova
-    for recusada; uma API, só no primeiro uso. Se o MCP tem login por código, o token vazio mostra um endereço e um
-    código para confirmar em qualquer aparelho. Vale na hora, sem reiniciar;
+  - `service add|list|tools|allow|about|remove`: os servidores MCP do bot, com o segredo de cada um (`src/services.ts`). O
+    `add` pergunta tudo no terminal, sem eco no segredo, e confere na hora: se a entrada nova for recusada, a antiga volta.
+    Se o servidor tem login, o token vazio entra pelo navegador: com um código para confirmar em qualquer aparelho ou, sem
+    isso, colando no terminal o endereço em que o navegador parou (no Google, com o ID e a chave de um cliente do tipo "app
+    para computador").
+    O `tools` também atualiza o que o bot sabe das ferramentas liberadas. Tudo vale na hora, sem reiniciar;
   - `pair [pessoa]`: QR Code de pareamento (formato na skill `app-protocol`), com um código de 8 dígitos válido por
     10 min. Sem argumento, para alguém novo; com nome ou id, para outro aparelho da pessoa. Desenha o QR com o
     `qrencode` (apt) e precisa de `BOT_PUBLIC_URL`; sem eles, mostra o link ou só o código;
@@ -75,7 +77,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   - trava entre processos em `<arquivo>.lock` (open `wx`; com mais de 60 s, é considerada abandonada);
   - a trava existe porque o `bot login` e o serviço, que renova o token, gravam o mesmo arquivo.
 - O mesmo arquivo é o cofre dos serviços de fora: `service:<nome>`, com o segredo (ou os tokens do login) em `key` e o
-  resto em `env`. A renovação de um login usa uma trava própria, `<arquivo>.<nome>.lock`. O
+  resto em `env`. O serviço observa o arquivo e troca as ferramentas do bot quando ele muda. A renovação de um login usa uma trava própria, `<arquivo>.<nome>.lock`. O
   `botfiles`, usuário do bash do bot, não lê o arquivo nem o ambiente do serviço (o `sudo` limpa as variáveis).
 - Nunca peça o token no chat: quem tem o segredo roda `bot service add` na VM.
 - `src/models.ts`: só o provider `openai-codex`. O pi-ai indica o "Sign in with ChatGPT" do provider `openai`, mas

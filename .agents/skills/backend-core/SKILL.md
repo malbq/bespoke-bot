@@ -177,8 +177,9 @@ Casos cobertos:
 - lembrete que sobrevive a reinício;
 - lembrete vencido com o serviço parado, e cancelado;
 - rotina que dispara, o bot responde e volta na próxima hora; repetição depois de parada longa;
-- serviços de fora com servidores falsos (`test/services.test.ts`): só o liberado, só no endereço salvo, o segredo fora do
-  contexto e da tela do terminal, o login por código que se renova e que vence;
+- serviços de fora com servidores falsos (`test/services.test.ts`): só o liberado, trocado com o
+  bot rodando, só no endereço salvo, o segredo fora do
+  contexto e da tela do terminal, o login por código ou pelo navegador, que se renova e que vence;
 - sinal de resposta;
 - instruções no prompt, editadas pelo bot, também depois de compactar;
 - aviso de falha;

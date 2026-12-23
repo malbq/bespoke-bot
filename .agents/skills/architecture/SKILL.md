@@ -207,25 +207,35 @@ gpt-6.3-astra e gpt-6-luna, têm 272K.
 Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço. O cliente é o
 `@earendil-works/pi-mcp`, da mesma família do pi-durable, na mesma versão.
 
-**Decidido (2026-12-23): um cofre só, para qualquer serviço** (`src/services.ts`, comando `bot service`). Cada serviço tem
-endereço, segredo, para que serve e o que está liberado. Pode ser um servidor MCP (`service_tools` e `service_call`) ou
-uma API HTTP (`service_request`).
+**Decidido (2026-12-23): só MCP, do jeito padrão, com um cofre para todos** (`src/services.ts`, comando `bot service`). As
+ferramentas liberadas de cada servidor viram ferramentas do bot (`mcp__<serviço>__<ferramenta>`), sem nenhuma nossa no
+meio.
 
-- O segredo entra no pedido dentro do nosso processo, sempre no endereço salvo com ele: o modelo passa só o nome do
-  serviço. Redirecionamento é erro, e o segredo é apagado da resposta se o serviço o repetir.
-- O que está liberado é conferido no código, não no prompt, porque qualquer pessoa do chat pode pedir qualquer coisa.
-  Uma API começa só com `GET`; um MCP, só com as ferramentas que o servidor marca como de leitura.
-- A descrição de cada serviço é instrução para o bot e vai em toda resposta: diz quando usar o serviço e os enganos a
-  evitar, sem repetir o que as ferramentas já explicam (`bot service about`).
-- As ferramentas de um MCP não entram no prompt: o bot as lista na hora. O serviço não depende do servidor de fora para
-  subir, e um servidor com muitas ferramentas não aumenta cada resposta.
-- Um MCP com OAuth entra por código (device flow, `src/service-login.ts`): a VM não tem navegador, e assim ninguém copia
-  segredo nenhum. O `pi-mcp` descobre o login do servidor e renova os tokens; só o fluxo do código é nosso. Falta o login
-  com volta para um endereço nosso, que o Google exige; entra quando houver o primeiro uso.
+- As ferramentas vão no contexto desde o início. A primeira versão tinha ferramentas nossas para procurá-las na hora, e uma
+  para APIs HTTP; saíram, porque custavam um passo a mais em cada pergunta para poupar pouco: as 18 dos dois primeiros
+  serviços somam 12.700 caracteres (3 a 4 mil tokens, quase sempre em cache). Se um dia forem muitas, o pi-durable tem
+  `deferred` e `tool_search`.
+- Mudam com o bot rodando: o arquivo do cofre é observado, e a extensão é trocada no registro do pi-durable. Ele só
+  acrescenta a diferença ao fim da conversa, então o cache do que veio antes continua valendo.
+- As definições das ferramentas ficam guardadas com o serviço: o bot sobe com o servidor de fora parado, e o servidor não
+  muda sozinho o que o modelo lê. O `bot service tools` as atualiza.
+- O segredo entra no pedido dentro do nosso processo, sempre no endereço salvo com ele. Redirecionamento é erro, e o
+  segredo é apagado da resposta se o serviço o repetir.
+- O modelo só recebe as ferramentas liberadas, porque qualquer pessoa do chat pode pedir qualquer coisa. Um serviço novo
+  começa só com as que o servidor marca como de leitura.
+- A descrição de cada serviço é opcional e vai em toda resposta: diz o que o servidor não sabe, como de quem são os dados e
+  os enganos a evitar (`bot service about`).
+- Um MCP com OAuth entra por código (device flow, `src/service-login.ts`) quando o servidor registra o bot sozinho: a VM
+  não tem navegador, e assim ninguém copia segredo nenhum. Só esse fluxo é nosso; o `pi-mcp` descobre o login e renova os
+  tokens.
+- Sem isso, a pessoa entra no próprio navegador e cola o endereço em que ele parou, um `127.0.0.1` onde nada responde. Não
+  precisa de endereço público nosso. Se o servidor não registra clientes, como o do Google, ela cria um antes, do tipo
+  "app para computador", e informa o ID e a chave. O Google anuncia o login por código, mas não o aceita para a Agenda.
+- Esse login pede só as permissões de leitura, se o servidor as tiver: a biblioteca pediria todas.
 
 | Serviço | Servidor | Situação |
 | --- | --- | --- |
-| Gmail, Drive, Agenda | Do Google, remoto (`gmailmcp.googleapis.com` e outros) | Oficial. O modo pessoal do Google Cloud dispensa verificação e só aceita a conta que o criou: um projeto por pessoa. |
+| Gmail, Drive, Agenda | Do Google, remoto (`gmailmcp.googleapis.com` e outros) | Oficial. O modo pessoal do Google Cloud dispensa verificação e só aceita a conta que o criou: um projeto por pessoa. O login não vence em 7 dias, como num app em teste. |
 | GitHub | Do GitHub, remoto | Oficial, com token limitado e modo só leitura. |
 
 - Arquivos: o que importa fica no Dropbox, sincronizado numa pasta da VM pelo cliente oficial (não pelo `rclone`), e o

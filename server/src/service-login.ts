@@ -1,8 +1,19 @@
-// Signing in to an MCP server without a browser on this machine: the OAuth device flow (RFC 8628). The person opens an
-// address on any device and confirms a code; no password or token passes through here. `pi-mcp` finds the server's login
-// and renews the tokens later, but does not have this flow.
-import { discoverOAuthServerInfo, type McpOAuthState, type OAuthTokens, registerClient } from "@earendil-works/pi-mcp/oauth";
+// Signing in to an MCP server without a browser on this machine. Best is a code, confirmed on any device (the OAuth
+// device flow, RFC 8628, which `pi-mcp` does not have). Otherwise the person signs in on their browser, which ends on an
+// address of their own machine where nothing answers, and pastes that address here. `pi-mcp` finds the server's login and
+// renews the tokens later.
+import {
+	completeMcpSignIn,
+	discoverOAuthServerInfo,
+	type McpOAuthState,
+	type OAuthTokens,
+	registerClient,
+	responseFromRedirectUrl,
+	startMcpSignIn,
+} from "@earendil-works/pi-mcp/oauth";
 
+/** Where the browser ends. Nothing listens there: only the address matters. */
+const REDIRECT_URL = "http://127.0.0.1:47111/callback";
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
 type DeviceCode = {
@@ -14,30 +25,67 @@ type DeviceCode = {
 	interval?: number;
 };
 
-/** The server's login, when it has one that works with a code; undefined when it only takes a token. */
-async function deviceLogin(serverUrl: string) {
+/** Whether a secret may go to this address: nobody between here and there reads it. */
+export const isPrivate = (url: string) =>
+	URL.canParse(url) && (new URL(url).protocol === "https:" || new URL(url).hostname === "127.0.0.1");
+
+/** How to sign in to this server; undefined when it only takes a token. */
+export async function findLogin(serverUrl: string) {
 	const info = await discoverOAuthServerInfo(serverUrl).catch(() => undefined);
 	const metadata = info?.authorizationServerMetadata;
-	const endpoint = metadata?.device_authorization_endpoint;
-	if (info === undefined || metadata === undefined || typeof endpoint !== "string") return undefined;
-	const { protocol, hostname } = new URL(endpoint);
-	if (protocol !== "https:" && hostname !== "127.0.0.1") return undefined;
-	return { info, metadata, endpoint };
+	if (info === undefined || metadata === undefined) return undefined;
+	const device = metadata.device_authorization_endpoint;
+	const registers = metadata.registration_endpoint !== undefined;
+	return {
+		serverUrl,
+		info,
+		metadata,
+		/** Where a code comes from. A server that takes only clients made by hand may refuse them for this, as Google does. */
+		codes: registers && typeof device === "string" && isPrivate(device) ? device : undefined,
+		/** Whether the bot registers itself; otherwise the person makes a client on the service's site. */
+		registers,
+		scopes: info.resourceMetadata?.scopes_supported ?? metadata.scopes_supported ?? [],
+	};
+}
+type Login = NonNullable<Awaited<ReturnType<typeof findLogin>>>;
+
+/** Signs in on a browser: `visit` sends the person to an address, and gives back the one where the browser ended. */
+export async function signInByBrowser(
+	{ serverUrl }: Login,
+	settings: { clientId?: string; clientSecret?: string; scope?: string },
+	visit: (address: string) => Promise<string>,
+): Promise<McpOAuthState> {
+	let state: McpOAuthState | undefined;
+	const store = {
+		load: () => state,
+		save: (next: McpOAuthState) => {
+			state = next;
+		},
+		withRefreshLock: <T>(work: () => Promise<T>) => work(),
+	};
+	const options = { serverUrl, store, settings, redirectUrl: REDIRECT_URL, clientName: "Bot" };
+	const started = await startMcpSignIn(options);
+	if (started.kind !== "redirect") throw new Error("o login não começou");
+	const response = responseFromRedirectUrl(await visit(started.authorizationUrl), started);
+	await completeMcpSignIn({ ...options, authorization: started, response });
+	if (state?.tokens === undefined) throw new Error("o login não foi aceito");
+	const { clientId: client_id, clientSecret: client_secret } = settings;
+	// With its own client, the state has only the tokens; renewing them needs both.
+	return client_id === undefined ? state : { ...state, clientInformation: { client_id, ...(client_secret && { client_secret }) } };
 }
 
-export const hasDeviceLogin = async (serverUrl: string) => (await deviceLogin(serverUrl)) !== undefined;
-
-/** Signs in: `show` tells the person where to go and with which code. Throws when they refuse or the code expires. */
-export async function signIn(serverUrl: string, show: (address: string, code: string, minutes: number) => void): Promise<McpOAuthState> {
-	const login = await deviceLogin(serverUrl);
-	if (login === undefined) throw new Error("este serviço não tem login por código; use um token");
-	const { info, metadata, endpoint } = login;
+/** Signs in with a code: `show` tells the person where to go and which one. Throws when they refuse or it expires. */
+export async function signInByCode(
+	{ serverUrl, info, metadata, codes, scopes }: Login,
+	show: (address: string, code: string, minutes: number) => void,
+): Promise<McpOAuthState> {
+	if (codes === undefined) throw new Error("este serviço não tem login por código");
 	const client = await registerClient(info.authorizationServerUrl, {
 		metadata,
 		clientMetadata: {
 			client_name: "Bot",
 			// Servers ask for one even when the flow never redirects.
-			redirect_uris: ["http://127.0.0.1/callback"],
+			redirect_uris: [REDIRECT_URL],
 			grant_types: [DEVICE_GRANT, "authorization_code", "refresh_token"],
 			response_types: ["code"],
 			token_endpoint_auth_method: "none",
@@ -62,8 +110,7 @@ export async function signIn(serverUrl: string, show: (address: string, code: st
 	const refusal = (what: string, r: { status: number; body: Record<string, unknown> }) =>
 		new Error(`${what}: ${r.body.error_description ?? r.body.error ?? `HTTP ${r.status}`}`);
 
-	const scope = (info.resourceMetadata?.scopes_supported ?? metadata.scopes_supported ?? []).join(" ");
-	const started = await post(endpoint, scope === "" ? {} : { scope });
+	const started = await post(codes, scopes.length === 0 ? {} : { scope: scopes.join(" ") });
 	if (!started.ok) throw refusal("o login não começou", started);
 	const device = started.body as DeviceCode;
 	show(device.verification_uri_complete ?? device.verification_uri, device.user_code, Math.round(device.expires_in / 60));

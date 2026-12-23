@@ -42,13 +42,10 @@ export async function fingerprint(extra: unknown): Promise<string> {
 	const services = new Services(new FileCredentialStore(join(dir, "credentials.json")));
 	await services.save({
 		name: "banco",
-		kind: "mcp",
 		url: "https://example.com/mcp",
-		header: "Authorization",
-		prefix: "Bearer ",
 		secret: "-",
 		about: "contas",
-		allow: [],
+		tools: [{ name: "saldo", description: "O saldo", inputSchema: { type: "object" }, readOnly: true }],
 	});
 	const core = await Core.open({
 		db,
