@@ -1,8 +1,6 @@
 // End to end through pi-durable with pi-ai's faux provider: no network, no account.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -21,7 +19,6 @@ import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
 import { Core, contextSizes } from "../src/core.ts";
 import { type Db, openDb } from "../src/db.ts";
 import { applyEdit, INSTRUCTIONS_CHARS } from "../src/instructions.ts";
-import type { PluggyAccess } from "../src/pluggy.ts";
 import { nextTime } from "../src/reminders.ts";
 import { parseInstant } from "../src/time.ts";
 
@@ -42,7 +39,6 @@ type RigOptions = {
 	keepRecentTokens?: number;
 	idleMs?: number;
 	files?: string;
-	pluggy?: PluggyAccess;
 };
 async function rig(options: RigOptions = {}): Promise<Rig> {
 	const path = options.path ?? join(dir, `t${++n}.sqlite`);
@@ -58,7 +54,6 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
 		models,
 		model: { provider: model.provider, modelId: model.id },
 		files: options.files,
-		pluggy: options.pluggy,
 		idleMs: options.idleMs,
 		compaction:
 			options.keepRecentTokens === undefined
@@ -280,57 +275,6 @@ describe("core", () => {
 		assert.equal(nextTime(weekly, day + 1_000), day + 7 * 86_400_000);
 		assert.equal(nextTime(weekly, day + 20 * 86_400_000), day + 21 * 86_400_000);
 		assert.equal(nextTime({ ...weekly, every: null }, day), undefined);
-	});
-
-	it("reaches Pluggy's API with a key the model never sees, only on Pluggy's host", async () => {
-		const seen: string[] = [];
-		let keys = 0;
-		const server = createServer((req, res) => {
-			if (req.url === "/auth") {
-				let body = "";
-				req.on("data", (c) => {
-					body += c;
-				});
-				req.on("end", () => {
-					const ok = JSON.parse(body).clientSecret === "segredo";
-					res.writeHead(ok ? 200 : 401).end(JSON.stringify(ok ? { apiKey: `chave${++keys}` } : { message: "no" }));
-				});
-				return;
-			}
-			seen.push(`${req.method} ${req.url} ${req.headers["x-api-key"]}`);
-			// The first key is dropped before its time: the tool asks for a new one.
-			if (req.headers["x-api-key"] === "chave1") res.writeHead(401).end("{}");
-			else res.writeHead(200).end(JSON.stringify({ results: [{ name: "Conta corrente", balance: 10 }] }));
-		});
-		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-		const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-		const r = await rig({ pluggy: { clientId: "id", clientSecret: "segredo", url } });
-		await r.chatlog.addPerson("ana");
-		const results: string[] = [];
-		r.faux.setResponses([
-			fauxAssistantMessage(
-				[
-					fauxToolCall("pluggy_request", { method: "GET", path: "/accounts?itemId=1" }),
-					fauxToolCall("pluggy_request", { method: "GET", path: "//outro.example/accounts" }),
-					fauxToolCall("pluggy_request", { method: "POST", path: "/x", body: "{nada" }),
-				],
-				{ stopReason: "toolUse" },
-			),
-			(context) => {
-				for (const m of context.messages) if (m.role === "toolResult") results.push(textOf(m.content));
-				return fauxAssistantMessage(fauxText("Você tem 10 reais."));
-			},
-		]);
-		await r.core.receive(await say(r, "ana", "quanto tenho na conta?"));
-		await until(async () => ((await botMessages(r)).some((m) => m.text === "Você tem 10 reais.") ? true : undefined));
-		server.close();
-		assert.deepEqual(seen, ["GET /accounts?itemId=1 chave1", "GET /accounts?itemId=1 chave2"]);
-		assert.match(results[0] ?? "", /^HTTP 200\n.*Conta corrente/s);
-		assert.match(results[1] ?? "", /só o caminho/);
-		assert.match(results[2] ?? "", /JSON/);
-		const prompt = JSON.stringify(await r.core.conversation.context(BG));
-		assert.ok(!prompt.includes("segredo") && !prompt.includes("chave"), "the secret and the key stay out of the model's context");
-		await r.core.close();
 	});
 
 	it("gives the model each message on its author's clock, and takes only instants", async () => {

@@ -43,8 +43,10 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   mão. Abre o mesmo SQLite, nunca o Harness. Comandos em inglês, saída em português:
   - `login`: login do ChatGPT por device code (provider `openai-codex`);
   - `logout`;
-  - `pluggy`: pede o client ID e o secret da Pluggy (o secret sem eco), confere com a própria Pluggy e guarda em
-    `credentials.json`. O serviço lê na partida: depois, `sudo systemctl restart bot`;
+  - `service add|list|tools|allow|remove`: os serviços de fora do bot, com o segredo de cada um (`src/services.ts`). O
+    `add` pergunta tudo no terminal, sem eco no segredo. Um MCP é conferido na hora, e a entrada antiga volta se a nova
+    for recusada; uma API, só no primeiro uso. Se o MCP tem login por código, o token vazio mostra um endereço e um
+    código para confirmar em qualquer aparelho. Vale na hora, sem reiniciar;
   - `pair [pessoa]`: QR Code de pareamento (formato na skill `app-protocol`), com um código de 8 dígitos válido por
     10 min. Sem argumento, para alguém novo; com nome ou id, para outro aparelho da pessoa. Desenha o QR com o
     `qrencode` (apt) e precisa de `BOT_PUBLIC_URL`; sem eles, mostra o link ou só o código;
@@ -72,9 +74,10 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   - modo 0600, gravação atômica (tmp `wx`, fsync, rename);
   - trava entre processos em `<arquivo>.lock` (open `wx`; com mais de 60 s, é considerada abandonada);
   - a trava existe porque o `bot login` e o serviço, que renova o token, gravam o mesmo arquivo.
-- O mesmo arquivo guarda as credenciais da Pluggy (`pluggy`: o secret como `key`, o client ID em `env`). O
+- O mesmo arquivo é o cofre dos serviços de fora: `service:<nome>`, com o segredo (ou os tokens do login) em `key` e o
+  resto em `env`. A renovação de um login usa uma trava própria, `<arquivo>.<nome>.lock`. O
   `botfiles`, usuário do bash do bot, não lê o arquivo nem o ambiente do serviço (o `sudo` limpa as variáveis).
-- Nunca peça o token no chat.
+- Nunca peça o token no chat: quem tem o segredo roda `bot service add` na VM.
 - `src/models.ts`: só o provider `openai-codex`. O pi-ai indica o "Sign in with ChatGPT" do provider `openai`, mas
   ele exige callback de navegador; device code só existe no `openai-codex`.
 - `src/keys.ts`: chave estática Noise, 32 bytes crus, 0600, criada no primeiro uso.

@@ -1,12 +1,17 @@
 // When the evaluation with the real model is worth its cost: only if what the model gets changed since it last passed,
 // and a few times a day at most.
 import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { ChatLog } from "../src/chatlog.ts";
 import { Core } from "../src/core.ts";
+import { FileCredentialStore } from "../src/credentials.ts";
 import { openDb } from "../src/db.ts";
+import { Services } from "../src/services.ts";
 
 const MAX_RUNS_PER_DAY = 3;
 
@@ -32,13 +37,25 @@ export async function fingerprint(extra: unknown): Promise<string> {
 		},
 	]);
 	const ts = Date.UTC(2026, 0, 1);
+	// Never called: only so the tools and the prompt section are in the request.
+	const dir = await mkdtemp(join(tmpdir(), "bot-gate-"));
+	const services = new Services(new FileCredentialStore(join(dir, "credentials.json")));
+	await services.save({
+		name: "banco",
+		kind: "mcp",
+		url: "https://example.com/mcp",
+		header: "Authorization",
+		prefix: "Bearer ",
+		secret: "-",
+		about: "contas",
+		allow: [],
+	});
 	const core = await Core.open({
 		db,
 		chatlog,
 		models,
 		model: { provider: faux.getModel().provider, modelId: "faux-1" },
-		// Never called: only so its tool is in the request.
-		pluggy: { clientId: "-", clientSecret: "-" },
+		services,
 		now: () => ts,
 	});
 	try {
@@ -47,6 +64,7 @@ export async function fingerprint(extra: unknown): Promise<string> {
 		await core.harness.waitForIdle(BACKGROUND_CONTEXT);
 	} finally {
 		await core.close();
+		await rm(dir, { recursive: true, force: true });
 	}
 	if (request === undefined) throw new Error("the model was never asked");
 	const text = JSON.stringify({ request, extra }, (_key, value) => (value instanceof RegExp ? String(value) : value));

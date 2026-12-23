@@ -44,8 +44,8 @@ import { createMemoryExtension } from "./memory/extension.ts";
 import { CHAT_ENTRY, type ChatEntryData } from "./memory/items.ts";
 import { MemoryTree } from "./memory/tree.ts";
 import { Obs } from "./obs.ts";
-import { createPluggyExtension, type PluggyAccess } from "./pluggy.ts";
 import { type Reminder, Reminders } from "./reminders.ts";
+import { createServicesExtension, type Services } from "./services.ts";
 import { addDuration, formatTime, offsetOf, parseDuration, parseInstant } from "./time.ts";
 
 type CoreOptions = {
@@ -64,8 +64,8 @@ type CoreOptions = {
 	filesUser?: string;
 	/** The chat's copy of every file sent in it; without it, people cannot send files. */
 	chatFiles?: string;
-	/** Pluggy's credentials (`bot pluggy`); without them, no bank tool. */
-	pluggy?: PluggyAccess;
+	/** The outside services (`bot service`); without them, no service tools. */
+	services?: Services;
 	/** Compaction over the defaults below, for tests. */
 	compaction?: HarnessSettings["compaction"];
 	/** How long without a model request until the chat compacts, for tests. Default: 30 minutes. */
@@ -354,7 +354,7 @@ export class Core {
 				return prepared && { type: "image", data: prepared.data, mimeType: prepared.mimeType };
 			});
 		if (options.files !== undefined) registry.install(createFilesExtension(options.files, images));
-		if (options.pluggy !== undefined) registry.install(createPluggyExtension(options.pluggy));
+		if (options.services !== undefined) registry.install(createServicesExtension(options.services));
 		const attachments = options.chatFiles === undefined ? undefined : new Attachments(chatlog, options.chatFiles);
 		const files = options.files === undefined ? undefined : filesEnv(options.files, options.filesUser, (text) => log(`files: ${text}`));
 

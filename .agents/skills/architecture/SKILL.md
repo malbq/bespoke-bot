@@ -205,7 +205,21 @@ gpt-6.3-astra e gpt-6-luna, têm 272K.
 ## Integrações (e-mail, arquivos, agenda)
 
 Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço. O cliente é o
-`@earendil-works/pi-mcp`, da mesma família do pi-durable, na mesma versão. Ainda não foi construído.
+`@earendil-works/pi-mcp`, da mesma família do pi-durable, na mesma versão.
+
+**Decidido (2026-12-23): um cofre só, para qualquer serviço** (`src/services.ts`, comando `bot service`). Cada serviço tem
+endereço, segredo, para que serve e o que está liberado. Pode ser um servidor MCP (`service_tools` e `service_call`) ou
+uma API HTTP (`service_request`).
+
+- O segredo entra no pedido dentro do nosso processo, sempre no endereço salvo com ele: o modelo passa só o nome do
+  serviço. Redirecionamento é erro, e o segredo é apagado da resposta se o serviço o repetir.
+- O que está liberado é conferido no código, não no prompt, porque qualquer pessoa do chat pode pedir qualquer coisa.
+  Uma API começa só com `GET`; um MCP, só com as ferramentas que o servidor marca como de leitura.
+- As ferramentas de um MCP não entram no prompt: o bot as lista na hora. O serviço não depende do servidor de fora para
+  subir, e um servidor com muitas ferramentas não aumenta cada resposta.
+- Um MCP com OAuth entra por código (device flow, `src/service-login.ts`): a VM não tem navegador, e assim ninguém copia
+  segredo nenhum. O `pi-mcp` descobre o login do servidor e renova os tokens; só o fluxo do código é nosso. Falta o login
+  com volta para um endereço nosso, que o Google exige; entra quando houver o primeiro uso.
 
 | Serviço | Servidor | Situação |
 | --- | --- | --- |
@@ -223,12 +237,9 @@ Por MCP, com servidores prontos, em vez de ferramentas nossas para cada serviço
   cobre um engano do bot ao organizar.
 - Arquivo repetido não é tratado; só se um dia virar problema de espaço.
 - Nada da Microsoft, por decisão do dono: o OneDrive deu lugar ao Dropbox, e o Outlook fica sem integração.
-- Dados bancários pela API HTTP da Pluggy (Open Finance), com a ferramenta nossa `pluggy_request` (`src/pluggy.ts`):
-  qualquer método, mas o host é sempre o da Pluggy, e o modelo passa só caminho e corpo. O client ID e o secret ficam
-  no arquivo de credenciais, e a ferramenta os troca pela chave que vence em 2 h. Pelo `bash` com curl o segredo
-  ficaria ao alcance de quem pedisse no chat; um servidor MCP de terceiros seria código de fora com acesso ao banco.
-  Sem skill da API: a descrição da ferramenta aponta a documentação da Pluggy feita para agentes (`llms.txt`), lida ao
-  vivo, que não envelhece. Tudo o que o bot lê dela aparece para o grupo.
+- Dados bancários pelo MCP oficial da Pluggy (Open Finance, `https://mcp.passport.pluggy.ai/mcp`), com login por código.
+  Substituiu a API HTTP dela, que pedia client ID e secret e uma troca de chave a cada 2 h, só para ela. Não confundir com
+  `mcp.pluggy.ai`, que é só a documentação. Tudo o que o bot lê dela aparece para o grupo.
 - O Google Fotos não deixa um app ler a biblioteca, e o LinkedIn só deixa publicar: ficam de fora.
 - O servidor decide o que oferece; o bot só recebe as ferramentas de uma lista nossa, por nome. Uma ferramenta nova do
   servidor não entra sozinha.

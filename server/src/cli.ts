@@ -9,15 +9,20 @@ import { openDb } from "./db.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
 import { pairingLink } from "./pairing.ts";
-import { PLUGGY_CREDENTIAL, pluggyKey } from "./pluggy.ts";
+import { hasDeviceLogin, signIn } from "./service-login.ts";
+import { METHODS, type Service, Services, serverTools } from "./services.ts";
 import { stats } from "./stats.ts";
 import { formatTime } from "./time.ts";
 
 const USAGE = `uso: bot <comando>
   login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
   logout             apaga o login do ChatGPT
-  pluggy             guarda o client ID e o secret da Pluggy, depois de conferi-los; o bot ganha a ferramenta
-                     dos dados bancários quando o serviço reinicia
+  service add <nome>          liga um serviço de fora ao bot: pergunta o endereço e o token, sem mostrá-lo, ou
+                              entra pelo navegador. Se já existe, troca só o token ou o login
+  service list                lista os serviços ligados, sem os tokens
+  service tools <nome>        lista o que o serviço oferece e o que está liberado para o bot
+  service allow <nome> <…>    troca o que está liberado: ferramentas (MCP) ou métodos HTTP (API)
+  service remove <nome>       desliga o serviço e apaga o token
   pair [pessoa]      mostra o QR Code de pareamento, que vale 10 minutos e uma vez: para alguém novo, que escreve o
                      nome no app, ou para outro aparelho da pessoa (nome ou id)
   devices            lista as pessoas e os aparelhos pareados
@@ -35,6 +40,108 @@ async function withChatLog<T>(work: (chatlog: ChatLog) => Promise<T>): Promise<T
 	} finally {
 		await db.close();
 	}
+}
+
+/**
+ * Asks each thing on the terminal, one line each. `secret` shows nothing while it is typed or pasted: the terminal does
+ * the echo, not readline (`terminal: false`), so `stty` can turn it off.
+ */
+async function asking<T>(work: (ask: (question: string) => Promise<string>, secret: (question: string) => Promise<string>) => Promise<T>) {
+	const input = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+	const echo = (on: boolean) => process.stdin.isTTY && spawnSync("stty", [on ? "echo" : "-echo"], { stdio: "inherit" });
+	const ask = async (question: string) => (await input.question(question)).trim();
+	try {
+		return await work(ask, async (question) => {
+			echo(false);
+			const answer = await ask(question);
+			echo(true);
+			console.log("");
+			return answer;
+		});
+	} finally {
+		echo(true);
+		input.close();
+	}
+}
+
+async function service([action, name = "", ...rest]: string[]) {
+	const services = new Services(new FileCredentialStore(config.credentialsPath));
+	if (action === "list") {
+		const all = await services.all();
+		if (all.length === 0) console.log("Nenhum serviço ligado.");
+		for (const s of all) console.log(`${s.name}  ${s.kind}  ${s.url}\n    ${s.about}\n    liberado: ${s.allow.join(" ") || "nada"}`);
+		return;
+	}
+	if (!["add", "tools", "allow", "remove"].includes(action ?? "") || !/^[a-z0-9-]+$/.test(name))
+		throw new Error(
+			"uso: bot service add|tools|allow|remove <nome>, ou bot service list; o nome só tem letras minúsculas, números e hífen",
+		);
+	const saved = await services.get(name);
+	if (action === "add") {
+		const next = await asking(async (ask, secret): Promise<Service> => {
+			let base: Omit<Service, "secret" | "login">;
+			if (saved !== undefined) {
+				base = saved;
+				console.log(`${name} já existe: só a entrada muda.`);
+			} else {
+				const url = await ask("Endereço (https://…): ");
+				if (!URL.canParse(url) || new URL(url).protocol !== "https:") throw new Error("o endereço precisa começar com https://");
+				const kind = /^s/i.test(await ask("É um servidor MCP, feito para assistentes de IA? (s/n) ")) ? "mcp" : "api";
+				const about = await ask("Para que serve (o bot lê isto): ");
+				base = { name, kind, url, about, header: "Authorization", prefix: "Bearer ", allow: kind === "api" ? ["GET"] : [] };
+			}
+			const { login: _, ...service } = { login: undefined, ...base };
+			const byCode = base.kind === "mcp" && (await hasDeviceLogin(base.url));
+			const token = await secret(`Token (não aparece na tela${byCode ? "; vazio para entrar pelo navegador" : ""}): `);
+			if (token === "" && !byCode) throw new Error("falta o token");
+			if (token === "") {
+				const login = await signIn(base.url, (address, code, minutes) =>
+					console.log(`Abra ${address} em qualquer aparelho e confirme o código ${code} (vale ${minutes} min). Esperando…`),
+				);
+				return { ...service, secret: "", login };
+			}
+			if (saved !== undefined || base.kind === "mcp") return { ...service, secret: token };
+			const header = (await ask("Cabeçalho do token [Authorization]: ")) || "Authorization";
+			return { ...service, secret: token, header, prefix: header.toLowerCase() === "authorization" ? "Bearer " : "" };
+		});
+		await services.save(next);
+		if (next.kind === "mcp") {
+			try {
+				const tools = await serverTools(services, next);
+				// A new server starts with the tools it says only read.
+				if (saved === undefined) next.allow = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
+			} catch (error) {
+				// Refused: what was there before comes back.
+				await (saved === undefined ? services.remove(name) : services.save(saved));
+				throw error;
+			}
+			await services.update(name, { allow: next.allow });
+		}
+		console.log(
+			`Guardado; o bot já pode usar. Liberado: ${next.allow.join(" ") || "nada ainda"}. Para ver e mudar: bot service tools ${name}`,
+		);
+		return;
+	}
+	if (saved === undefined) throw new Error(`não há serviço ${name}; veja bot service list`);
+	if (action === "remove") {
+		await services.remove(name);
+		console.log("Desligado, e o token foi apagado daqui. Cancele-o também no site do serviço.");
+		return;
+	}
+	const offered =
+		saved.kind === "mcp"
+			? (await serverTools(services, saved)).map((t) => ({
+					name: t.name,
+					about: `${t.annotations?.readOnlyHint === true ? "[só leitura] " : ""}${(t.description ?? t.title ?? "").split("\n")[0]}`,
+				}))
+			: METHODS.map((m) => ({ name: m as string, about: m === "GET" ? "[só leitura]" : "" }));
+	if (action === "allow") {
+		const unknown = rest.filter((r) => !offered.some((o) => o.name === r));
+		if (unknown.length > 0) throw new Error(`${name} não oferece: ${unknown.join(" ")}`);
+		saved.allow = rest;
+		await services.update(name, { allow: rest });
+	}
+	for (const o of offered) console.log(`${saved.allow.includes(o.name) ? "✓" : " "} ${o.name}  ${o.about}`);
 }
 
 const when = (ts: number | null) => (ts === null ? "-" : formatTime(ts));
@@ -66,26 +173,9 @@ switch (command) {
 		console.log("Login feito. O serviço usa o token na próxima mensagem; não precisa reiniciar.");
 		break;
 	}
-	case "pluggy": {
-		const input = createInterface({ input: process.stdin, output: process.stdout });
-		const clientId = (await input.question("Client ID: ")).trim();
-		// The secret is not shown while it is typed or pasted.
-		const tty = process.stdin.isTTY;
-		if (tty) spawnSync("stty", ["-echo"], { stdio: "inherit" });
-		const clientSecret = (
-			await input.question("Client secret: ").finally(() => tty && spawnSync("stty", ["echo"], { stdio: "inherit" }))
-		).trim();
-		input.close();
-		console.log("");
-		await pluggyKey({ clientId, clientSecret });
-		await new FileCredentialStore(config.credentialsPath).modify(PLUGGY_CREDENTIAL, async () => ({
-			type: "api_key",
-			key: clientSecret,
-			env: { clientId },
-		}));
-		console.log("A Pluggy aceitou e as credenciais estão guardadas. O bot ganha a ferramenta quando o serviço reiniciar.");
+	case "service":
+		await service(args);
 		break;
-	}
 	case "logout":
 		await subscriptionModels(config.credentialsPath).logout(PROVIDER);
 		console.log("Login apagado.");

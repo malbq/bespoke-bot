@@ -124,7 +124,11 @@ Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas vari�
 | Comando | O que faz |
 | --- | --- |
 | `bot login` / `bot logout` | Entra ou sai da conta do ChatGPT (código de aparelho) |
-| `bot pluggy` | Guarda o client ID e o secret da Pluggy, para o bot ler as contas bancárias (vale depois de reiniciar) |
+| `bot service add <nome>` | Liga um serviço de fora ao bot: pergunta o endereço e o token, sem mostrá-lo, ou entra pelo navegador com um código. Se já existe, troca só o token ou o login |
+| `bot service list` | Lista os serviços ligados, sem os tokens |
+| `bot service tools <nome>` | Lista o que o serviço oferece e o que está liberado para o bot |
+| `bot service allow <nome> <…>` | Troca o que está liberado: ferramentas (MCP) ou métodos HTTP (API) |
+| `bot service remove <nome>` | Desliga o serviço e apaga o token |
 | `bot pair [pessoa]` | Mostra o QR Code de pareamento (uso único, 10 minutos): para alguém novo, ou para outro aparelho da pessoa |
 | `bot devices` / `bot revoke <id>` | Lista as pessoas e os aparelhos, ou revoga um aparelho |
 | `bot stats [dias]` | Uso e qualidade nos últimos dias (padrão: 7) |

@@ -51,6 +51,16 @@ export class FileCredentialStore implements CredentialStore {
 		}, options);
 	}
 
+	/** Runs `work` while no other process runs one of the same name. Apart from the file's own lock: `work` may write it. */
+	async exclusive<T>(name: string, work: () => Promise<T>): Promise<T> {
+		const release = await this.#lock(undefined, `${this.path}.${name}.lock`);
+		try {
+			return await work();
+		} finally {
+			await release();
+		}
+	}
+
 	/** One write at a time in this process, and across processes through `<path>.lock`. */
 	#serialized<T>(work: () => Promise<T>, options?: AuthOperationOptions): Promise<T> {
 		const run = this.#queue.then(async () => {
@@ -65,8 +75,7 @@ export class FileCredentialStore implements CredentialStore {
 		return run;
 	}
 
-	async #lock(signal: AbortSignal | undefined): Promise<() => Promise<void>> {
-		const lockPath = `${this.path}.lock`;
+	async #lock(signal: AbortSignal | undefined, lockPath = `${this.path}.lock`): Promise<() => Promise<void>> {
 		await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
 		for (;;) {
 			signal?.throwIfAborted();

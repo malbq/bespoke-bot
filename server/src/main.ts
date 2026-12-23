@@ -7,7 +7,7 @@ import { openDb } from "./db.ts";
 import { Gateway } from "./gateway.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
-import { pluggyAccess } from "./pluggy.ts";
+import { Services } from "./services.ts";
 
 const config = loadConfig();
 const log = (message: string, error?: unknown) => console.error(message, error ?? "");
@@ -34,7 +34,7 @@ core = await Core.open({
 	files: config.files,
 	filesUser: config.filesUser,
 	chatFiles: config.chatFilesPath,
-	pluggy: await pluggyAccess(new FileCredentialStore(config.credentialsPath)),
+	services: new Services(new FileCredentialStore(config.credentialsPath)),
 	report: log,
 });
 const gateway = await Gateway.start({
