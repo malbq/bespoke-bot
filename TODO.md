@@ -24,9 +24,20 @@ falta no app está no começo da skill `android-app`.
 
 ## Sem decisão
 
-- **Integrações por MCP** (skill `architecture`): Google (e-mail da esposa do dono, talvez o Drive) e GitHub. Em aberto
-  quem pode pedir algo da conta de quem, já que o chat é um só (proposta: só o dono da conta, conferido no código), e
-  que o envio e outras ações que mudam algo só venham com confirmação na tela do app.
+- **Integrações por MCP** (skill `architecture`): faltam o Google da segunda pessoa, talvez o Drive, e o GitHub. Em aberto
+  quem pode pedir algo da conta de quem, já que o chat é um só (hoje, qualquer pessoa; proposta: só o dono da conta,
+  conferido no código), e que o envio e outras ações que mudam algo só venham com confirmação na tela do app.
+- **Contexto gasto pelas ferramentas MCP.** Medido em 2026-12-23: 44 mil caracteres com quatro serviços (uns 8% do
+  contexto, estimando os tokens), e uns 75 mil com a agenda e o e-mail de mais uma pessoa. Possibilidades:
+  - esconder campos de uma ferramenta, além de ferramentas inteiras: criar evento cai de 9.700 para 2.800 caracteres só com
+    título, horário, local, convidados, repetição e avisos;
+  - juntar as contas do mesmo servidor numa cópia só das ferramentas, com um campo que diz de quem é. É o que mais poupa.
+    Com as duas, uns 36 mil caracteres, também com a segunda pessoa;
+  - baixar o limite de cada resposta de serviço (60 mil bytes), que pode pesar mais que as ferramentas. Decidir com dados
+    de uso do `bot stats`.
+
+  Descartadas por ora: `tool_search` do pi-durable (a ferramenta carregada não sai mais da conversa, e o chat é um só) e
+  ferramentas nossas na API do Google (mais código, e o peso está nas definições, não no servidor).
 
 ## Ideias menores
 
