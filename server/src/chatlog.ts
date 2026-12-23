@@ -157,6 +157,10 @@ export class ChatLog {
 	async setFcmToken(id: string, token: string | null) {
 		await this.db.run("UPDATE chat_devices SET fcm_token = ? WHERE id = ?", token, id);
 	}
+	/** Forgets a token FCM says is gone, unless the app has sent another meanwhile. */
+	async dropFcmToken(id: string, token: string) {
+		await this.db.run("UPDATE chat_devices SET fcm_token = NULL WHERE id = ? AND fcm_token = ?", id, token);
+	}
 	/** The device stored everything up to `seq`. What it never confirms goes out by push. */
 	async ack(deviceId: string, seq: number) {
 		await this.db.run("UPDATE chat_devices SET acked_seq = MAX(acked_seq, ?) WHERE id = ?", seq, deviceId);

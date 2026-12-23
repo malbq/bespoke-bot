@@ -1,0 +1,19 @@
+[Unit]
+Description=Backup of the bot, encrypted, in the Dropbox
+# Nothing to do until someone makes the key (bot backup key).
+ConditionPathExists=/var/lib/bot/backup.pub
+
+[Service]
+Type=oneshot
+User=botd
+Group=botd
+EnvironmentFile=/etc/bot/bot.env
+ExecStart=/usr/bin/node /srv/bot/current/server/src/cli.ts backup
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bot -/var/lib/dropbox/Dropbox
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

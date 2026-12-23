@@ -6,7 +6,7 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 # App Android
 
 O app pareia pelo QR Code (ou pelo link dele, digitado ou colado), conversa no chat com anexos, guarda mensagens e
-arquivos no aparelho e tem a tela de configurações. Falta o push, e o ícone é provisório.
+arquivos no aparelho e tem a tela de configurações. O ícone é provisório.
 Ele fica neste mesmo repositório, na pasta `app/`, ao lado de `server/`: o protocolo e os vetores de teste do Noise são
 os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se confere num celular de verdade.
 
@@ -41,6 +41,9 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   --es name Ana`. Só a versão de desenvolvimento aceita esse intent e `ws://` sem TLS, e só para 127.0.0.1 (`src/debug/`).
   Para testar o campo do link, o `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre
   eles: de uma vez, o teclado perde o resto. Tela: `adb exec-out screencap -p`.
+- Notificação de verdade: passe ao servidor de teste o caminho da chave do Firebase (`node app/testserver/server.ts <chave>`),
+  feche o app, `adb shell am kill chat.bot.app.dev`, e mande uma mensagem como outra pessoa. Para ver o que chegou:
+  `dumpsys notification --noredact`, só as linhas do app de desenvolvimento. Testado assim em 2026-12-23: chega em uns 3 s.
 - Anexos de outra pessoa: um script em Node pareia com o mesmo `noise.ts` do servidor e manda `upload` e `send`.
 - Peças: `Connection` (WebSocket, Noise, reconexão com espera crescente, `sync` e `ack`), `ChatStore` (mensagens num
   arquivo de linhas JSON, a última linha de um `id` vale, os nomes das pessoas e os arquivos em `files/<id>`), `Chat`
@@ -179,12 +182,18 @@ Decidido com base no que o mercado faz (dez/2026):
   muitos sem mostrar nada (ele olha os últimos 7 dias, por aparelho).
 - No gateway: sem conexão, push na hora; com conexão, push se não vier o `ack` em 10 s. Isso cobre o celular que perdeu
   o sinal ou cujo app o Android congelou, que parecem conectados por até um minuto.
-- O app manda `ack` assim que grava a mensagem, também em segundo plano, e mostra ele mesmo a notificação do que
-  chegou pelo WebSocket. Uma mensagem que chega pelos dois caminhos é uma notificação só (pelo `seq`).
-- FCM pela API HTTP v1, chamada direto, sem firebase-admin, até 4 KB, com alta prioridade.
-- A [documentação](https://firebase.google.com/docs/cloud-messaging/android-message-priority) recomenda mostrar a
-  notificação logo em `onMessageReceived`, sem ir à rede antes; o que precisar de rede vai num trabalho *expedited* do
-  WorkManager. Isso favorece levar a mensagem cifrada no push, em vez de um aviso vazio. A decisão sai do teste das duas
-  opções no app.
-- Há uma API nova, [`android_v2`](https://firebase.google.com/docs/cloud-messaging/send/v2-api), ainda em prévia: ver
-  em que pé está quando o FCM for ligado.
+- **Só o push gera notificação.** O app fecha a conexão ao sair da tela, então nada chega pelo WebSocket em segundo plano.
+  Uma notificação por mensagem (id igual ao `seq`); abrir o app apaga todas e o `sync` traz as mensagens.
+- **A mensagem vai cifrada no push** (formato na skill `app-protocol`), em vez de um aviso vazio: a
+  [documentação](https://firebase.google.com/docs/cloud-messaging/android-message-priority) recomenda mostrar a notificação
+  logo em `onMessageReceived`, sem ir à rede antes.
+- FCM pela API HTTP v1, chamada direto (`server/src/push.ts`), sem firebase-admin.
+- O endereço do aparelho é o Firebase Installation ID (`onRegistered`, com `firebase_messaging_installation_id_enabled` no
+  manifesto). O `getToken`/`onNewToken` antigo foi descontinuado na versão 25.1; o lint ainda o pede, por isso o
+  `@SuppressLint`.
+- Sem permissão de notificar, o app manda `token: null` e a VM não manda push: push de alta prioridade que não aparece
+  rebaixa o app. A permissão é pedida uma vez, ao abrir o chat; depois, só nas configurações do Android.
+- A API [`android_v2`](https://firebase.google.com/docs/cloud-messaging/send/v2-api) ficou de fora: em dez/2026 é prévia, e o
+  SDK dela vem num zip, fora do repositório do Google.
+- `app/google-services.json` é o projeto Firebase da instalação, fora do git, com `chat.bot.app` e `chat.bot.app.dev`. Sem ele
+  o app compila, sem push; o `deploy/app.sh` exige.

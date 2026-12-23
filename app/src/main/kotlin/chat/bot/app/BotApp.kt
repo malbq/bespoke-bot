@@ -10,6 +10,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -45,8 +47,35 @@ class BotApp : Application() {
         settings.edit { putBoolean("show_usage", on) }
     }
 
+    /** Where Firebase reaches this app. It says so when it can, often with the app closed: kept for the next connection. */
+    private val pushAddress by lazy { MutableStateFlow(settings.getString("push_address", null)) }
+    private val canNotify by lazy { MutableStateFlow(canNotify(this)) }
+
+    fun pushAddress(address: String) {
+        settings.edit { putString("push_address", address) }
+        pushAddress.value = address
+    }
+
+    /** Looks again: the person allows or stops notifications outside the app too. */
+    fun refreshCanNotify() {
+        canNotify.value = canNotify(this)
+    }
+
+    /** True once: the person is asked about notifications a single time, and after that decides in Android's settings. */
+    fun mayAskToNotify(): Boolean {
+        if (canNotify(this) || settings.getBoolean("asked_to_notify", false)) return false
+        settings.edit { putBoolean("asked_to_notify", true) }
+        return true
+    }
+
+    fun openNotice(sealed: String): PushNotice =
+        openNotice(checkNotNull(readPairing()) { "not paired" }.server.publicKey, deviceKey(), sealed)
+
+    private fun deviceKey() = loadDeviceKey(File(filesDir, "device.key"), KeystoreSealer())
+
     override fun onCreate() {
         super.onCreate()
+        createChannel(this)
         val pairing = readPairing() ?: return
         if (pairing.person == null) pair(pairing) else _chat.value = open(pairing)
     }
@@ -72,7 +101,7 @@ class BotApp : Application() {
 
     private fun open(first: Pairing): Chat {
         var pairing = first
-        val key = loadDeviceKey(File(filesDir, "device.key"), KeystoreSealer())
+        val key = deviceKey()
         val store = ChatStore(File(filesDir, "chat"))
         val connection = Connection(
             pairing.server,
@@ -89,6 +118,12 @@ class BotApp : Application() {
                     writePairing(pairing)
                 }
             }
+        }
+        // On every connection, and when it changes: the VM pushes nothing to who would not see it.
+        scope.launch {
+            combine(connection.state, pushAddress, canNotify) { state, address, can ->
+                if (state is ConnectionState.Online) ClientMessage.Push(address.takeIf { can }) else null
+            }.distinctUntilChanged().collect { if (it != null) connection.send(it) }
         }
         // Created before the connection starts, so it hears what the VM says right after the handshake.
         return Chat(store, connection, scope) { pairing.person.orEmpty() }

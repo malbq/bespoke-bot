@@ -48,9 +48,10 @@ para arquivo versionado nem para mensagem de commit. O Claude Code só o lê por
   - `src/cli.ts`: o CLI `bot`, processo separado, rodado na mão.
   - `src/core.ts`: núcleo pi-durable.
   - `src/reminders.ts` e `src/instructions.ts`: lembretes; instruções do grupo, no prompt.
-  - `src/gateway.ts` e `src/noise.ts`: protocolo do app.
+  - `src/gateway.ts` e `src/noise.ts`: protocolo do app; `src/push.ts`: notificações, pelo Firebase.
   - `src/chatlog.ts`, `src/db.ts` e `src/memory/`: log, banco e memória.
   - `src/services.ts` e `src/service-login.ts`: serviços de fora, com o cofre dos segredos (`bot service`); login pelo navegador.
+  - `src/backup.ts` e `src/download.ts`: backup cifrado (`bot backup`); link para baixar o app (`bot app`).
   - `src/obs.ts` e `src/stats.ts`: medidas (tabelas `obs_*`) e o `bot stats`.
 - `app/`: o app Android, em Kotlin com Compose. Usa o mesmo protocolo e os mesmos vetores de teste.
 - `deploy/`: unidade do systemd, comando `bot`, deploy e teste com o modelo real.

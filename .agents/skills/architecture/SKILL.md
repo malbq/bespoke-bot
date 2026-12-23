@@ -32,7 +32,7 @@ Caminho de uma mensagem:
 
 1. O app manda a mensagem pela sessão Noise. O gateway decifra e sabe quem escreveu pela chave do aparelho.
 2. O gateway grava a mensagem no log com um `seq` e a manda aos outros aparelhos: pelo WebSocket, para quem está
-   online; por push do FCM, para quem está offline, e o app então conecta e busca o que falta.
+   online; por push do FCM, cifrado, para quem está offline; o app busca o que falta quando a pessoa o abre.
 3. O núcleo recebe a mensagem com `submit`, tendo o id da mensagem como `requestId`, para um reenvio não virar
    duplicata.
 4. Quando o contexto enche ou a conversa para por 30 minutos, o pi-durable chama o `beforeCompact`, e a memória troca as mensagens mais
@@ -200,7 +200,7 @@ gpt-6.3-astra e gpt-6-luna, têm 272K.
 | Acesso | SSH só pela VPN | Administração de qualquer lugar sem expor a VM |
 | Processo | Um serviço systemd com gateway e núcleo no mesmo processo, com reinício automático | O SQLite aceita um escritor só |
 | Segredos | Sem chave de API. Token do ChatGPT, credencial do FCM e chave Noise em arquivos legíveis só pelo usuário do serviço | Fora do código e do banco |
-| Backup | Diário, para fora da VM | O arquivo é a memória inteira do bot |
+| Backup | Diário, cifrado, no Dropbox (skill `vm-ops`) | O arquivo é a memória inteira do bot |
 
 ## Integrações (e-mail, arquivos, agenda)
 

@@ -6,6 +6,9 @@ import com.southernstorm.noise.protocol.HandshakeState
 /** The protocol the gateway speaks (server/src/noise.ts). */
 const val PROTOCOL_NAME = "Noise_IK_25519_ChaChaPoly_SHA256"
 
+/** What seals a push: one message, without a handshake, between keys that know each other. */
+private const val SEAL_NAME = "Noise_K_25519_ChaChaPoly_SHA256"
+
 /** Largest Noise message, and the gateway's WebSocket frame limit. */
 const val MAX_MESSAGE = 65535
 
@@ -66,5 +69,20 @@ class Transport(private val send: CipherState, private val receive: CipherState,
         val out = ByteArray(ciphertext.size)
         val n = receive.decryptWithAd(null, ciphertext, 0, out, 0, ciphertext.size)
         return out.copyOf(n)
+    }
+}
+
+/** Opens what the owner of [from] sealed for this device. Throws if it was not them, or not for us. */
+fun unseal(from: ByteArray, localPrivate: ByteArray, message: ByteArray, prologue: ByteArray = ByteArray(0)): ByteArray {
+    val hs = HandshakeState(SEAL_NAME, HandshakeState.RESPONDER)
+    try {
+        hs.localKeyPair.setPrivateKey(localPrivate, 0)
+        hs.remotePublicKey.setPublicKey(from, 0)
+        hs.setPrologue(prologue, 0, prologue.size)
+        hs.start()
+        val out = ByteArray(message.size)
+        return out.copyOf(hs.readMessage(message, 0, message.size, out, 0))
+    } finally {
+        hs.destroy()
     }
 }

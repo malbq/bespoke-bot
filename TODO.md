@@ -12,15 +12,10 @@ falta no app está no começo da skill `android-app`.
    texto e imagem: pedir a mudança ao pi-ai e, até sair, uma correção local pequena. Formato do Codex: conteúdo
    `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e 20 min). Conferir com o modelo real se a
    assinatura aceita. Depois, a mensagem no protocolo para o app.
-3. **Push (FCM).** Pedir ao dono o projeto Firebase e a credencial de service account; ligar o FCM na opção `push` do
-   gateway. Conteúdo: nenhum, ou a mensagem cifrada para a chave do aparelho; decidir testando as duas com o app
-   fechado.
-4. **Backup diário** para fora da VM (as cópias do deploy ficam no mesmo disco): escolher o destino e entre
-   `sqlite3 .backup` e snapshot da VM; ligar e testar uma restauração.
-5. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
+3. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
    o `AGENTS.md` e as skills melhoram o resultado de um agente de código (o que não melhora, sai). Gasta a assinatura:
    definir o tamanho antes.
-6. **Teste interno do Google Play.**
+4. **Teste interno do Google Play.**
 
 ## Sem decisão
 
@@ -44,6 +39,6 @@ falta no app está no começo da skill `android-app`.
 - Aviso quando algo vai mal (erros seguidos, login vencido, assinatura perto do limite), em vez de só no `bot stats`.
 - Compactar sem cota na assinatura corta os textos em vez de resumir, e isso não se refaz sozinho (visto em 2026-12-22,
   refazendo a memória). Na pausa, dá para adiar até a cota renovar.
-- Aparelhos conectados e entregas nas medidas.
+- Aparelhos conectados nas medidas.
 - Aviso de falha durável (hoje se perde se o processo reiniciar no meio).
 - Vetores de teste das mensagens do protocolo (JSON), usados pelo servidor e pelo app.

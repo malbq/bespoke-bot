@@ -7,6 +7,10 @@ type Config = {
 	dbPath: string;
 	credentialsPath: string;
 	keyPath: string;
+	/** The key of the Firebase service account, which sends the pushes; without the file there are none. */
+	fcmPath: string;
+	/** The app's installer, put there by `deploy/app.sh`. */
+	appPath: string;
 	/** The chat's copy of every file sent in it. */
 	chatFilesPath: string;
 	listen: { host: string; port: number };
@@ -37,6 +41,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		dbPath: join(data, "bot.sqlite"),
 		credentialsPath: join(data, "credentials.json"),
 		keyPath: join(data, "noise.key"),
+		fcmPath: join(data, "fcm.json"),
+		appPath: join(data, "app.apk"),
 		chatFilesPath: join(data, "chat-files"),
 		listen: { host, port: Number(port) },
 		model: modelRef(env.BOT_MODEL ?? "", "openai-codex/gpt-6.3-astra"),

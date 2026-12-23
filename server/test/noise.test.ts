@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { generateKeyPair, Initiator, keyPairFromPrivate, NoiseError, PROTOCOL_NAME, Responder } from "../src/noise.ts";
+import { generateKeyPair, Initiator, keyPairFromPrivate, NoiseError, PROTOCOL_NAME, Responder, seal, unseal } from "../src/noise.ts";
 
 // Vector from cacophony (vectors/cacophony.txt), filtered to this protocol.
 const { vectors } = JSON.parse(readFileSync(new URL("./fixtures/cacophony-ik-sha256.json", import.meta.url), "utf8"));
@@ -37,6 +37,20 @@ test("cacophony vector: Noise_IK_25519_ChaChaPoly_SHA256", () => {
 		assert.equal(c.toString("hex"), m.ciphertext, `transport message ${i}`);
 		assert.equal(to.receive.decrypt(Buffer.alloc(0), c).toString("hex"), m.payload);
 	});
+});
+
+test("cacophony vector: Noise_K_25519_ChaChaPoly_SHA256, the one message of a push", () => {
+	const [v] = JSON.parse(readFileSync(new URL("./fixtures/cacophony-k-sha256.json", import.meta.url), "utf8")).vectors;
+	const from = keyPairFromPrivate(hex(v.init_static));
+	const to = keyPairFromPrivate(hex(v.resp_static));
+	const [{ payload, ciphertext }] = v.messages;
+	const prologue = hex(v.init_prologue);
+	const sealed = seal(from, to.publicKey, hex(payload), { prologue, ephemeral: keyPairFromPrivate(hex(v.init_ephemeral)) });
+	assert.equal(sealed.toString("hex"), ciphertext);
+	assert.equal(unseal(from.publicKey, to, sealed, { prologue }).toString("hex"), payload);
+	// Someone else cannot read it, nor write one that seems to come from us.
+	assert.throws(() => unseal(from.publicKey, generateKeyPair(), sealed, { prologue }), NoiseError);
+	assert.throws(() => unseal(from.publicKey, to, seal(generateKeyPair(), to.publicKey, hex(payload))), NoiseError);
 });
 
 test("wrong responder key fails, tampering fails", () => {

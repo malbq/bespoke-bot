@@ -42,11 +42,12 @@ if sudo test -e /var/lib/bot/credentials.json && ! (cd / && sudo -u botd sh -c '
 	die "a avaliação não aprovou; a produção não foi tocada"
 fi
 
-sudo install -m 644 deploy/bot.service /etc/systemd/system/bot.service
+sudo install -m 644 deploy/bot.service deploy/bot-backup.service deploy/bot-backup.timer /etc/systemd/system/
 sudo install -m 755 deploy/bot /usr/local/bin/bot
 if sudo test -e /etc/bot/tunnel.token; then sudo install -m 644 deploy/bot-tunnel.service /etc/systemd/system/bot-tunnel.service; fi
 sudo systemctl daemon-reload
 sudo systemctl enable --quiet bot
+sudo systemctl enable --quiet --now bot-backup.timer
 
 # A copy of the database from before the new version touches it.
 if sudo test -e /var/lib/bot/bot.sqlite; then

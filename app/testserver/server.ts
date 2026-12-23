@@ -7,6 +7,7 @@
 //   { "cmd": "pair", "person": 1 }          → the same, for another device of person 1
 //   { "cmd": "reply", "texts": ["Oi."] }    → { "ok": true }   the bot's next answers
 //   { "cmd": "plan", "limits": {…} }        → { "ok": true }   the subscription's usage (PlanLimits), sent as `plan`
+// With the path of a Firebase service account's key as its argument, the pushes really go out, to a phone.
 // The link points at ws://127.0.0.1:<port>; on a phone, `adb reverse tcp:<port> tcp:<port>` brings it there.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import { openDb } from "../../server/src/db.ts";
 import { Gateway } from "../../server/src/gateway.ts";
 import { generateKeyPair } from "../../server/src/noise.ts";
 import { pairingLink } from "../../server/src/pairing.ts";
+import { loadPush } from "../../server/src/push.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "bot-app-test-"));
 const db = await openDb(join(dir, "bot.sqlite"));
@@ -36,7 +38,15 @@ const core = await Core.open({
 	chatFiles: join(dir, "files"),
 });
 const key = generateKeyPair();
-const gateway = await Gateway.start({ core, chatlog, key, port: 0, push: () => {}, limits: { ackMs: 200 } });
+const push = loadPush(process.argv[2] ?? "", { key, chatlog, obs: core.obs, report: console.error });
+const gateway = await Gateway.start({
+	core,
+	chatlog,
+	key,
+	port: 0,
+	push: (message, devices) => void push?.send(message, devices),
+	limits: { ackMs: 200 },
+});
 
 const out = (value: object) => process.stdout.write(`${JSON.stringify(value)}\n`);
 out({ port: gateway.port, key: key.publicKey.toString("hex") });

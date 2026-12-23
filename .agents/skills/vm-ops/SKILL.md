@@ -52,6 +52,10 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   - `pair [pessoa]`: QR Code de pareamento (formato na skill `app-protocol`), com um código de 8 dígitos válido por
     10 min. Sem argumento, para alguém novo; com nome ou id, para outro aparelho da pessoa. Desenha o QR com o
     `qrencode` (apt) e precisa de `BOT_PUBLIC_URL`; sem eles, mostra o link ou só o código;
+  - `app`: QR Code para baixar o app, para quem ainda não o tem (`src/download.ts`). O link vale 1 hora e traz a própria
+    prova, feita da chave da VM; o gateway serve só ele, no mesmo endereço do WebSocket. O app chega lá pelo
+    `deploy/app.sh`, que confere e compila;
+  - `backup`: abaixo, em "Backup";
   - `devices`: pessoas, com id e nome, e os aparelhos de cada uma;
   - `revoke <id>`: o gateway derruba a conexão no próximo ping;
   - `stats [dias]`: medidas dos últimos dias (padrão 7); ver "Observabilidade" na skill `backend-core`;
@@ -61,7 +65,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 
 | Variável | Padrão |
 | --- | --- |
-| `BOT_DATA` | /var/lib/bot (pasta de `bot.sqlite`, `credentials.json` e `noise.key`) |
+| `BOT_DATA` | /var/lib/bot (pasta de `bot.sqlite`, `credentials.json`, `noise.key` e `fcm.json`) |
 | `BOT_LISTEN` | 127.0.0.1:8787 |
 | `BOT_MODEL` | openai-codex/gpt-6.3-astra; a avaliação e o `live-test` usam sempre o gpt-6-luna (`TEST_MODEL`) |
 | `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6.2-sol |
@@ -122,12 +126,27 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
   - `deploy/eval.sh` avalia o código local, com as mesmas regras, para experimentar um prompt antes do deploy.
 - **Administrar:** `bot <comando>`, de qualquer pasta, age sobre a produção.
 - **Logs e estado:** `journalctl -u bot`, `systemctl status bot`.
+- **Notificações:** a chave da conta de serviço do Firebase fica em `/var/lib/bot/fcm.json` (0600, do `botd`), lida na partida.
+  Trocar: gerar outra no console do Firebase (Configurações do projeto, Contas de serviço), instalar no lugar, reiniciar o
+  `bot` e apagar a antiga no console. Por isso ela não entra no backup. O `bot stats` conta os envios e o que houve com eles.
 - **Medidas:** `bot stats [dias]`. Para outras perguntas, consulte as tabelas `obs_*` com o `sqlite3` em modo só
   leitura: `sudo sqlite3 -readonly /var/lib/bot/bot.sqlite`.
 - **Mudar configuração** (modelo e nível de raciocínio inclusive; o app não muda isso): editar `/etc/bot/bot.env` e `sudo systemctl restart bot`.
 - **Login do ChatGPT:** rode `bot login` em segundo plano e mande ao dono do projeto o endereço e o código que ele mostra.
 
-Falta o backup diário para fora da VM; as cópias do deploy ficam no mesmo disco. Ver `TODO.md`.
+## Backup
+
+- Todo dia, pelo `bot-backup.timer`, `bot backup` guarda no Dropbox (`Backup do bot`) um arquivo cifrado com o banco, a
+  chave Noise e a de assinatura do app (`src/backup.ts`). Ficam 14 dias. Os anexos do chat vão uma vez cada, em `anexos/`.
+- Cifrado com o `age` (apt) para uma chave que só o dono tem: `bot backup key` a mostra uma vez, e ele a guarda. A VM fica
+  com a parte pública (`backup.pub`): escreve, mas não lê. Sem ela, o timer não faz nada.
+- O bot não apaga os backups, embora mexa no resto do Dropbox: a pasta é do `botd`, e o grupo só lê.
+- Os logins dos serviços e o do ChatGPT ficam de fora: os tokens se renovam, e uma cópia velha não serve. Depois de
+  restaurar, refaça-os.
+- Cada backup, ou a falha dele, aparece no `bot stats`.
+- Restaurar, com o serviço parado: `age -d -i chave.txt bot-<dia>.tar.gz.age | tar -xz`; ponha `bot.sqlite`, `noise.key` e
+  `app.keystore` em `/var/lib/bot`, do `botd` e com 0600. O `app.keystore` é o `~/.android/debug.keystore` de quem
+  compila o app. Cada anexo volta para `chat-files/<id>/<nome>`, com o nome que está em `chat_files`.
 
 ## Endereço público (Cloudflare Tunnel)
 

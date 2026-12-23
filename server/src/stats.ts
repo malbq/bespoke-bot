@@ -1,7 +1,7 @@
 // The text of `bot stats`: what the obs_ tables say about the last days.
 import type { Db } from "./db.ts";
 import { INSTRUCTIONS_CHARS, Instructions } from "./instructions.ts";
-import { lastLimits } from "./obs.ts";
+import { lastLimits, type PushOutcome } from "./obs.ts";
 import { formatTime } from "./time.ts";
 
 const int = (n: number) => Math.round(n).toLocaleString("pt-BR");
@@ -144,6 +144,16 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 				),
 	);
 
+	const pushes = await db.all<{ detail: string; n: number }>(
+		"SELECT detail, COUNT(*) AS n FROM obs_events WHERE ts >= ? AND kind = 'push' GROUP BY detail ORDER BY n DESC",
+		since,
+	);
+	const became: Record<PushOutcome, string> = { sent: "entregues ao Google", off: "sem notificação no aparelho", failed: "falharam" };
+	section(
+		"Notificações, por aparelho",
+		pushes.length === 0 ? "  nenhuma" : `  ${pushes.map((p) => `${int(p.n)} ${became[p.detail as PushOutcome] ?? p.detail}`).join("; ")}`,
+	);
+
 	// In the prompt of every request, so worth watching as it grows.
 	const instructions = await new Instructions(db).current();
 	section("Instruções do grupo, no prompt", `  ${int(instructions?.text.length ?? 0)} de ${int(INSTRUCTIONS_CHARS)} caracteres`);
@@ -159,11 +169,12 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 	}
 
 	const events = await db.all<{ ts: number; kind: string; detail: string }>(
-		"SELECT ts, kind, detail FROM obs_events WHERE ts >= ? AND kind IN ('start', 'error') ORDER BY id DESC",
+		"SELECT ts, kind, detail FROM obs_events WHERE ts >= ? AND kind IN ('start', 'backup', 'error') ORDER BY id DESC",
 		since,
 	);
 	for (const [kind, title] of [
 		["error", "Erros"],
+		["backup", "Backups"],
 		["start", "Partidas do serviço"],
 	] as const) {
 		const rows = events.filter((e) => e.kind === kind);

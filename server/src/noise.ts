@@ -1,5 +1,6 @@
-// Noise_IK_25519_ChaChaPoly_SHA256 (Noise rev. 34), with node:crypto only.
-// The app uses noise-java with the same protocol name; test/noise.test.ts checks this file against cacophony vectors.
+// Noise_IK_25519_ChaChaPoly_SHA256 for the connection and Noise_K_25519_ChaChaPoly_SHA256 for a push (Noise rev. 34),
+// with node:crypto only. The app uses noise-java with the same protocol names; test/noise.test.ts checks this file
+// against cacophony vectors.
 import {
 	createCipheriv,
 	createDecipheriv,
@@ -12,6 +13,7 @@ import {
 } from "node:crypto";
 
 export const PROTOCOL_NAME = "Noise_IK_25519_ChaChaPoly_SHA256";
+const SEAL_NAME = "Noise_K_25519_ChaChaPoly_SHA256";
 const DHLEN = 32;
 const HASHLEN = 32;
 const TAGLEN = 16;
@@ -104,8 +106,8 @@ class SymmetricState {
 	ck: Buffer;
 	h: Buffer;
 	cipher = new CipherState();
-	constructor() {
-		const name = Buffer.from(PROTOCOL_NAME);
+	constructor(protocol: string) {
+		const name = Buffer.from(protocol);
 		this.h = name.length <= HASHLEN ? Buffer.concat([name, Buffer.alloc(HASHLEN - name.length)]) : sha256(name);
 		this.ck = Buffer.from(this.h);
 	}
@@ -148,7 +150,7 @@ type Options = { prologue?: Buffer; ephemeral?: KeyPair };
 
 /** IK initiator (the app): knows the responder's static key in advance. */
 export class Initiator {
-	#ss = new SymmetricState();
+	#ss = new SymmetricState(PROTOCOL_NAME);
 	#s: KeyPair;
 	#rs: Buffer;
 	#e: KeyPair;
@@ -189,7 +191,7 @@ export class Initiator {
 
 /** IK responder (the VM). */
 export class Responder {
-	#ss = new SymmetricState();
+	#ss = new SymmetricState(PROTOCOL_NAME);
 	#s: KeyPair;
 	#e: KeyPair;
 	#re: Buffer | undefined;
@@ -225,4 +227,31 @@ export class Responder {
 		const [c1, c2] = ss.split();
 		return { message, transport: { send: c2, receive: c1, handshakeHash: ss.h, remoteStatic: this.#rs } };
 	}
+}
+
+/** One message without a handshake, from `from` to the owner of `to`: only they read it, and they know who wrote it. */
+export function seal(from: KeyPair, to: Buffer, payload: Buffer, options: Options = {}): Buffer {
+	const ss = new SymmetricState(SEAL_NAME);
+	const e = options.ephemeral ?? generateKeyPair();
+	ss.mixHash(options.prologue ?? Buffer.alloc(0));
+	ss.mixHash(from.publicKey);
+	ss.mixHash(to);
+	ss.mixHash(e.publicKey);
+	ss.mixKey(dh(e, to));
+	ss.mixKey(dh(from, to));
+	return Buffer.concat([e.publicKey, ss.encryptAndHash(payload)]);
+}
+
+/** Opens what `from` sealed for `to`. */
+export function unseal(from: Buffer, to: KeyPair, message: Buffer, options: Options = {}): Buffer {
+	if (message.length < DHLEN + TAGLEN) throw new NoiseError("message too short");
+	const ss = new SymmetricState(SEAL_NAME);
+	const e = message.subarray(0, DHLEN);
+	ss.mixHash(options.prologue ?? Buffer.alloc(0));
+	ss.mixHash(from);
+	ss.mixHash(to.publicKey);
+	ss.mixHash(e);
+	ss.mixKey(dh(to, e));
+	ss.mixKey(dh(to, from));
+	return ss.decryptAndHash(message.subarray(DHLEN));
 }

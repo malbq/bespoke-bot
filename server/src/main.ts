@@ -7,6 +7,7 @@ import { openDb } from "./db.ts";
 import { Gateway } from "./gateway.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
+import { loadPush } from "./push.ts";
 import { Services } from "./services.ts";
 
 const config = loadConfig();
@@ -37,16 +38,21 @@ core = await Core.open({
 	services: new Services(new FileCredentialStore(config.credentialsPath)),
 	report: log,
 });
+const report = (message: string, error?: unknown) => {
+	log(message, error);
+	void core?.obs.event("error", `${message} ${error instanceof Error ? error.message : (error ?? "")}`.trim());
+};
+const push = loadPush(config.fcmPath, { key, chatlog, obs: core.obs, report });
+if (push === undefined) log(`no ${config.fcmPath}: no notifications`);
 const gateway = await Gateway.start({
 	core,
 	chatlog,
 	key,
 	host: config.listen.host,
 	port: config.listen.port,
-	report: (message, error) => {
-		log(message, error);
-		void core?.obs.event("error", `${message} ${error instanceof Error ? error.message : (error ?? "")}`.trim());
-	},
+	app: config.appPath,
+	...(push ? { push: (message, devices) => void push.send(message, devices) } : {}),
+	report,
 });
 await core.recover();
 log(`bot up on ${config.listen.host}:${gateway.port}, model ${config.model.provider}/${config.model.modelId}`);

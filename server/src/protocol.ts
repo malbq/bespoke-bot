@@ -33,6 +33,7 @@ export type ClientMessage =
 	| { type: "instructions"; version: number; text: string }
 	/** Changes the person's name; everyone gets the new `people`. The error `name`: invalid or someone else's. */
 	| { type: "name"; name: string }
+	/** Where a push reaches this device: its Firebase Installation ID, or null while the person has notifications off. */
 	| { type: "push"; token: string | null };
 
 export type ServerMessage =
@@ -62,3 +63,8 @@ export type ServerMessage =
 type FileInfo = { id: string; name: string; mime: string; size: number };
 
 type PlanWindow = { minutes: number; percent: number; resetAt: Instant };
+
+/** What a push carries, sealed for the device (Noise K) and in base64, in the field `m` of the FCM message: enough for
+ * the notification. The message itself comes by `sync` when the app opens. `text` is cut, and has the files' names when
+ * the message has no text. */
+export type PushNotice = { seq: number; author: string; text: string };

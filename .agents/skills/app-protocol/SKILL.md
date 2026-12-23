@@ -88,7 +88,8 @@ App → VM:
   versão do bot (`person: "bot"`); é assim que o app sabe que o bot juntou. Só se o modelo falhar vem `conflict`, e o
   app mostra a atual antes de a pessoa salvar de novo.
 - `name { name }`: troca o nome da pessoa; todos recebem o `people` novo.
-- `push { token }`: token do FCM do aparelho.
+- `push { token }`: onde o push alcança o aparelho, o Firebase Installation ID (FID); `null` com as notificações desligadas.
+  O app manda em toda conexão e quando muda.
 
 VM → app:
 
@@ -163,5 +164,12 @@ Códigos: 4000 handshake expirou, 4001 recusado ou revogado, 4002 frame não bin
 ## Push
 
 `Gateway.start({ push })` recebe `push(message, aparelhos)` com os aparelhos que a mensagem não alcançou: na hora, os sem
-conexão; depois de `ackMs` (10 s), os conectados que não confirmaram. O porquê está na skill `android-app`. Falta o FCM,
-que depende de credenciais do Firebase.
+conexão; depois de `ackMs` (10 s), os conectados que não confirmaram. O porquê está na skill `android-app`.
+
+`src/push.ts` manda pelo FCM (API HTTP v1): `{ message: { fid, data: { m }, android: { priority: "HIGH" } } }`. `m` é o
+aviso `{ seq, author, text }` em JSON, cifrado para a chave do aparelho e em base64. `author` é o nome da pessoa, ou `bot`;
+`text` vai cortado em 450 caracteres (cabe nos 4 KB do FCM em qualquer escrita) e, sem texto, traz os nomes dos anexos.
+
+A cifra é `Noise_K_25519_ChaChaPoly_SHA256`, o padrão do Noise para uma mensagem só entre chaves que já se conhecem: o
+Google não lê, e o app só abre o que veio da VM dele. Vetor do cacophony nos dois lados. Um push repetido ou guardado por
+alguém não engana: o app ignora um `seq` que já tem.

@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // The `bot` command, for the person who runs the VM. It opens the same files as the service, never the Harness.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
+import { backup, createBackupKey, hasBackupKey } from "./backup.ts";
 import { ChatLog } from "./chatlog.ts";
 import { loadConfig } from "./config.ts";
 import { FileCredentialStore } from "./credentials.ts";
 import { openDb } from "./db.ts";
+import { downloadLink } from "./download.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
+import { Obs } from "./obs.ts";
 import { pairingLink } from "./pairing.ts";
 import { findLogin, isPrivate, signInByBrowser, signInByCode } from "./service-login.ts";
 import { type Service, Services, serverTools } from "./services.ts";
@@ -26,9 +30,12 @@ const USAGE = `uso: bot <comando>
   service remove <nome>       desliga o serviço e apaga o token
   pair [pessoa]      mostra o QR Code de pareamento, que vale 10 minutos e uma vez: para alguém novo, que escreve o
                      nome no app, ou para outro aparelho da pessoa (nome ou id)
+  app                mostra o QR Code para baixar o app, que vale 1 hora
   devices            lista as pessoas e os aparelhos pareados
   revoke <id>        revoga um aparelho
   stats [dias]       mostra uso, custo, cache, tempos, compactações e erros (padrão: 7 dias)
+  backup             guarda no Dropbox uma cópia cifrada do banco, das chaves e dos anexos (roda todo dia)
+  backup key         cria a chave do backup e mostra a parte secreta uma vez, para você guardar
   help               mostra esta ajuda`;
 
 const config = loadConfig();
@@ -153,6 +160,11 @@ async function service([action, name = "", ...rest]: string[]) {
 		console.log(`${names.includes(t.name) ? "✓" : " "} ${t.name}  ${t.readOnly ? "[só leitura] " : ""}${t.description?.split("\n")[0]}`);
 }
 
+function showQr(link: string) {
+	const qr = spawnSync("qrencode", ["-t", "ANSIUTF8", "-m", "2", link], { encoding: "utf8" });
+	console.log(qr.status === 0 ? qr.stdout : "(sem o qrencode, não há QR Code: apt install qrencode)");
+}
+
 const when = (ts: number | null) => (ts === null ? "-" : formatTime(ts));
 
 switch (command) {
@@ -201,12 +213,42 @@ switch (command) {
 		if (config.publicUrl === undefined) console.log("(sem BOT_PUBLIC_URL, não há QR Code; o código serve ao npm run chat)");
 		else {
 			const link = pairingLink(config.publicUrl, loadKey(config.keyPath, true).publicKey, code);
-			const qr = spawnSync("qrencode", ["-t", "ANSIUTF8", "-m", "2", link], { encoding: "utf8" });
-			if (qr.status !== 0) console.log("(sem o qrencode, não há QR Code: apt install qrencode)");
-			else console.log(qr.stdout);
+			showQr(link);
 			console.log(`Link, para colar no app: ${link}`);
 		}
 		console.log(`Código: ${code}. Vale 10 minutos, uma vez.`);
+		break;
+	}
+	case "app": {
+		if (config.publicUrl === undefined) throw new Error("falta BOT_PUBLIC_URL, o endereço de onde baixar");
+		if (!existsSync(config.appPath)) throw new Error("falta o app; na VM, rode deploy/app.sh");
+		const link = downloadLink(config.publicUrl, loadKey(config.keyPath, true));
+		showQr(link);
+		console.log(`Aponte a câmera do celular, ou abra nele: ${link}`);
+		console.log("Vale 1 hora. O Android pede para permitir a instalação pelo navegador. Depois, pareie com bot pair.");
+		break;
+	}
+	case "backup": {
+		if (args[0] === "key") {
+			const secret = await createBackupKey(config);
+			console.log(`Chave do backup, mostrada só agora. Guarde no seu gerenciador de senhas:\n\n${secret}\n`);
+			console.log("Sem ela, ninguém abre os backups, nem esta VM.");
+			break;
+		}
+		if (!(await hasBackupKey(config))) throw new Error("falta a chave: rode bot backup key");
+		const db = await openDb(config.dbPath);
+		const obs = new Obs(db, console.error);
+		try {
+			const done = await backup(db, config);
+			await obs.event("backup", done);
+			console.log(`Guardado: ${done}.`);
+		} catch (error) {
+			await obs.event("error", `backup: ${error instanceof Error ? error.message : error}`);
+			throw error;
+		} finally {
+			obs.close();
+			await db.close();
+		}
 		break;
 	}
 	case "devices":

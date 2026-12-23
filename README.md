@@ -28,7 +28,7 @@ flowchart TB
     sqlite[("SQLite<br/>transcript, log do chat, memória")]
   end
   app <-->|WebSocket com Noise| tunnel <--> gateway
-  gateway -->|só para quem não confirmou| fcm -->|aviso de mensagem nova| app
+  gateway -->|só para quem não confirmou| fcm -->|a mensagem, cifrada| app
   gateway <--> nucleo <--> memoria
   gateway <--> sqlite
   nucleo <--> sqlite
@@ -95,7 +95,8 @@ O chat é um só, com todas as pessoas. Duas coisas ficam fora da conversa, em t
 - Linux com Node.js 24 (no mínimo 22.19). O TypeScript roda direto, sem build.
 - Uma assinatura do ChatGPT. O modelo é acessado pelo login da conta, com o provider `openai-codex` do
   [pi-ai](https://www.npmjs.com/package/@earendil-works/pi-ai); não há chave de API.
-- Para acesso de fora: um Cloudflare Tunnel (`cloudflared`). Para push: um projeto Firebase.
+- Para acesso de fora: um Cloudflare Tunnel (`cloudflared`). Para notificações: um projeto Firebase, com
+  a chave da conta de serviço em `fcm.json`, na pasta de dados, e o `google-services.json` em `app/`.
 
 ## Rodando
 
@@ -131,7 +132,9 @@ Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas vari�
 | `bot service about <nome> '<texto>'` | Troca a descrição do serviço, que o bot lê em toda resposta |
 | `bot service remove <nome>` | Desliga o serviço e apaga o token |
 | `bot pair [pessoa]` | Mostra o QR Code de pareamento (uso único, 10 minutos): para alguém novo, ou para outro aparelho da pessoa |
+| `bot app` | Mostra o QR Code para baixar o app, que vale 1 hora (o app vai para o servidor pelo `deploy/app.sh`) |
 | `bot devices` / `bot revoke <id>` | Lista as pessoas e os aparelhos, ou revoga um aparelho |
+| `bot backup key` / `bot backup` | Cria a chave do backup, ou guarda uma cópia cifrada na pasta de arquivos (o serviço faz isso todo dia) |
 | `bot stats [dias]` | Uso e qualidade nos últimos dias (padrão: 7) |
 
 Enquanto o app não existe, dá para conversar pelo terminal, com o serviço rodando: gere um código com `bot pair`
@@ -147,8 +150,9 @@ server/
   src/reminders.ts   lembretes; src/instructions.ts cuida das instruções do grupo
   src/memory/        memória em árvore de resumos
   src/gateway.ts     WebSocket + Noise, sync, push
+  src/push.ts        notificações pelo Firebase
   src/protocol.ts    mensagens entre app e servidor
-  src/noise.ts       Noise_IK_25519_ChaChaPoly_SHA256 com node:crypto
+  src/noise.ts       Noise_IK_25519_ChaChaPoly_SHA256 (e K, no push) com node:crypto
   src/obs.ts         medidas; src/stats.ts monta o resumo do bot stats
   src/chatlog.ts     log, pessoas, aparelhos, pareamento
   scripts/chat.ts    cliente de chat no terminal, para testes

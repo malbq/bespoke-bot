@@ -1,6 +1,6 @@
 // The gateway with a real WebSocket client speaking Noise IK, over a core on the faux provider.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -12,6 +12,7 @@ import { WebSocket } from "ws";
 import { ChatLog } from "../src/chatlog.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
+import { downloadLink } from "../src/download.ts";
 import { Gateway } from "../src/gateway.ts";
 import { generateKeyPair, Initiator, type KeyPair, type Transport } from "../src/noise.ts";
 import { pairingLink } from "../src/pairing.ts";
@@ -115,6 +116,7 @@ describe("gateway", () => {
 			chatlog,
 			key: server,
 			port: 0,
+			app: join(dir, "app.apk"),
 			push: (message, devices) => pushed.push({ text: message.text, devices: devices.map((d) => d.id) }),
 			limits: { burst: 40, ackMs: 200 },
 		});
@@ -148,6 +150,20 @@ describe("gateway", () => {
 		assert.deepEqual(Buffer.from(link.searchParams.get("key")!, "base64url"), server.publicKey);
 		assert.doesNotMatch(link.searchParams.get("key")!, /[=+/]/);
 		assert.equal(link.searchParams.get("code"), "12345678");
+	});
+
+	it("gives the installer only to who has a link that still works", async () => {
+		await writeFile(join(dir, "app.apk"), "instalador");
+		const at = (link: string) => fetch(link.replace(/^https:/, "http:"));
+		const link = downloadLink(`wss://127.0.0.1:${gateway.port}`, server);
+		const good = await at(link);
+		assert.equal(good.headers.get("content-type"), "application/vnd.android.package-archive");
+		assert.equal(await good.text(), "instalador");
+		const old = downloadLink(`wss://127.0.0.1:${gateway.port}`, server, Date.now() - 3_600_001);
+		const other = downloadLink(`wss://127.0.0.1:${gateway.port}`, generateKeyPair());
+		const later = link.replace(/\/app\/(\d+)/, (_, until) => `/app/${Number(until) + 1}`);
+		for (const bad of [old, other, later, new URL("/", link).href, new URL("/app/", link).href])
+			assert.equal((await at(bad)).status, 404, bad);
 	});
 
 	it("refuses a client that does not know the server key", async () => {

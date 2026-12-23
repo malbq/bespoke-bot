@@ -56,6 +56,7 @@ sealed interface ClientMessage {
     @Serializable @SerialName("name")
     data class Name(val name: String) : ClientMessage
 
+    /** Where a push reaches this device: its Firebase Installation ID, or null with notifications off. */
     @Serializable @SerialName("push")
     data class Push(val token: String?) : ClientMessage
 }
@@ -108,6 +109,10 @@ sealed interface ServerMessage {
     @Serializable @SerialName("error")
     data class Error(val id: String? = null, val error: String) : ServerMessage
 }
+
+/** What a push carries, sealed for this device: enough for the notification. `author`: the name, or `bot`. */
+@Serializable
+data class PushNotice(val seq: Long, val author: String, val text: String)
 
 /** A file in a message: photo, audio or any other. */
 @Serializable

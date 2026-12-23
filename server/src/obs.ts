@@ -18,6 +18,9 @@ export type PlanLimits = {
 	longResetAt: number;
 };
 
+/** `off`: the device has nowhere to send to: notifications off, or an app that is gone. */
+export type PushOutcome = "sent" | "off" | "failed";
+
 type CompactionRow = {
 	ts: number;
 	reason: string;
@@ -112,8 +115,8 @@ export class Obs {
 		return this.#insert("obs_answers", { ts: message.ts, message: message.id, wait_ms: now - message.ts, outcome });
 	}
 
-	/** `start` (with the settings in use), `reminder` (with its delay) and `error`. */
-	event(kind: "start" | "reminder" | "error", detail: string) {
+	/** `start` (with the settings in use), `reminder` (with its delay), `backup`, `push` (what became of one) and `error`. */
+	event(kind: "start" | "reminder" | "backup" | "push" | "error", detail: string) {
 		return this.#insert("obs_events", { ts: Date.now(), kind, detail: detail.slice(0, 500) });
 	}
 
