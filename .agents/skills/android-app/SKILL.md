@@ -65,7 +65,7 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
 - Ícone: a casa de madeira com "ALBQ" sobre couro, do dono (`app/store/original.webp`). A moldura do original saiu, porque
   o Android recorta o ícone; o couro foi estendido para a casa e as letras caberem no círculo que todo launcher mostra
   (raio de 33 na grade de 108). A loja usa outra imagem, `app/store/icon.png` (512 por 512, sem cantos arredondados), que
-  vai pela API do Google Play. Notificação e ícones de uma cor usam só a casa, em vetor. A tela de abertura é a do Android 12 ou mais: o ícone sobre o `bg` da paleta, que se repete em
+  o dono põe no Play Console: a conta de serviço só lança versões de teste. Notificação e ícones de uma cor usam só a casa, em vetor. A tela de abertura é a do Android 12 ou mais: o ícone sobre o `bg` da paleta, que se repete em
   `res/values*/colors.xml` (mude junto com `Theme.kt`).
 
 Decisões de escopo:
