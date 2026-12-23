@@ -2,7 +2,7 @@
 Description=Daily backup of the bot
 
 [Timer]
-OnCalendar=*-*-* 07:17 UTC
+OnCalendar=*-*-* 05:17 UTC
 Persistent=yes
 
 [Install]

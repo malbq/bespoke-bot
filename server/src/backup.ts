@@ -3,7 +3,8 @@
 // read one, and neither can the bot, which reads the Dropbox. The services' logins stay out: they are renewed all the
 // time, so an old copy is worth nothing, and signing in again is easy.
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { loadConfig } from "./config.ts";
@@ -49,7 +50,9 @@ export async function backup(db: Db, paths: Paths, now = Date.now()): Promise<st
 	const seal = async (from: string, to: string) => {
 		const sealed = join(stage, "sealed.age");
 		await run("age", ["-R", recipient(paths), "-o", sealed, from]);
-		await copyFile(sealed, to);
+		// Written anew, to take the folder's group: `copyFile` would bring this one's, which the Dropbox client is not in.
+		await rm(to, { force: true });
+		await writeFile(to, createReadStream(sealed));
 		await chmod(to, 0o640);
 		await rm(sealed);
 	};

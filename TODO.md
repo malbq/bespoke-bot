@@ -15,7 +15,8 @@ falta no app está no começo da skill `android-app`.
 3. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
    o `AGENTS.md` e as skills melhoram o resultado de um agente de código (o que não melhora, sai). Gasta a assinatura:
    definir o tamanho antes.
-4. **Teste interno do Google Play.**
+4. **Teste interno do Google Play**, que também atualiza o app sozinho. Sem ele, a outra saída é o app baixar a versão nova
+   da VM e se instalar (Android 12 ou mais novo, sem perguntar depois da primeira vez).
 
 ## Sem decisão
 

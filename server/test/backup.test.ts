@@ -1,7 +1,7 @@
 // The backup, opened again with the owner's key: a copy nobody restored is not one.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, chown, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -14,6 +14,10 @@ it("opens again with the owner's key, and only with it", async () => {
 	const files = join(dir, "dropbox");
 	const paths = { dbPath: join(dir, "bot.sqlite"), keyPath: join(dir, "noise.key"), chatFilesPath: join(dir, "chat-files"), files };
 	await mkdir(files);
+	// As in production: the folder is of another group, the Dropbox client's, and what goes in it has to be too.
+	const group = process.getgroups?.().find((g) => g !== process.getgid?.()) ?? process.getgid?.() ?? 0;
+	await chown(files, -1, group);
+	await chmod(files, 0o2770);
 	await writeFile(paths.keyPath, "chave da VM");
 	const db = await openDb(paths.dbPath);
 	const chatlog = new ChatLog(db);
@@ -38,6 +42,10 @@ it("opens again with the owner's key, and only with it", async () => {
 	assert.deepEqual([kept.length, kept[0], kept.at(-1)], [14, "bot-2026-01-03.tar.gz.age", "bot-2026-01-16.tar.gz.age"]);
 	assert.deepEqual(await readdir(join(folder, "anexos")), ["enviado.age"]);
 	assert.equal((await stat(folder)).mode & 0o777, 0o750, "the group, where the bot's file tools are, only reads");
+	for (const file of [kept[0] ?? "", "anexos/enviado.age"]) {
+		const { gid, mode } = await stat(join(folder, file));
+		assert.deepEqual([gid, mode & 0o777], [group, 0o640], `${file}: the Dropbox client reads it through the group`);
+	}
 	assert.deepEqual(
 		(await readdir(dir)).filter((f) => f.startsWith("backup-")),
 		[],
