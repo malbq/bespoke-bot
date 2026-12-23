@@ -136,8 +136,10 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 
 ## Backup
 
-- Todo dia, pelo `bot-backup.timer`, `bot backup` guarda no Dropbox (`Backup do bot`) um arquivo cifrado com o banco, a
-  chave Noise e a de assinatura do app (`src/backup.ts`). Ficam 14 dias. Os anexos do chat vão uma vez cada, em `anexos/`.
+- Todo dia, pelo `bot-backup.timer`, `bot backup` guarda no Dropbox um arquivo só, `.bespoke-bot/data`, cifrado, com o banco,
+  a chave Noise, a de assinatura do app e os anexos do chat (`src/backup.ts`). Os nomes não dizem o que é, de propósito. Ele
+  substitui o do dia anterior; os de antes estão no histórico de versões do Dropbox (30 dias nos planos pessoais).
+- Vai inteiro todo dia, anexos também. Se eles pesarem (o `bot stats` mostra o tamanho), separe-os.
 - Cifrado com o `age` (apt) para uma chave que só o dono tem: `bot backup key` a mostra uma vez, e ele a guarda. A VM fica
   com a parte pública (`backup.pub`): escreve, mas não lê. Sem ela, o timer não faz nada.
 - O cliente do Dropbox só envia o que pode ler e escrever: sem isso, o `dropbox filestatus` diz `unsyncable`, e o status geral
@@ -146,9 +148,9 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 - Os logins dos serviços e o do ChatGPT ficam de fora: os tokens se renovam, e uma cópia velha não serve. Depois de
   restaurar, refaça-os.
 - Cada backup, ou a falha dele, aparece no `bot stats`.
-- Restaurar, com o serviço parado: `age -d -i chave.txt bot-<dia>.tar.gz.age | tar -xz`; ponha `bot.sqlite`, `noise.key` e
-  `app.keystore` em `/var/lib/bot`, do `botd` e com 0600. O `app.keystore` é o `~/.android/debug.keystore` de quem
-  compila o app. Cada anexo volta para `chat-files/<id>/<nome>`, com o nome que está em `chat_files`.
+- Restaurar, com o serviço parado: `age -d -i chave.txt data | tar -xz`; ponha `bot.sqlite`, `noise.key`, `app.keystore` e
+  `chat-files` em `/var/lib/bot`, do `botd`, com 0600 (`chat-files`: 0750 nas pastas e 0640 nos arquivos). O `app.keystore` é
+  o `~/.android/debug.keystore` de quem compila o app.
 
 ## Endereço público (Cloudflare Tunnel)
 

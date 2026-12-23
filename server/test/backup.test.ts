@@ -32,23 +32,20 @@ it("opens again with the owner's key, and only with it", async () => {
 	await assert.rejects(backup(db, paths), "without a key there is nothing to encrypt for");
 	const secret = await createBackupKey(paths);
 	await assert.rejects(createBackupKey(paths), /já existe/);
-	const day = Date.UTC(2026, 0, 1);
-	assert.match(await backup(db, paths, day), /1 anexos novos/);
-	for (let i = 1; i <= 15; i++) assert.match(await backup(db, paths, day + i * 86_400_000), /0 anexos novos/);
+	assert.match(await backup(db, paths), /1 anexos/);
+	await chatlog.append({ id: "m2", author: String(ana), text: "outro segredo", ts: 2 });
+	assert.match(await backup(db, paths), /1 anexos/);
 	await db.close();
 
-	const folder = join(files, "Backup do bot");
-	const kept = (await readdir(folder)).filter((f) => f.startsWith("bot-")).sort();
-	assert.deepEqual([kept.length, kept[0], kept.at(-1)], [14, "bot-2026-01-03.tar.gz.age", "bot-2026-01-16.tar.gz.age"]);
-	assert.deepEqual(await readdir(join(folder, "anexos")), ["enviado.age"]);
-	for (const [file, wanted] of [
-		["", 0o770],
-		["anexos", 0o770],
-		[kept[0] ?? "", 0o660],
-		["anexos/enviado.age", 0o660],
+	const folder = join(files, ".bespoke-bot");
+	const file = join(folder, "data");
+	assert.deepEqual([await readdir(files), await readdir(folder)], [[".bespoke-bot"], ["data"]], "one file, that tells nothing");
+	for (const [path, wanted] of [
+		[folder, 0o770],
+		[file, 0o660],
 	] as const) {
-		const { gid, mode } = await stat(join(folder, file));
-		assert.deepEqual([gid, mode & 0o777], [group, wanted], `${file}: the Dropbox client only sends what its group reads and writes`);
+		const { gid, mode } = await stat(path);
+		assert.deepEqual([gid, mode & 0o777], [group, wanted], `${path}: the Dropbox client only sends what its group reads and writes`);
 	}
 	assert.deepEqual(
 		(await readdir(dir)).filter((f) => f.startsWith("backup-")),
@@ -59,15 +56,20 @@ it("opens again with the owner's key, and only with it", async () => {
 	const identity = join(dir, "chave.txt");
 	const open = (path: string) => execFileSync("age", ["-d", "-i", identity, path], { stdio: ["ignore", "pipe", "ignore"] });
 	await writeFile(identity, execFileSync("age-keygen", { stdio: ["ignore", "pipe", "ignore"] }));
-	assert.throws(() => open(join(folder, kept[0] ?? "")));
+	assert.throws(() => open(file));
 	await writeFile(identity, secret);
-	assert.equal(open(join(folder, "anexos", "enviado.age")).toString(), "enviado");
 	const back = join(dir, "volta");
 	await mkdir(back);
-	execFileSync("tar", ["-xz", "-C", back], { input: open(join(folder, kept.at(-1) ?? "")) });
+	execFileSync("tar", ["-xz", "-C", back], { input: open(file) });
 	assert.equal(await readFile(join(back, "noise.key"), "utf8"), "chave da VM");
+	assert.equal(await readFile(join(back, "chat-files", "enviado", "foto.txt"), "utf8"), "enviado");
+	assert.deepEqual(await readdir(join(back, "chat-files")), ["enviado"]);
 	const restored = await openDb(join(back, "bot.sqlite"));
-	assert.equal((await restored.get<{ text: string }>("SELECT text FROM chat_messages"))?.text, "segredo da ana");
+	const texts = await restored.all<{ text: string }>("SELECT text FROM chat_messages ORDER BY seq");
+	assert.deepEqual(
+		texts.map((m) => m.text),
+		["segredo da ana", "outro segredo"],
+	);
 	await restored.close();
 	await rm(dir, { recursive: true, force: true });
 });
