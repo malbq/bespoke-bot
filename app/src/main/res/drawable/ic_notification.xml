@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher icon's speech bubble, in one color, with the dots cut out. -->
+<!-- The house of the icon (ic_launcher_monochrome), close up. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -7,10 +7,16 @@
     android:viewportHeight="54">
     <group
         android:translateX="-27"
-        android:translateY="-30">
+        android:translateY="-27">
         <path
             android:fillColor="#FFFFFFFF"
             android:fillType="evenOdd"
-            android:pathData="M38,34h32a8,8 0,0 1,8 8v20a8,8 0,0 1,-8 8h-18l-12,10v-10h-2a8,8 0,0 1,-8 -8v-20a8,8 0,0 1,8 -8zM40,52a4,4 0,1 0,8 0a4,4 0,1 0,-8 0M50,52a4,4 0,1 0,8 0a4,4 0,1 0,-8 0M60,52a4,4 0,1 0,8 0a4,4 0,1 0,-8 0" />
+            android:pathData="M37,56l17,-14l17,14v20h-34zM49,76v-15h10v15z" />
+        <path
+            android:pathData="M31,53l23,-19l23,19"
+            android:strokeWidth="5"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
     </group>
 </vector>

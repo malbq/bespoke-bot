@@ -6,7 +6,7 @@ description: Decisões sobre o app Android do chat (Kotlin nativo sem Expo, dist
 # App Android
 
 O app pareia pelo QR Code (ou pelo link dele, digitado ou colado), conversa no chat com anexos, guarda mensagens e
-arquivos no aparelho e tem a tela de configurações. O ícone é provisório.
+arquivos no aparelho e tem a tela de configurações.
 Ele fica neste mesmo repositório, na pasta `app/`, ao lado de `server/`: o protocolo e os vetores de teste do Noise são
 os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se confere num celular de verdade.
 
@@ -62,9 +62,10 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
 - O app se chama "Bespoke Bot", no celular e na loja; dentro do chat, o agente continua "Bot".
 - Sem backup nem transferência entre aparelhos (`allowBackup` e as regras em `res/xml/no_backup*.xml`): a chave do
   aparelho, cifrada pelo Keystore, não serve em outro aparelho.
-- Ícone provisório: vetor adaptativo cinza (um balão com três pontos), com versão monocromática. Para trocar, basta um
-  SVG com o símbolo na área central de 66 por 66 da grade de 108, de preferência de uma cor só; o fundo é a cor
-  `go` da paleta. A tela de abertura é a do Android 12 ou mais: o ícone sobre o `bg` da paleta, que se repete em
+- Ícone: a casa de madeira com "ALBQ" sobre couro, do dono (`app/store/original.webp`). A moldura do original saiu, porque
+  o Android recorta o ícone; o couro foi estendido para a casa e as letras caberem no círculo que todo launcher mostra
+  (raio de 33 na grade de 108). A loja usa outra imagem, `app/store/icon.png` (512 por 512, sem cantos arredondados), que
+  vai pela API do Google Play. Notificação e ícones de uma cor usam só a casa, em vetor. A tela de abertura é a do Android 12 ou mais: o ícone sobre o `bg` da paleta, que se repete em
   `res/values*/colors.xml` (mude junto com `Theme.kt`).
 
 Decisões de escopo:
