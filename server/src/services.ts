@@ -88,7 +88,7 @@ export class Services {
 	}
 
 	/** Changes only these parts, on what is saved now: a login may have been renewed meanwhile. Nothing if it was removed. */
-	async update(name: string, change: Partial<Pick<Service, "allow" | "login">>) {
+	async update(name: string, change: Partial<Pick<Service, "about" | "allow" | "login">>) {
 		await this.#store.modify(ID + name, async (current) => {
 			const service = fromCredential(name, current);
 			return service && toCredential({ ...service, ...change });

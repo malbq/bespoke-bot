@@ -43,7 +43,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   mão. Abre o mesmo SQLite, nunca o Harness. Comandos em inglês, saída em português:
   - `login`: login do ChatGPT por device code (provider `openai-codex`);
   - `logout`;
-  - `service add|list|tools|allow|remove`: os serviços de fora do bot, com o segredo de cada um (`src/services.ts`). O
+  - `service add|list|tools|allow|about|remove`: os serviços de fora do bot, com o segredo de cada um (`src/services.ts`). O
     `add` pergunta tudo no terminal, sem eco no segredo. Um MCP é conferido na hora, e a entrada antiga volta se a nova
     for recusada; uma API, só no primeiro uso. Se o MCP tem login por código, o token vazio mostra um endereço e um
     código para confirmar em qualquer aparelho. Vale na hora, sem reiniciar;

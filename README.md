@@ -128,6 +128,7 @@ Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas vari�
 | `bot service list` | Lista os serviços ligados, sem os tokens |
 | `bot service tools <nome>` | Lista o que o serviço oferece e o que está liberado para o bot |
 | `bot service allow <nome> <…>` | Troca o que está liberado: ferramentas (MCP) ou métodos HTTP (API) |
+| `bot service about <nome> '<texto>'` | Troca a descrição do serviço, que o bot lê em toda resposta |
 | `bot service remove <nome>` | Desliga o serviço e apaga o token |
 | `bot pair [pessoa]` | Mostra o QR Code de pareamento (uso único, 10 minutos): para alguém novo, ou para outro aparelho da pessoa |
 | `bot devices` / `bot revoke <id>` | Lista as pessoas e os aparelhos, ou revoga um aparelho |

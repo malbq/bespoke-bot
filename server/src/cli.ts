@@ -22,6 +22,7 @@ const USAGE = `uso: bot <comando>
   service list                lista os serviços ligados, sem os tokens
   service tools <nome>        lista o que o serviço oferece e o que está liberado para o bot
   service allow <nome> <…>    troca o que está liberado: ferramentas (MCP) ou métodos HTTP (API)
+  service about <nome> <texto>  troca a descrição do serviço, que o bot lê em toda resposta
   service remove <nome>       desliga o serviço e apaga o token
   pair [pessoa]      mostra o QR Code de pareamento, que vale 10 minutos e uma vez: para alguém novo, que escreve o
                      nome no app, ou para outro aparelho da pessoa (nome ou id)
@@ -72,9 +73,9 @@ async function service([action, name = "", ...rest]: string[]) {
 		for (const s of all) console.log(`${s.name}  ${s.kind}  ${s.url}\n    ${s.about}\n    liberado: ${s.allow.join(" ") || "nada"}`);
 		return;
 	}
-	if (!["add", "tools", "allow", "remove"].includes(action ?? "") || !/^[a-z0-9-]+$/.test(name))
+	if (!["add", "tools", "allow", "about", "remove"].includes(action ?? "") || !/^[a-z0-9-]+$/.test(name))
 		throw new Error(
-			"uso: bot service add|tools|allow|remove <nome>, ou bot service list; o nome só tem letras minúsculas, números e hífen",
+			"uso: bot service add|tools|allow|about|remove <nome>, ou bot service list; o nome só tem letras minúsculas, números e hífen",
 		);
 	const saved = await services.get(name);
 	if (action === "add") {
@@ -126,6 +127,13 @@ async function service([action, name = "", ...rest]: string[]) {
 	if (action === "remove") {
 		await services.remove(name);
 		console.log("Desligado, e o token foi apagado daqui. Cancele-o também no site do serviço.");
+		return;
+	}
+	if (action === "about") {
+		const about = rest.join(" ").trim();
+		if (about === "") throw new Error(`falta o texto: bot service about ${name} '<texto>'`);
+		await services.update(name, { about });
+		console.log("Trocada; vale já na próxima resposta.");
 		return;
 	}
 	const offered =

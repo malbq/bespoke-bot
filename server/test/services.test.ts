@@ -265,6 +265,8 @@ describe("services", () => {
 		const second = await bot("service add horas", ["outro-segredo"]);
 		assert.ok(!second.includes("outro-segredo"), second);
 		assert.deepEqual(await services.get("horas"), { ...saved, secret: "outro-segredo" });
+		await bot("service about horas 'horas de cada pessoa'", []);
+		assert.deepEqual(await services.get("horas"), { ...saved, about: "horas de cada pessoa", secret: "outro-segredo" });
 		assert.doesNotMatch(await bot("service list", []), /segredo/);
 		await bot("service remove horas", []);
 		assert.deepEqual(await services.all(), []);

@@ -215,6 +215,8 @@ uma API HTTP (`service_request`).
   serviço. Redirecionamento é erro, e o segredo é apagado da resposta se o serviço o repetir.
 - O que está liberado é conferido no código, não no prompt, porque qualquer pessoa do chat pode pedir qualquer coisa.
   Uma API começa só com `GET`; um MCP, só com as ferramentas que o servidor marca como de leitura.
+- A descrição de cada serviço é instrução para o bot e vai em toda resposta: diz quando usar o serviço e os enganos a
+  evitar, sem repetir o que as ferramentas já explicam (`bot service about`).
 - As ferramentas de um MCP não entram no prompt: o bot as lista na hora. O serviço não depende do servidor de fora para
   subir, e um servidor com muitas ferramentas não aumenta cada resposta.
 - Um MCP com OAuth entra por código (device flow, `src/service-login.ts`): a VM não tem navegador, e assim ninguém copia
