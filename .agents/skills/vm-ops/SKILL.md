@@ -53,8 +53,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
     10 min. Sem argumento, para alguém novo; com nome ou id, para outro aparelho da pessoa. Desenha o QR com o
     `qrencode` (apt) e precisa de `BOT_PUBLIC_URL`; sem eles, mostra o link ou só o código;
   - `app`: QR Code para baixar o app, para quem ainda não o tem (`src/download.ts`). O link vale 1 hora e traz a própria
-    prova, feita da chave da VM; o gateway serve só ele, no mesmo endereço do WebSocket. O app chega lá pelo
-    `deploy/app.sh`, que confere e compila;
+    prova, feita da chave da VM; o gateway serve só ele, no mesmo endereço do WebSocket. O
+    arquivo é o instalador antigo, de antes do Google Play; o comando sai quando a Play Store estiver conferida;
   - `backup`: abaixo, em "Backup";
   - `devices`: pessoas, com id e nome, e os aparelhos de cada uma;
   - `revoke <id>`: o gateway derruba a conexão no próximo ping;

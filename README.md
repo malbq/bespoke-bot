@@ -132,7 +132,7 @@ Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas vari�
 | `bot service about <nome> '<texto>'` | Troca a descrição do serviço, que o bot lê em toda resposta |
 | `bot service remove <nome>` | Desliga o serviço e apaga o token |
 | `bot pair [pessoa]` | Mostra o QR Code de pareamento (uso único, 10 minutos): para alguém novo, ou para outro aparelho da pessoa |
-| `bot app` | Mostra o QR Code para baixar o app, que vale 1 hora (o app vai para o servidor pelo `deploy/app.sh`) |
+| `bot app` | Mostra o QR Code para baixar o app, que vale 1 hora (o arquivo é `app.apk`, na pasta de dados) |
 | `bot devices` / `bot revoke <id>` | Lista as pessoas e os aparelhos, ou revoga um aparelho |
 | `bot backup key` / `bot backup` | Cria a chave do backup, ou guarda uma cópia cifrada na pasta de arquivos (o serviço faz isso todo dia) |
 | `bot stats [dias]` | Uso e qualidade nos últimos dias (padrão: 7) |
