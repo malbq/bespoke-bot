@@ -184,7 +184,10 @@ describe("gateway", () => {
 		const c = await Client.connect(gateway.port, ana, server.publicKey, { v: 1, pair: code, name: "  Ana  " });
 		assert.equal(c.hello.ok, true);
 		assert.equal(c.hello.person, await idOf("Ana"));
-		assert.deepEqual((await c.next((m) => m.type === "people")).people, [{ id: c.hello.person, name: "Ana" }]);
+		assert.deepEqual((await c.next((m) => m.type === "people")).people, [
+			{ id: c.hello.person, name: "Ana" },
+			{ id: "bot", name: "Bot" },
+		]);
 		// The code is spent: the next device cannot use it.
 		const again = await Client.connect(gateway.port, generateKeyPair(), server.publicKey, { v: 1, pair: code });
 		assert.equal(again.hello.error, "bad_code");
@@ -227,6 +230,7 @@ describe("gateway", () => {
 		const everyone = [
 			{ id: await idOf("Ana"), name: "Ana" },
 			{ id: await idOf("Bia"), name: "Bia" },
+			{ id: "bot", name: "Bot" },
 		];
 		// Ana learns that Bia joined.
 		assert.deepEqual((await a.next((m) => m.type === "people")).people, everyone);
@@ -395,11 +399,44 @@ describe("gateway", () => {
 		c.close();
 	});
 
+	it("lets anyone name the bot, for everyone, for the model and for the notifications", async () => {
+		const a = await Client.connect(gateway.port, ana, server.publicKey, { v: 1 });
+		const b = await Client.connect(gateway.port, bia, server.publicKey, { v: 1 });
+		const bot = async (c: Client) =>
+			((await c.next((m) => m.type === "people")).people as { id: string; name: string }[]).find((p) => p.id === "bot")?.name;
+		for (const c of [a, b]) assert.equal(await bot(c), "Bot");
+		// The model tells people apart by name: the bot's is not a person's, nor a person's the bot's.
+		for (const name of ["bia", " ", 7, "x".repeat(33)]) {
+			a.send({ type: "bot_name", name });
+			assert.equal((await a.next((m) => m.type === "error")).error, "bot_name");
+		}
+		a.send({ type: "bot_name", name: " Jarvis " });
+		for (const c of [a, b]) assert.equal(await bot(c), "Jarvis");
+		b.send({ type: "name", name: "jarvis" });
+		assert.equal((await b.next((m) => m.type === "error")).error, "name");
+		assert.equal(await chatlog.authorName("bot"), "Jarvis");
+		let prompt = "";
+		faux.setResponses([
+			(context) => {
+				prompt = JSON.stringify(context);
+				return fauxAssistantMessage("Jarvis, às ordens.");
+			},
+		]);
+		a.send({ type: "send", id: "j1", text: "qual é o seu nome?", at: AT });
+		await a.next((m) => m.type === "msg" && m.text === "Jarvis, às ordens.");
+		assert.match(prompt, /Você é Jarvis, o assistente/);
+		await core.harness.waitForIdle(BG);
+		a.send({ type: "bot_name", name: "Bot" });
+		for (const c of [a, b]) assert.equal(await bot(c), "Bot");
+		a.close();
+		b.close();
+	});
+
 	it("survives any message a paired device can send", async () => {
 		const open = await Gateway.start({ core, chatlog, key: server, port: 0, limits: { burst: 100_000 }, report: () => {} });
 		const c = await Client.connect(open.port, ana, server.publicKey, { v: 1 });
 		let round = 0;
-		const type = fc.constantFrom("ack", "sync", "instructions", "name", "push", "send", "upload", "download", "?", "__proto__");
+		const type = fc.constantFrom("ack", "sync", "instructions", "name", "bot_name", "push", "send", "upload", "download", "?", "__proto__");
 		const field = fc.oneof(fc.jsonValue(), fc.constantFrom("", -1, 2 ** 53));
 		// No valid `send` here: it would ask the bot for an answer.
 		const message = fc.record(

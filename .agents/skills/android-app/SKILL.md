@@ -74,22 +74,27 @@ Decisões de escopo:
 
 - Um chat só. O app não cria nem gerencia chats, e não muda modelo nem nível de raciocínio.
 - Telas: entrada, chat e uma tela de configurações.
-- Configurações numa tela só: o nome da pessoa (editável), as instruções do grupo (mensagem `instructions`), o resumo
+- Configurações numa tela só: o nome da pessoa e o do bot (editáveis), as instruções do grupo (mensagem `instructions`), o resumo
   do uso da assinatura (mensagem `plan`) e uma chave para mostrar esse uso no chat.
+- O nome do bot é o título do chat e aparece onde ele fala. Vem no `people`, com o id `bot`, e fica guardado: sem conexão também.
+- As configurações não mostram "Sem conexão" no topo (pedido do dono, 2026-12-24). Só um nome que não pôde ser salvo diz por quê.
 - Instruções do grupo: qualquer pessoa edita, e o bot também. A tela mostra quem escreveu por último e quando. Um
   conflito de versões não volta para a pessoa resolver: o bot junta as duas versões e o app só avisa que juntou. Só
   se o bot não conseguir juntar (`conflict`) a tela troca o texto pela versão atual e pede para salvar de novo.
 - Uso da assinatura: nas configurações, percentual e hora de renovação das janelas de 5 h e 7 dias, e de quando é a
   medida. Com a chave ligada, o chat mostra embaixo do campo de texto só duas barras finas e juntas, sem texto, em dois
   tons: a de 5 h em cima. A chave é do aparelho, não vai para a VM.
-- Anexos, como num app de mensagens: foto da câmera (atalho no campo de texto), galeria, arquivo, localização e áudio
+- Anexos, como num app de mensagens: foto da câmera (atalho no campo de texto), galeria, arquivo e áudio
   gravado (o microfone vira o botão de enviar quando há texto). O protocolo está na seção "Anexos" da skill `app-protocol`.
-  O clipe abre as quatro opções acima do campo.
+  O clipe abre as três opções numa gaveta (`ModalBottomSheet`) por cima da conversa, que não se mexe.
+  - Cancelar uma gravação nunca mostra erro. Enviar uma com menos de 1 s só diz que é curta demais.
   - Cada anexo vai na hora, numa mensagem só dele, sem legenda nem prévia. Até 25 MB.
   - A foto é tirada pelo app de câmera do aparelho, e a galeria e o arquivo usam os seletores do sistema: o app não
-    pede permissão de câmera nem de arquivos. Pede a do microfone e a da localização na hora do uso.
+    pede permissão de câmera nem de arquivos. Pede a do microfone na hora do uso.
+  - O áudio pausa e continua de onde parou, com a linha e o tempo andando. Gravar pausa o que toca. Um arquivo que
+    demora mais de 0,5 s para ser copiado avisa "Preparando o arquivo…".
   - Áudio em AAC num `.m4a` (64 kbps), um dos formatos que o modelo aceita.
-  - Localização vai como texto: coordenadas e um link do mapa.
+  - Sem localização: o dono tirou em 2026-12-24, por falta de uso. O app não pede essa permissão.
   - Fotos e áudios baixam sozinhos; outros arquivos, ao tocar. O que baixou fica no aparelho. Tocar num arquivo abre
     outro app com uma cópia com o nome original (o app mostra o nome que recebe).
 - Áudio vai direto ao gpt-6.3-astra, sem transcrição, e o grupo ouve o original no app. É o que o Codex faz: conteúdo
@@ -100,9 +105,14 @@ Decisões de escopo:
 - Visual com volume, mas contido: sombra e relevo leves em botões, balões e campos, sem textura no fundo, sem cards
   nem caixas em volta das seções, sem ícones decorativos e sem textos de instrução. Nada de Material plano. Tema claro
   e escuro seguindo o aparelho, sem opção no app.
-- Cores: creme no tema claro, com o fundo mais claro que os balões, e marrom no escuro; erro e alerta têm cor própria. A
-  paleta fica em `Theme.kt` e o dono do projeto a ajusta à mão. Texto com contraste de pelo menos 4,5:1; borda de campo,
+- Cores: creme no tema claro, com o fundo mais claro que os balões, e marrom no escuro. Esse tom é só para superfícies e
+  destaques (botões, ícones, barras): texto é preto no claro, branco no escuro, e cinza neutro no secundário. Erro e alerta
+  têm cor própria. A paleta fica em `Theme.kt` e o dono do projeto a ajusta à mão. Texto com contraste de pelo menos 4,5:1; borda de campo,
   botão e barra de uso, 3:1. Cantos de 4 dp em campos e botões; os balões seguem arredondados.
+- O campo de mensagem é uma cápsula que flutua sobre a conversa, com os botões dentro, no estilo do Grok (escolha do dono,
+  2026-12-24): nela e no que flutua no chat os cantos são redondos. A conversa passa por trás e some num degradê.
+- Aviso do que deu errado com um gesto da pessoa é um toast do app, acima do campo: não aumenta a caixa nem empurra nada. O
+  nativo do Android não deixa escolher o lugar e cobriria o campo.
 - Pessoa fala em balão, a própria à direita; o bot, em texto corrido na largura toda, sem balão. É a forma que diz quem é o
   bot, e a resposta longa ganha espaço. Sem foto nem inicial ao lado: a coluna tiraria largura do texto.
 - Mensagens da mesma pessoa em até 3 minutos dividem um nome e uma hora (`Rows.kt`). Texto de 16 sp; toque de 48 dp.
@@ -114,8 +124,9 @@ Decisões de escopo:
 - Anexo no balão tem 4 dp de margem dos quatro lados e canto de 8 dp, que acompanha o de 12 dp do balão. Só texto usa
   12 por 7 dp, porque a linha já traz espaço em cima e embaixo.
 - Poucas animações, e só para mostrar o que mudou: status surge e some (200 e 120 ms), mensagem nova surge enquanto as de
-  cima abrem espaço (as que acumularam aparecem todas de uma vez, sem animar), e as configurações deslizam por cima do chat, que fica parado (300 ms; 250 na volta). Nada de efeito
-  sem função. "Remover animações" do Android desliga todas, sem código nosso.
+  cima abrem espaço (as que acumularam aparecem todas de uma vez, sem animar), e as configurações deslizam por cima do chat, que fica parado (300 ms; 250 na volta). O campo e a
+  gravação trocam com fade, e a foto que chega surge sobre o cinza que guardava o lugar. Nada de efeito sem função: o
+  microfone vira "enviar" e "tocar" vira "pausar" sem animação, porque acontecem a toda hora. "Remover animações" do Android desliga todas, sem código nosso.
 - O chat continua montado por baixo das configurações: não perde o rascunho nem o ponto da leitura, e a volta não o desenha
   de novo.
 - Desempenho: o app de desenvolvimento é compilado como o das pessoas (R8 ligado, sem depuração), para que o teste na mão

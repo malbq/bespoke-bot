@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,10 +51,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
+import kotlinx.coroutines.launch
 
 private const val INSTRUCTIONS_CHARS = 8000
 
-/** One screen for everything: the person's name, the subscription's usage, and the group's instructions to the bot. */
+/** One screen for everything: the person's name and the bot's, the subscription's usage, and the group's instructions to the bot. */
 @Composable
 fun ConfigScreen(chat: Chat, showUsage: Boolean, onShowUsage: (Boolean) -> Unit, onBack: () -> Unit) {
     val p = LocalPalette.current
@@ -61,16 +63,14 @@ fun ConfigScreen(chat: Chat, showUsage: Boolean, onShowUsage: (Boolean) -> Unit,
     val online = state is ConnectionState.Online
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(p.bg).imePadding()) {
-        ScreenBar(
-            "Configurações",
-            if (state == ConnectionState.Offline) "Sem conexão" else null,
-            leading = { IconAction(Icons.BACK, "Voltar", onClick = onBack) },
-        )
+        ScreenBar("Configurações", leading = { IconAction(Icons.BACK, "Voltar", onClick = onBack) })
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
-            NameSection(chat)
+            val people by chat.store.people.collectAsState()
+            NameSection(chat, "Seu nome", people[chat.me()].orEmpty(), "É como o grupo e o bot chamam você.", refusal = "name", save = chat::rename)
+            NameSection(chat, "Nome do bot", people.nameOf("bot"), "Vale para o grupo todo.", refusal = "bot_name", save = chat::renameBot)
             UsageSection(chat, showUsage, onShowUsage)
             InstructionsSection(chat, online)
         }
@@ -85,35 +85,32 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
     }
 }
 
+/** A name to change, saved from the keyboard. [refusal]: the VM's error for one it does not take. */
 @Composable
-private fun NameSection(chat: Chat) {
+private fun NameSection(chat: Chat, title: String, current: String, hint: String, refusal: String, save: suspend (String) -> Boolean) {
     val p = LocalPalette.current
-    val people by chat.store.people.collectAsState()
-    val current = people[chat.me()].orEmpty()
     var name by rememberSaveable(current) { mutableStateOf(current) }
-    var refused by remember { mutableStateOf(false) }
+    var problem by remember(current) { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
-    LaunchedEffect(Unit) { chat.notices.collect { if (it == "name") refused = true } }
-    LaunchedEffect(current) { refused = false }
-    Section("Seu nome") {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(current) { chat.notices.collect { if (it == refusal) problem = "Esse nome não serve ou já é de alguém do grupo." } }
+    Section(title) {
         BoxField(
             name,
             {
                 name = it
-                refused = false
+                problem = null
             },
-            "Seu nome",
+            title,
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             actions = KeyboardActions(onDone = {
                 focus.clearFocus()
-                if (name.isNotBlank() && name.trim() != current) chat.rename(name.trim())
+                if (name.isNotBlank() && name.trim() != current) {
+                    scope.launch { if (!save(name.trim())) problem = "Não foi salvo: sem conexão." }
+                }
             }),
         )
-        Text(
-            if (refused) "Esse nome não serve ou já é de alguém do grupo." else "É como o grupo e o bot chamam você.",
-            color = if (refused) p.errInk else p.muted,
-            fontSize = 12.sp,
-        )
+        Text(problem ?: hint, color = if (problem != null) p.errInk else p.muted, fontSize = 12.sp)
     }
 }
 
@@ -245,7 +242,7 @@ private fun InstructionsSection(chat: Chat, online: Boolean) {
 
     Section("Instruções do grupo") {
         Text(
-            saved?.let { "v${it.version} · ${if (it.person == "bot") "Bot" else people[it.person] ?: "Alguém"} · ${spoken(it.at)}" }
+            saved?.let { "v${it.version} · ${people.nameOf(it.person)} · ${spoken(it.at)}" }
                 ?: "Ninguém escreveu ainda. O bot lê este texto em toda mensagem.",
             color = p.muted,
             fontSize = 12.sp,

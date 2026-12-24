@@ -32,7 +32,6 @@ object Icons {
         "M12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"
     const val GALLERY = "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01"
     const val FILE = "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"
-    const val PLACE = "M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"
     const val MIC = "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"
     const val PLAY = "M8 5v14l11-7z"
     const val PAUSE = "M7 5h4v14H7zM13 5h4v14h-4z"

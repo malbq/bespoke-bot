@@ -13,6 +13,11 @@ CREATE TABLE IF NOT EXISTS chat_people (
 	name TEXT NOT NULL UNIQUE COLLATE NOCASE,
 	created_at INTEGER NOT NULL
 );
+-- The name the group gave the bot, in one row; none until someone does.
+CREATE TABLE IF NOT EXISTS chat_bot (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	name TEXT NOT NULL COLLATE NOCASE
+);
 CREATE TABLE IF NOT EXISTS chat_devices (
 	id TEXT PRIMARY KEY,
 	person INTEGER NOT NULL REFERENCES chat_people(id),

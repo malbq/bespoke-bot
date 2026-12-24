@@ -1,6 +1,8 @@
 package chat.bot.app
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +41,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,12 +60,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -108,34 +115,64 @@ fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
     // Who this device is, kept from the pairing: offline too.
     val me = (state as? ConnectionState.Online)?.person ?: chat.me()
 
-    Column(Modifier.fillMaxSize().background(p.bg).imePadding()) {
-        val note = when (val s = state) {
-            is ConnectionState.Online, ConnectionState.Connecting -> null
-            ConnectionState.Offline -> "Sem conexão"
-            is ConnectionState.Refused -> when (s.error) {
-                "unknown_device" -> "Este aparelho não está mais no grupo"
-                "version" -> "Atualize o app"
-                else -> "Tente de novo mais tarde"
-            }
+    val note = when (val s = state) {
+        is ConnectionState.Online, ConnectionState.Connecting -> null
+        ConnectionState.Offline -> "Sem conexão"
+        is ConnectionState.Refused -> when (s.error) {
+            "unknown_device" -> "Este aparelho não está mais no grupo"
+            "version" -> "Atualize o app"
+            else -> "Tente de novo mais tarde"
         }
-        ScreenBar(
-            "Bot",
-            note,
-            noteColor = if (state is ConnectionState.Refused) p.errInk else p.warnInk,
-            trailing = { IconAction(Icons.GEAR, "Configurações", onClick = onConfig) },
-        )
+    }
+    val toasts = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    Scaffold(
+        Modifier.imePadding(),
+        topBar = {
+            ScreenBar(
+                people.nameOf("bot"),
+                note,
+                noteColor = if (state is ConnectionState.Refused) p.errInk else p.warnInk,
+                trailing = { IconAction(Icons.GEAR, "Configurações", onClick = onConfig) },
+            )
+        },
+        bottomBar = {
+            Composer(chat, plan.takeIf { showUsage }) { problem ->
+                // The newest one at once: what it says is about what the person just did.
+                toasts.currentSnackbarData?.dismiss()
+                scope.launch { toasts.showSnackbar(problem) }
+            }
+        },
+        snackbarHost = { SnackbarHost(toasts) { Toast(it.visuals.message) } },
+        containerColor = p.bg,
+        contentWindowInsets = WindowInsets(0),
+    ) { around ->
         // Without a connection, whether the bot is still at it is unknown.
-        Messages(items, me, people, answering && state is ConnectionState.Online, chat, Modifier.weight(1f))
-        Composer(chat, plan.takeIf { showUsage })
+        Messages(items, me, people, answering && state is ConnectionState.Online, chat, around)
+    }
+}
+
+/** What went wrong with what the person just did: over the conversation, above the field, and gone by itself. */
+@Composable
+private fun Toast(text: String) {
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Alignment.Center) {
+        val shape = RoundedCornerShape(20.dp)
+        Text(
+            text,
+            Modifier.shadow(3.dp, shape).background(p.icon, shape).padding(horizontal = 16.dp, vertical = 10.dp),
+            color = p.bg,
+            fontSize = 14.sp,
+        )
     }
 }
 
 /**
  * The conversation, from the end up. At its end it follows what arrives; further up it stays where the person is
- * reading, and a button counts what came and leads back.
+ * reading, and a button counts what came and leads back. It goes on behind the bar and the field, [around] it.
  */
 @Composable
-private fun Messages(items: List<ChatItem>, me: String, people: Map<String, String>, answering: Boolean, chat: Chat, modifier: Modifier) {
+private fun Messages(items: List<ChatItem>, me: String, people: Map<String, String>, answering: Boolean, chat: Chat, around: PaddingValues) {
     val today = LocalDate.now()
     val rows = remember(items, today) { rows(items, today).asReversed() }
     val list = rememberLazyListState()
@@ -173,14 +210,14 @@ private fun Messages(items: List<ChatItem>, me: String, people: Map<String, Stri
     val count = remember { intArrayOf(items.size) }
     val alone = remember(items) { (items.size - count[0] <= 1).also { count[0] = items.size } }
 
-    Box(modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
             reverseLayout = true,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+            contentPadding = around + PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
         ) {
-            item(key = ANSWERING) { Answering(answering) }
+            item(key = ANSWERING) { Answering(people.nameOf("bot"), answering) }
             items(rows, key = { it.key }) { row ->
                 val enter = Modifier.animateItem(
                     fadeInSpec = if (alone) tween(ENTER_MS, delayMillis = 60, easing = EASE_OUT) else null,
@@ -189,21 +226,19 @@ private fun Messages(items: List<ChatItem>, me: String, people: Map<String, Stri
                 )
                 when (row) {
                     is Line.Day -> DayChip(row.label, enter)
-                    is Line.Message -> Message(row, chat, mine = row.item.author == me, name = authorName(row.item, people), enter)
+                    is Line.Message -> Message(row, chat, mine = row.item.author == me, name = people.nameOf(row.item.author), enter)
                 }
             }
         }
         News(items, me, people)
         AnimatedVisibility(
             away,
-            Modifier.align(Alignment.BottomEnd).padding(8.dp),
+            Modifier.align(Alignment.BottomEnd).padding(around).padding(8.dp),
             enter = fadeIn(tween(100)) + scaleIn(tween(100), initialScale = 0.9f),
             exit = fadeOut(tween(60)),
         ) { EndButton(unread) { scope.launch { list.animateScrollToItem(0) } } }
     }
 }
-
-private fun authorName(item: ChatItem, people: Map<String, String>) = if (item.author == "bot") "Bot" else people[item.author] ?: "Alguém"
 
 /** What a message holds, for a screen reader. */
 private fun spoken(item: ChatItem): String {
@@ -223,7 +258,7 @@ private fun News(items: List<ChatItem>, me: String, people: Map<String, String>)
     val newest = items.lastOrNull()?.takeIf { it.author != me }
     val first = remember { newest?.id }
     if (newest == null || newest.id == first) return
-    val said = "${authorName(newest, people)}: ${spoken(newest)}"
+    val said = "${people.nameOf(newest.author)}: ${spoken(newest)}"
     Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = said })
 }
 
@@ -236,7 +271,7 @@ private fun EndButton(unread: Int, onClick: () -> Unit) {
         1 -> ", 1 mensagem nova"
         else -> ", $unread mensagens novas"
     }
-    GoButton(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp), said, onClick = onClick) {
+    GoButton(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp), said, shape = CircleShape, onClick = onClick) {
         Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             if (unread > 0) Text("$unread", Modifier.clearAndSetSemantics {}, color = p.onGo, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             LineIcon(Icons.END, p.onGo, stroke = 2f)
@@ -317,7 +352,7 @@ private fun Header(name: String, beside: @Composable () -> Unit) {
         Text(
             name,
             Modifier.weight(1f, fill = false),
-            color = LocalPalette.current.name,
+            color = LocalPalette.current.ink,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -348,51 +383,43 @@ private fun linked(text: String, end: String): AnnotatedString = buildAnnotatedS
 }
 
 /**
- * The field with the clip and the camera inside it, and one button beside it: send when there is text, record a
- * voice message when there is not. The clip opens the four ways to attach above the field.
+ * The field, floating over the conversation with its buttons inside: the ways to attach, the camera, and one that
+ * sends when there is text and records a voice message when there is not.
  */
 @Composable
-private fun Composer(chat: Chat, plan: ServerMessage.Plan?) {
+private fun Composer(chat: Chat, plan: ServerMessage.Plan?, problem: (String) -> Unit) {
     val p = LocalPalette.current
     var draft by rememberSaveable { mutableStateOf("") }
-    var sheet by rememberSaveable { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val attacher = rememberAttacher(chat) { problem = it }
-    LaunchedEffect(problem) {
-        if (problem != null) {
-            delay(5_000)
-            problem = null
-        }
-    }
+    var drawer by rememberSaveable { mutableStateOf(false) }
+    val attacher = rememberAttacher(chat, problem)
+    // The conversation fades out behind the field, instead of showing cut below it.
+    val fade = remember(p) { Brush.verticalGradient(0f to p.bg.copy(alpha = 0f), 0.6f to p.bg) }
     Column(
-        Modifier
-            .fillMaxWidth()
-            .background(p.bar)
-            .drawBehind { drawLine(p.edge, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
-            .navigationBarsPadding()
-            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().background(fade).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        problem?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = p.errInk, fontSize = 12.sp) }
-        if (sheet) {
-            AttachSheet {
-                sheet = false
-                attacher.pick(it)
-            }
-        }
-        val since = attacher.recordingSince
-        if (since != null) {
-            RecordingRow(since, onCancel = { attacher.stopRecording(false) }, onSend = { attacher.stopRecording(true) })
-        } else {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(p.field)
-                        .border(1.dp, p.fieldEdge, RoundedCornerShape(4.dp)),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
+        val shape = RoundedCornerShape(28.dp)
+        AnimatedContent(
+            attacher.recordingSince,
+            Modifier
+                .fillMaxWidth()
+                .shadow(4.dp, shape, ambientColor = p.shadow, spotColor = p.shadow)
+                .background(p.raised, shape)
+                .border(1.dp, p.fieldEdge, shape)
+                // Touches stop here, not in the message behind.
+                .pointerInput(Unit) {}
+                .padding(4.dp),
+            transitionSpec = {
+                ContentTransform(fadeIn(tween(ENTER_MS, easing = EASE_OUT)), fadeOut(tween(EXIT_MS, easing = EASE_OUT)), sizeTransform = null)
+            },
+            contentAlignment = Alignment.BottomCenter,
+            label = "recording",
+            contentKey = { it != null },
+        ) { since ->
+            if (since != null) {
+                RecordingRow(since, onCancel = attacher.cancelRecording, onSend = attacher.sendRecording)
+            } else {
+                Row(verticalAlignment = Alignment.Bottom) {
                     BasicTextField(
                         draft,
                         { draft = it },
@@ -402,43 +429,40 @@ private fun Composer(chat: Chat, plan: ServerMessage.Plan?) {
                         cursorBrush = SolidColor(p.ink),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         decorationBox = { field ->
-                            Box(Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
+                            Box(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
                                 if (draft.isEmpty()) Text("Mensagem", color = p.muted, fontSize = 16.sp)
                                 field()
                             }
                         },
                     )
-                    IconAction(Icons.CLIP, "Anexar") { sheet = !sheet }
-                    IconAction(Icons.CAMERA, "Tirar foto") {
-                        sheet = false
-                        attacher.pick(Source.CAMERA)
+                    IconAction(Icons.CLIP, "Anexar", Modifier.clip(CircleShape)) { drawer = true }
+                    IconAction(Icons.CAMERA, "Tirar foto", Modifier.clip(CircleShape)) { attacher.pick(Source.CAMERA) }
+                    if (draft.isNotBlank()) {
+                        GoButton(Modifier.size(48.dp), "Enviar", shape = CircleShape, onClick = {
+                            chat.send(draft)
+                            draft = ""
+                        }) { LineIcon(Icons.SEND, p.onGo, size = 20.dp, stroke = 2.2f) }
+                    } else {
+                        GoButton(Modifier.size(48.dp), "Gravar áudio", shape = CircleShape, onClick = attacher.startRecording) {
+                            LineIcon(Icons.MIC, p.onGo, size = 20.dp, stroke = 2f)
+                        }
                     }
-                }
-                if (draft.isNotBlank()) {
-                    GoButton(Modifier.size(48.dp), "Enviar", onClick = {
-                        chat.send(draft)
-                        draft = ""
-                    }) { LineIcon(Icons.SEND, p.onGo, size = 20.dp, stroke = 2.2f) }
-                } else {
-                    GoButton(Modifier.size(48.dp), "Gravar áudio", onClick = {
-                        sheet = false
-                        attacher.startRecording()
-                    }) { LineIcon(Icons.MIC, p.onGo, size = 20.dp, stroke = 2f) }
                 }
             }
         }
-        plan?.let { UsageBars(it) }
+        plan?.let { UsageBars(it, Modifier.padding(horizontal = 18.dp)) }
     }
+    if (drawer) AttachDrawer(onClose = { drawer = false }, onPick = attacher.pick)
 }
 
 /** The bot at work, where its answer will show. The place is always there, so nothing moves when it starts or stops. */
 @Composable
-private fun Answering(on: Boolean) {
+private fun Answering(name: String, on: Boolean) {
     val p = LocalPalette.current
     val alpha = animateFloatAsState(if (on) 1f else 0f, tween(if (on) ENTER_MS else EXIT_MS, easing = EASE_OUT), label = "answering")
     val shown by remember { derivedStateOf { alpha.value > 0f } }
     Box(Modifier.padding(top = 14.dp).graphicsLayer { this.alpha = alpha.value }.then(if (on) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})) {
-        Header("Bot") {
+        Header(name) {
             Text("respondendo", color = p.muted, fontSize = 12.sp)
             if (shown) Dots()
         }
@@ -466,14 +490,14 @@ private fun Dots() {
                 label = "dot$i",
             )
             // Read while drawing, not composing: the dots run for as long as the bot thinks.
-            Box(Modifier.size(5.dp).graphicsLayer { this.alpha = alpha.value }.clip(CircleShape).background(LocalPalette.current.name))
+            Box(Modifier.size(5.dp).graphicsLayer { this.alpha = alpha.value }.clip(CircleShape).background(LocalPalette.current.icon))
         }
     }
 }
 
 /** The subscription's 5-hour window on top and the 7-day one below; a window already reset is in the stale gray. */
 @Composable
-private fun UsageBars(plan: ServerMessage.Plan) {
+private fun UsageBars(plan: ServerMessage.Plan, modifier: Modifier) {
     val p = LocalPalette.current
     val now = Instant.now()
     val windows = plan.windows.sortedBy { it.minutes }
@@ -482,7 +506,7 @@ private fun UsageBars(plan: ServerMessage.Plan) {
         "$name: ${w.percent.toInt()}% usado, renova às ${local(w.resetAt).format(HOUR)}"
     }
     Column(
-        Modifier.semantics { contentDescription = "Uso da assinatura. $description" },
+        modifier.semantics { contentDescription = "Uso da assinatura. $description" },
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         for (w in windows) {

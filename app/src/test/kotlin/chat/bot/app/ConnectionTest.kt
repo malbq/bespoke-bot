@@ -85,7 +85,7 @@ class ConnectionTest {
         val online = within { first.online() }
         assertTrue("$online", online is ConnectionState.Online)
         val ana = (online as ConnectionState.Online).person
-        assertEquals(listOf(Person(ana, "Ana")), within { joined.await() })
+        assertEquals(listOf(Person(ana, "Ana"), Person("bot", "Bot")), within { joined.await() })
 
         testServer.reply("Oi, Ana.")
         val id = UUID.randomUUID().toString()
@@ -105,7 +105,7 @@ class ConnectionTest {
         // A new name reaches everyone; her id stays.
         val renamed = people(first) { list -> list.any { it.name == "Ana Paula" } }
         assertTrue(first.send(ClientMessage.Name("Ana Paula")))
-        assertEquals(listOf(Person(ana, "Ana Paula")), within { renamed.await() })
+        assertEquals(listOf(Person(ana, "Ana Paula"), Person("bot", "Bot")), within { renamed.await() })
         first.stop()
 
         // A new install of the same key, with nothing kept: the sync brings everything, her message included.
@@ -163,7 +163,8 @@ class ConnectionTest {
     fun sendsWhatWasWrittenOfflineOnceOnline() = runBlocking {
         val key = X25519.generatePrivate()
         val pairing = testServer.pair()
-        val store = ChatStore(Files.createTempDirectory("chat").toFile())
+        val dir = Files.createTempDirectory("chat").toFile()
+        val store = ChatStore(dir)
         var hello = Hello(pair = pairing.code, name = "Bia")
         val connection = connection(key, store, pairing.server) { hello }
         var me = ""
@@ -172,6 +173,14 @@ class ConnectionTest {
         connection.start()
         val bia = (within { connection.online() } as ConnectionState.Online).person
         within { store.people.first { it[bia] == "Bia" } }
+
+        // The bot's new name comes back with everyone's, and stays on the phone. Then the old one, for the other tests.
+        assertEquals("Bot", store.people.value.nameOf("bot"))
+        assertTrue(chat.renameBot("Jarvis"))
+        within { store.people.first { it.nameOf("bot") == "Jarvis" } }
+        assertEquals("Jarvis", ChatStore(dir).people.value.nameOf("bot"))
+        assertTrue(chat.renameBot("Bot"))
+        within { store.people.first { it.nameOf("bot") == "Bot" } }
         connection.stop()
         hello = Hello()
         me = bia

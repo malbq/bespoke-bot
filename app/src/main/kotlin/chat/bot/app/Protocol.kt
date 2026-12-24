@@ -56,6 +56,10 @@ sealed interface ClientMessage {
     @Serializable @SerialName("name")
     data class Name(val name: String) : ClientMessage
 
+    /** Changes the bot's name, for everyone. The error `bot_name`: invalid or a person's. */
+    @Serializable @SerialName("bot_name")
+    data class BotName(val name: String) : ClientMessage
+
     /** Where a push reaches this device: its Firebase Installation ID, or null with notifications off. */
     @Serializable @SerialName("push")
     data class Push(val token: String?) : ClientMessage
@@ -66,7 +70,7 @@ sealed interface ServerMessage {
     @Serializable @SerialName("ok")
     data class Ok(val id: String, val seq: Long) : ServerMessage
 
-    /** Everyone in the chat, after the handshake and when someone joins or changes name. */
+    /** Everyone in the chat, the bot too (id `bot`), after the handshake and when someone joins or a name changes. */
     @Serializable @SerialName("people")
     data class People(val people: List<Person>) : ServerMessage
 
@@ -110,7 +114,7 @@ sealed interface ServerMessage {
     data class Error(val id: String? = null, val error: String) : ServerMessage
 }
 
-/** What a push carries, sealed for this device: enough for the notification. `author`: the name, or `bot`. */
+/** What a push carries, sealed for this device: enough for the notification. `author`: the name. */
 @Serializable
 data class PushNotice(val seq: Long, val author: String, val text: String)
 

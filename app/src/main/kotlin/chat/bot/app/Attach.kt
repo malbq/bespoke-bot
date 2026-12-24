@@ -1,14 +1,11 @@
 package chat.bot.app
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
-import android.location.Location
-import android.location.LocationManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
@@ -20,6 +17,9 @@ import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,25 +38,34 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,7 +81,6 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,12 +94,11 @@ private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
 private fun stamp() = LocalDateTime.now().format(STAMP)
 
-/** What can be attached, as the sheet above the field shows it. */
+/** What can be attached, as the drawer shows it. */
 internal enum class Source(val label: String, val icon: String) {
     CAMERA("Câmera", Icons.CAMERA),
     GALLERY("Galeria", Icons.GALLERY),
     FILE("Arquivo", Icons.FILE),
-    PLACE("Local", Icons.PLACE),
 }
 
 /**
@@ -100,7 +108,8 @@ internal enum class Source(val label: String, val icon: String) {
 internal class Attacher(
     val pick: (Source) -> Unit,
     val startRecording: () -> Unit,
-    val stopRecording: (send: Boolean) -> Unit,
+    val sendRecording: () -> Unit,
+    val cancelRecording: () -> Unit,
     /** When the recording started, from [SystemClock.elapsedRealtime]; null when not recording. */
     val recordingSince: Long?,
 )
@@ -127,7 +136,13 @@ internal fun rememberAttacher(chat: Chat, problem: (String) -> Unit): Attacher {
     fun sendUri(uri: Uri?) {
         if (uri == null) return
         scope.launch {
+            // A big file, or one still in the cloud, takes a while to become a message.
+            val slow = launch {
+                delay(500)
+                problem("Preparando o arquivo…")
+            }
             val picked = withContext(Dispatchers.IO) { copyIn(context, uri) }
+            slow.cancel()
             if (picked == null) problem("Não deu para ler o arquivo.") else sendFile(picked.first, picked.second, picked.third)
         }
     }
@@ -140,18 +155,10 @@ internal fun rememberAttacher(chat: Chat, problem: (String) -> Unit): Attacher {
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::sendUri)
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::sendUri)
 
-    fun sendPlace() {
-        scope.launch {
-            val place = currentPlace(context)
-            if (place == null) problem("Não deu para saber onde você está.")
-            else chat.send("Localização: %.5f, %.5f\nhttps://maps.google.com/?q=%.5f,%.5f".format(Locale.ROOT, place.latitude, place.longitude, place.latitude, place.longitude))
-        }
-    }
-    val placePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) sendPlace() else problem("Sem permissão de localização.")
-    }
-
     fun record() {
+        if (recorder != null) return
+        // Or the microphone would take it too.
+        Player.pause()
         val file = File(context.cacheDir, "audio-${stamp()}.m4a")
         recorder = runCatching { Recording.start(context, file) }.getOrElse {
             problem("Não deu para gravar.")
@@ -162,7 +169,7 @@ internal fun rememberAttacher(chat: Chat, problem: (String) -> Unit): Attacher {
         if (granted) record() else problem("Sem permissão do microfone.")
     }
 
-    DisposableEffect(Unit) { onDispose { recorder?.stop() } }
+    DisposableEffect(Unit) { onDispose { recorder?.discard() } }
 
     return Attacher(
         pick = { source ->
@@ -175,29 +182,27 @@ internal fun rememberAttacher(chat: Chat, problem: (String) -> Unit): Attacher {
                     }
                     Source.GALLERY -> gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     Source.FILE -> document.launch(arrayOf("*/*"))
-                    Source.PLACE ->
-                        if (granted(context, Manifest.permission.ACCESS_FINE_LOCATION) || granted(context, Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                            sendPlace()
-                        } else {
-                            placePermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        }
                 }
             } catch (_: ActivityNotFoundException) {
                 problem("Nenhum app do aparelho faz isso.")
             }
         },
         startRecording = { if (granted(context, Manifest.permission.RECORD_AUDIO)) record() else micPermission.launch(Manifest.permission.RECORD_AUDIO) },
-        stopRecording = { send ->
+        sendRecording = {
             val done = recorder
             recorder = null
-            if (done != null) {
-                val file = done.stop()
-                when {
-                    file == null -> problem("Não deu para gravar.")
-                    !send -> file.delete()
-                    else -> sendFile(file, file.name, "audio/mp4")
+            when {
+                done == null -> {}
+                done.short() -> {
+                    done.discard()
+                    problem("Áudio curto demais: grave pelo menos 1 segundo.")
                 }
+                else -> done.stop()?.let { sendFile(it, it.name, "audio/mp4") } ?: problem("Não deu para gravar.")
             }
+        },
+        cancelRecording = {
+            recorder?.discard()
+            recorder = null
         },
         recordingSince = recorder?.since,
     )
@@ -223,31 +228,20 @@ private fun copyIn(context: Context, uri: Uri): Triple<File, String, String>? {
     }
 }
 
-@SuppressLint("MissingPermission")
-private suspend fun currentPlace(context: Context): Location? = withContext(Dispatchers.IO) {
-    val manager = context.getSystemService(LocationManager::class.java) ?: return@withContext null
-    val providers = manager.getProviders(true)
-    val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull { it in providers }
-        ?: return@withContext null
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        kotlinx.coroutines.withTimeoutOrNull(15_000) {
-            kotlinx.coroutines.suspendCancellableCoroutine { done ->
-                manager.getCurrentLocation(provider, null, context.mainExecutor) { done.resumeWith(Result.success(it)) }
-            }
-        } ?: manager.getLastKnownLocation(provider)
-    } else {
-        manager.getLastKnownLocation(provider)
-    }
-}
-
 /** A voice message being recorded, AAC in MPEG-4 (`.m4a`), one of the formats the bot's model takes. */
 private class Recording(private val recorder: MediaRecorder, private val file: File, val since: Long) {
-    /** The file, or null when it is too short to be anything. */
+    /** Too short to be anything: a slip of the finger. */
+    fun short() = SystemClock.elapsedRealtime() - since < 1_000
+
+    /** The file, or null when the phone could not record it. */
     fun stop(): File? {
-        val long = SystemClock.elapsedRealtime() - since >= 800
         val ok = runCatching { recorder.stop() }.isSuccess
         recorder.release()
-        return if (ok && long) file else null.also { file.delete() }
+        return if (ok) file else null.also { file.delete() }
+    }
+
+    fun discard() {
+        stop()?.delete()
     }
 
     companion object {
@@ -267,27 +261,37 @@ private class Recording(private val recorder: MediaRecorder, private val file: F
     }
 }
 
-/** The four ways to attach, in a row above the field. */
+/** The ways to attach, in a drawer over the conversation, which stays where it is. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AttachSheet(onPick: (Source) -> Unit) {
+internal fun AttachDrawer(onClose: () -> Unit, onPick: (Source) -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(
+        onClose,
+        sheetState = state,
+        containerColor = p.raised,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = p.fieldEdge) },
+    ) {
         for (source in Source.entries) {
-            Column(
+            Row(
                 Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable(role = Role.Button) { onPick(source) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) {
+                        scope.launch { state.hide() }.invokeOnCompletion { onClose() }
+                        onPick(source)
+                    }
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(50.dp).shadow(1.dp, CircleShape).clip(CircleShape).background(p.go),
-                    contentAlignment = Alignment.Center,
-                ) { LineIcon(source.icon, p.onGo, size = 24.dp) }
-                Text(source.label, color = p.ink, fontSize = 12.sp)
+                LineIcon(source.icon, p.icon, size = 24.dp)
+                Text(source.label, color = p.ink, fontSize = 16.sp)
             }
         }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -311,11 +315,11 @@ internal fun RecordingRow(since: Long, onCancel: () -> Unit, onSend: () -> Unit)
         )
         Text(
             "Cancelar",
-            Modifier.clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button, onClick = onCancel).padding(12.dp),
+            Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onCancel).padding(12.dp),
             color = p.muted,
             fontWeight = FontWeight.SemiBold,
         )
-        GoButton(Modifier.size(48.dp), "Enviar áudio", onClick = onSend) { LineIcon(Icons.SEND, p.onGo, size = 20.dp, stroke = 2.2f) }
+        GoButton(Modifier.size(48.dp), "Enviar áudio", shape = CircleShape, onClick = onSend) { LineIcon(Icons.SEND, p.onGo, size = 20.dp, stroke = 2.2f) }
     }
 }
 
@@ -379,6 +383,9 @@ private fun Photo(file: FileInfo, chat: Chat, here: Boolean, downloading: Boolea
     }
     val shape = RoundedCornerShape(8.dp)
     val shown = bitmap
+    // One that just arrived fades in over the gray that kept its place.
+    val alpha = remember(file.id) { Animatable(if (shown == null) 0f else 1f) }
+    LaunchedEffect(file.id, shown != null) { if (shown != null) alpha.animateTo(1f, tween(ENTER_MS, easing = EASE_OUT)) }
     if (shown != null) {
         Image(
             shown,
@@ -387,7 +394,9 @@ private fun Photo(file: FileInfo, chat: Chat, here: Boolean, downloading: Boolea
                 .width(PHOTO_WIDTH)
                 .aspectRatio((shown.width.toFloat() / shown.height).coerceIn(0.5f, 2f))
                 .clip(shape)
-                .clickable(role = Role.Button) { open(context, chat, file) },
+                .background(p.chip)
+                .clickable(role = Role.Button) { open(context, chat, file) }
+                .graphicsLayer { this.alpha = alpha.value },
             contentScale = ContentScale.Crop,
         )
     } else {
@@ -417,37 +426,64 @@ private fun picture(id: String, file: File, width: Int): ImageBitmap? {
     return bitmap.asImageBitmap().also { pictures.put(id, it) }
 }
 
-/** One voice message plays at a time. */
+/** One voice message at a time, playing or paused where it was. */
 private object Player {
-    var playing by mutableStateOf<String?>(null)
+    var current by mutableStateOf<String?>(null)
+        private set
+    var playing by mutableStateOf(false)
+        private set
     private var player: MediaPlayer? = null
 
+    /** Where the current one is, in milliseconds. */
+    val position get() = player?.currentPosition ?: 0
+
     fun toggle(id: String, file: File) {
-        val was = playing
-        stop()
-        if (was == id) return
-        player = MediaPlayer().apply {
-            setDataSource(file.path)
-            setOnCompletionListener { Player.stop() }
-            prepare()
-            start()
+        when {
+            current != id -> {
+                stop()
+                player = MediaPlayer().apply {
+                    setDataSource(file.path)
+                    setOnCompletionListener { Player.stop() }
+                    prepare()
+                    start()
+                }
+                current = id
+                playing = true
+            }
+            playing -> pause()
+            else -> {
+                player?.start()
+                playing = true
+            }
         }
-        playing = id
     }
 
-    fun stop() {
+    fun pause() {
+        if (playing) player?.pause()
+        playing = false
+    }
+
+    private fun stop() {
         player?.release()
         player = null
-        playing = null
+        current = null
+        playing = false
     }
 }
 
 @Composable
 private fun Voice(file: FileInfo, chat: Chat, here: Boolean, ink: Color, muted: Color) {
-    val seconds by produceState<Long?>(null, file.id, here) {
+    val length by produceState<Long?>(null, file.id, here) {
         value = if (here) withContext(Dispatchers.IO) { length(chat.store.file(file.id)) } else null
     }
-    val playing = Player.playing == file.id
+    val current = Player.current == file.id
+    val playing = current && Player.playing
+    val position = remember(file.id) { mutableIntStateOf(0) }
+    LaunchedEffect(current, playing) {
+        position.intValue = if (current) Player.position else 0
+        while (playing) withFrameNanos { position.intValue = Player.position }
+    }
+    val seconds by remember(file.id) { derivedStateOf { position.intValue / 1000L } }
     Row(
         Modifier
             .widthIn(min = 200.dp)
@@ -459,16 +495,27 @@ private fun Voice(file: FileInfo, chat: Chat, here: Boolean, ink: Color, muted: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         LineIcon(if (playing) Icons.PAUSE else Icons.PLAY, if (here) ink else muted, filled = true)
-        Box(Modifier.weight(1f).height(2.dp).background(muted))
-        Text(seconds?.let { "Áudio · ${duration(it)}" } ?: "Áudio · ${sizeText(file.size)}", color = muted, fontSize = 12.sp)
+        // How much was heard, read while drawing: it moves on every frame.
+        Canvas(Modifier.weight(1f).height(4.dp)) {
+            val heard = size.width * (position.intValue / (length ?: 0L).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+            drawLine(muted.copy(alpha = 0.5f), Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx())
+            if (heard > 0f) drawLine(ink, Offset(0f, center.y), Offset(heard, center.y), size.height)
+        }
+        val total = length?.let { duration((it + 500) / 1000) }
+        Text(
+            if (total == null) "Áudio · ${sizeText(file.size)}" else if (current) "${duration(seconds)} / $total" else "Áudio · $total",
+            color = muted,
+            fontSize = 12.sp,
+        )
     }
 }
 
+/** In milliseconds. */
 private fun length(file: File): Long? = runCatching {
     MediaMetadataRetriever().run {
         try {
             setDataSource(file.path)
-            extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { (it + 500) / 1000 }
+            extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
         } finally {
             release()
         }

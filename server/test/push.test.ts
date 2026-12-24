@@ -93,7 +93,7 @@ describe("push", () => {
 		assert.deepEqual(errors, []);
 		assert.equal(sent[0]!.message.fid, "fid-1");
 		assert.equal(sent[0]!.message.android.priority, "HIGH");
-		assert.deepEqual(open(sent[0]), { seq: 7, author: "bot", text: "Oi, **Ana**" });
+		assert.deepEqual(open(sent[0]), { seq: 7, author: "Bot", text: "Oi, **Ana**" });
 		assert.deepEqual(open(sent[1]), { seq: 8, author: "Ana", text: "conta.pdf" });
 		assert.doesNotMatch(sent.map((s) => s.body).join(), /Ana|conta/);
 

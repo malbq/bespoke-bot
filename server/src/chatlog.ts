@@ -39,11 +39,11 @@ export type Device = {
 	revoked_at: number | null;
 };
 
-/** A name as the app shows it: spaces collapsed, 1 to 32 characters, no control characters, not the bot's. */
+/** A name as the app shows it: spaces collapsed, 1 to 32 characters, no control characters. */
 function cleanName(value: unknown): string | undefined {
 	if (typeof value !== "string") return undefined;
 	const name = value.replace(/\s+/gu, " ").trim();
-	if ([...name].length > 32 || name === "" || /\p{C}/u.test(name) || name.toLowerCase() === BOT) return undefined;
+	if ([...name].length > 32 || name === "" || /\p{C}/u.test(name)) return undefined;
 	return name;
 }
 
@@ -69,7 +69,20 @@ export class ChatLog {
 		return (await db.runCounted("UPDATE chat_people SET name = ? WHERE id = ?", clean, id)) > 0;
 	}
 	async #taken(db: Sql, name: string, except?: number) {
+		// "bot" is how the memory calls the bot, whatever its name.
+		if (name.toLowerCase() === BOT || (await db.get("SELECT 1 FROM chat_bot WHERE name = ?", name)) !== undefined) return true;
 		return (await db.get("SELECT 1 FROM chat_people WHERE name = ? AND id IS NOT ?", name, except ?? null)) !== undefined;
+	}
+	/** The bot's name, one for the whole group. */
+	async botName() {
+		return (await this.db.get<{ name: string }>("SELECT name FROM chat_bot"))?.name ?? "Bot";
+	}
+	/** False when the name is invalid or a person's. */
+	async renameBot(name: string) {
+		const clean = cleanName(name);
+		if (clean === undefined || (await this.person(clean)) !== undefined) return false;
+		await this.db.run("INSERT INTO chat_bot (id, name) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name", clean);
+		return true;
 	}
 	people() {
 		return this.db.all<Person>("SELECT id, name FROM chat_people ORDER BY id");
@@ -82,7 +95,7 @@ export class ChatLog {
 	}
 	/** The name a message's author has now: the bot's, a person's, or the id if the person is gone. */
 	async authorName(author: string) {
-		if (author === BOT) return BOT;
+		if (author === BOT) return this.botName();
 		return (await this.person(Number(author)))?.name ?? author;
 	}
 

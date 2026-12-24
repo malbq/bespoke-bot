@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -122,8 +124,9 @@ internal fun ScreenBar(
     ) {
         leading?.invoke()
         Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Text(title, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Status(note, noteColor, Modifier.weight(1f), fontSize = 13.sp)
+            // The note first: a long title is cut to leave it room.
+            Text(title, Modifier.weight(1f, fill = false), color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Status(note, noteColor, Modifier.widthIn(max = 220.dp), fontSize = 13.sp)
         }
         trailing?.invoke()
     }
@@ -154,6 +157,7 @@ internal fun GoButton(
     modifier: Modifier,
     description: String? = null,
     enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(4.dp),
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -161,8 +165,8 @@ internal fun GoButton(
     Box(
         modifier
             .alpha(if (enabled) 1f else 0.5f)
-            .shadow(1.dp, RoundedCornerShape(4.dp))
-            .clip(RoundedCornerShape(4.dp))
+            .shadow(1.dp, shape)
+            .clip(shape)
             .background(p.go)
             .clickable(interactionSource = null, indication = ripple(color = p.onGo), enabled = enabled, role = Role.Button) {
                 onClick()

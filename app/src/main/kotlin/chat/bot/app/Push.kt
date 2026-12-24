@@ -68,7 +68,7 @@ private fun notify(context: Context, notice: PushNotice, at: Long) {
     val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val notification = NotificationCompat.Builder(context, CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle(if (notice.author == "bot") "Bot" else notice.author)
+        .setContentTitle(notice.author)
         .setContentText(notice.text)
         .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
         .setWhen(at)

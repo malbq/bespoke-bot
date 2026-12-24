@@ -33,13 +33,15 @@ export type ClientMessage =
 	| { type: "instructions"; version: number; text: string }
 	/** Changes the person's name; everyone gets the new `people`. The error `name`: invalid or someone else's. */
 	| { type: "name"; name: string }
+	/** Changes the bot's name, for everyone; everyone gets the new `people`. The error `bot_name`: invalid or a person's. */
+	| { type: "bot_name"; name: string }
 	/** Where a push reaches this device: its Firebase Installation ID, or null while the person has notifications off. */
 	| { type: "push"; token: string | null };
 
 export type ServerMessage =
 	| { type: "ok"; id: string; seq: number }
-	/** Everyone in the chat, after the handshake and when someone joins or changes name. Authors are these ids, or
-	 * `bot`; the app shows each with the name the person has now. */
+	/** Everyone in the chat, the bot too (id `bot`), after the handshake and when someone joins or a name changes.
+	 * Authors are these ids; the app shows each with the name it has now. */
 	| { type: "people"; people: { id: string; name: string }[] }
 	/** Can arrive twice (a sync racing a live message): the app keeps them by seq. `cut`: too big for a frame. */
 	| { type: "msg"; seq: number; id: string; author: string; text: string; ts: Instant; cut?: true; files?: FileInfo[] }
@@ -57,7 +59,7 @@ export type ServerMessage =
 	| {
 			type: "error";
 			id?: string;
-			error: "json" | "type" | "id" | "text" | "at" | "instructions" | "conflict" | "name" | "upload" | "files" | "file";
+			error: "json" | "type" | "id" | "text" | "at" | "instructions" | "conflict" | "name" | "bot_name" | "upload" | "files" | "file";
 	  };
 
 type FileInfo = { id: string; name: string; mime: string; size: number };
@@ -65,6 +67,6 @@ type FileInfo = { id: string; name: string; mime: string; size: number };
 type PlanWindow = { minutes: number; percent: number; resetAt: Instant };
 
 /** What a push carries, sealed for the device (Noise K) and in base64, in the field `m` of the FCM message: enough for
- * the notification. The message itself comes by `sync` when the app opens. `text` is cut, and has the files' names when
+ * the notification; `author` is a name. The message itself comes by `sync` when the app opens. `text` is cut, and has the files' names when
  * the message has no text. */
 export type PushNotice = { seq: number; author: string; text: string };

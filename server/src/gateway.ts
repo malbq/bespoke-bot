@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { pipeline } from "node:stream/promises";
 import { WebSocket, WebSocketServer } from "ws";
 import { FILE_ID, MESSAGE_FILES, PART_BYTES } from "./attachments.ts";
-import type { ChatLog, ChatMessage, Device } from "./chatlog.ts";
+import { BOT, type ChatLog, type ChatMessage, type Device } from "./chatlog.ts";
 import type { Core } from "./core.ts";
 import { isDownload } from "./download.ts";
 import { INSTRUCTIONS_CHARS, type InstructionsVersion } from "./instructions.ts";
@@ -353,6 +353,11 @@ export class Gateway {
 				if (!renamed) return this.#send(session, { type: "error", error: "name" });
 				return this.#announce(session.device.person, old);
 			}
+			case "bot_name": {
+				const renamed = typeof msg.name === "string" && (await chatlog.renameBot(msg.name));
+				if (!renamed) return this.#send(session, { type: "error", error: "bot_name" });
+				return this.#sendPeople(this.#sessions);
+			}
 			case "push": {
 				const token = msg.token === null ? null : str(msg.token, 4096);
 				if (token !== undefined) await chatlog.setFcmToken(session.device.id, token);
@@ -407,7 +412,9 @@ export class Gateway {
 
 	async #sendPeople(sessions: Iterable<Session>) {
 		try {
-			const people = (await this.#options.chatlog.people()).map((p) => ({ id: String(p.id), name: p.name }));
+			const { chatlog } = this.#options;
+			const people = (await chatlog.people()).map((p) => ({ id: String(p.id), name: p.name }));
+			people.push({ id: BOT, name: await chatlog.botName() });
 			for (const session of sessions) this.#send(session, { type: "people", people });
 		} catch (error) {
 			this.#report("gateway: people", error);

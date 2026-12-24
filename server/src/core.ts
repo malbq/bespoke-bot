@@ -74,8 +74,6 @@ type CoreOptions = {
 	report?: Report;
 };
 
-const NAME = "Bot";
-
 /**
  * The context, in three parts of 40K tokens: the memory view, the older messages (the next to be compacted) and the
  * recent ones, which a compaction keeps whole. Full at 120K, or at what leaves 20% of a smaller window: then a
@@ -309,7 +307,7 @@ export class Core {
 					async () => {
 						const names = (await chatlog.people()).map((p) => p.name).join(", ") || "ninguém ainda";
 						return [
-							`Você é ${NAME}, o assistente de um grupo de pessoas: ${names}. Vocês conversam num chat só, e todos leem tudo o que se diz nele.`,
+							`Você é ${await chatlog.botName()}, o assistente de um grupo de pessoas: ${names}. Vocês conversam num chat só, e todos leem tudo o que se diz nele.`,
 							`Cada mensagem chega como "[Autor · hora] texto", e você responde a todas. Se chegaram várias desde a sua última resposta, responda numa só.`,
 							"Responda só com o texto da resposta, sem esse prefixo, em português, curto como num chat. Trate cada pessoa pelo nome quando for preciso deixar claro com quem fala.",
 							"Toda hora traz o deslocamento do fuso, como 2026-12-19T22:30-03:00 (Z é UTC). A hora de uma mensagem já está no relógio de quem a escreveu: é ela que define hoje, amanhã e agora para essa pessoa. Às ferramentas, passe sempre a hora com o mesmo deslocamento. Com as pessoas, fale na hora local de quem perguntou, sem mencionar fuso nem UTC.",
@@ -485,7 +483,7 @@ export class Core {
 	async #remind(reminder: Reminder, now: number) {
 		const { id, text, ts } = await this.#say(`lembrete:${reminder.id}:${reminder.at}`, `⏰ ${reminder.text}`, now);
 		const data: ChatEntryData = { author: BOT, text, ts, messageId: id };
-		const content = `[${NAME} · ${formatTime(ts)}] (lembrete enviado por você) ${reminder.text}`;
+		const content = `[${await this.#chatlog.botName()} · ${formatTime(ts)}] (lembrete enviado por você) ${reminder.text}`;
 		await this.conversation.submit(
 			{ type: "write", requestId: id, entry: { kind: CHAT_ENTRY, data, model: [{ role: "user", content, timestamp: ts }] } },
 			CONTEXT,
@@ -496,7 +494,7 @@ export class Core {
 	async #routine(reminder: Reminder, now: number) {
 		const id = `rotina:${reminder.id}:${reminder.at}`;
 		const data: ChatEntryData = { author: BOT, text: reminder.text, ts: now, messageId: id };
-		const content = `[${NAME} · ${formatTime(now, reminder.utc_offset)}] (rotina ${reminder.id}, marcada por você) ${reminder.text}`;
+		const content = `[${await this.#chatlog.botName()} · ${formatTime(now, reminder.utc_offset)}] (rotina ${reminder.id}, marcada por você) ${reminder.text}`;
 		const submission = await this.conversation.submit(
 			{ type: "input", content, entry: { kind: CHAT_ENTRY, data }, requestId: id, whenBusy: "steer" },
 			CONTEXT,
@@ -509,7 +507,7 @@ export class Core {
 		const id = `nome:${ts}:${to}`;
 		const text = `${from} agora se chama ${to}.`;
 		const data: ChatEntryData = { author: BOT, text, ts, messageId: id };
-		const content = `[${NAME} · ${formatTime(ts)}] (aviso do sistema) ${text}`;
+		const content = `[${await this.#chatlog.botName()} · ${formatTime(ts)}] (aviso do sistema) ${text}`;
 		await this.conversation.submit(
 			{ type: "write", requestId: id, entry: { kind: CHAT_ENTRY, data, model: [{ role: "user", content, timestamp: ts }] } },
 			CONTEXT,

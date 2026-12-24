@@ -39,7 +39,7 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
 
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    /** Errors about no message: `name` (a rename refused), `conflict` and `instructions` (an edit refused). */
+    /** Errors about no message: `name` and `bot_name` (a rename refused), `conflict` and `instructions` (an edit refused). */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
     private val _downloading = MutableStateFlow<Set<String>>(emptySet())
@@ -98,9 +98,11 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
         }
     }
 
-    fun rename(name: String) {
-        scope.launch { connection.send(ClientMessage.Name(name)) }
-    }
+    /** False without a connection. The VM answers with the new names, or a notice. */
+    suspend fun rename(name: String) = connection.send(ClientMessage.Name(name))
+
+    /** The bot's name, for everyone. False without a connection. */
+    suspend fun renameBot(name: String) = connection.send(ClientMessage.BotName(name))
 
     /** [version]: the one the person opened to edit, 0 if there was none. The VM answers with the new version. */
     fun saveInstructions(version: Int, text: String) {

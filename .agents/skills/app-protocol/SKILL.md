@@ -48,6 +48,8 @@ com as mensagens dela, e o nome escrito no app passa a ser o dela.
   mensagens antigas.
 - Nome: de 1 a 32 caracteres, sem caracteres de controle, espaços repetidos viram um só. Único no chat, sem
   diferenciar maiúsculas (o modelo precisa saber quem disse o quê). `bot` é do agente.
+- O bot tem um nome só, do grupo todo, que qualquer pessoa troca (`bot_name`). Sem ninguém trocar, é "Bot". Vai no
+  prompt, no app e nas notificações; o id dele é sempre `bot`, e é assim que a memória o chama. Não pode ser o de uma pessoa.
 - O modelo e a memória veem o nome que a pessoa tinha quando escreveu. A cada troca, o bot recebe um aviso ("Ana agora
   se chama Ana Paula."), que não aparece no chat.
 
@@ -88,13 +90,14 @@ App → VM:
   versão do bot (`person: "bot"`); é assim que o app sabe que o bot juntou. Só se o modelo falhar vem `conflict`, e o
   app mostra a atual antes de a pessoa salvar de novo.
 - `name { name }`: troca o nome da pessoa; todos recebem o `people` novo.
+- `bot_name { name }`: troca o nome do bot, para todos, com as regras do nome de uma pessoa; todos recebem o `people` novo.
 - `push { token }`: onde o push alcança o aparelho, o Firebase Installation ID (FID); `null` com as notificações desligadas.
   O app manda em toda conexão e quando muda.
 
 VM → app:
 
-- `people { people: [{ id, name }] }`: todas as pessoas do chat. Vem depois do handshake e quando alguém entra ou
-  troca de nome.
+- `people { people: [{ id, name }] }`: todas as pessoas do chat, e o bot com o id `bot`. Vem depois do handshake e
+  quando alguém entra ou um nome muda.
 - `ok { id, seq }`: o `send` foi gravado com esse `seq`.
 - `uploaded { id, size }`: quantos bytes do anexo a VM tem.
 - `part { id, offset, size, data }`: uma parte de um anexo pedido com `download`.
@@ -117,7 +120,7 @@ VM → app:
   - `at`: sem hora, ou hora sem deslocamento;
   - `instructions`: texto longo demais, ou sem versão; `conflict`: as instruções mudaram desde a versão editada e o
     modelo não conseguiu juntar;
-  - `name`: nome inválido ou de outra pessoa;
+  - `name`: nome inválido, de outra pessoa ou do bot; `bot_name`: nome inválido ou de uma pessoa;
   - `upload`: parte inválida, arquivo grande demais, de outra pessoa ou já enviado, ou envios pendentes demais;
   - `files`: o `send` cita um anexo que não existe, incompleto, de outra pessoa, já enviado, repetido, ou mais de 10;
   - `file`: o `download` pede um anexo que não existe ou que nenhuma mensagem leva.
@@ -130,7 +133,7 @@ Não há `ping` no protocolo: o WebSocket tem o dele, e um `sync` sempre tem res
 
 ## Anexos
 
-Foto, arquivo e áudio são arquivos; localização é texto, que o app escreve na mensagem.
+Foto, arquivo e áudio são arquivos.
 
 - Envio, em partes de até 32 KiB antes do base64: `upload { id, name, mime, size, offset, data }`. `id` é do app,
   diferente do da mensagem. A primeira parte fixa `name`, `mime` e `size` (até 25 MiB). A VM só grava uma parte que

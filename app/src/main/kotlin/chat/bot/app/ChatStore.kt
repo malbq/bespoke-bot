@@ -12,6 +12,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
+/** The name the author of something has now, from [ChatStore.people]. */
+fun Map<String, String>.nameOf(author: String) = this[author] ?: if (author == "bot") "Bot" else "Alguém"
+
 /** A message as the app keeps it. [seq] is null while the VM has not confirmed one of this app's messages. */
 @Serializable
 data class ChatItem(
@@ -56,7 +59,7 @@ class ChatStore(private val dir: File) : Inbox {
 
     private val _people = MutableStateFlow<Map<String, String>>(emptyMap())
 
-    /** Each person's name by id, as the VM last sent them: offline too, the names people have now. */
+    /** Each person's name by id, and the bot's by `bot`, as the VM last sent them: offline too, the names they have now. */
     val people: StateFlow<Map<String, String>> = _people.asStateFlow()
 
     init {
