@@ -1,14 +1,20 @@
 package chat.bot.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,16 +41,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -50,31 +60,125 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import java.time.Instant
-import kotlinx.coroutines.launch
 
 private const val INSTRUCTIONS_CHARS = 8000
+private const val NAME_CHARS = 32
 
-/** One screen for everything: the person's name and the bot's, the subscription's usage, and the group's instructions to the bot. */
+/**
+ * One screen for everything: the person's name and the bot's, the subscription's usage, and the group's instructions
+ * to the bot. What changes is saved by itself and shows at once in the whole app. Without a connection, nothing changes.
+ */
 @Composable
 fun ConfigScreen(chat: Chat, showUsage: Boolean, onShowUsage: (Boolean) -> Unit, onBack: () -> Unit) {
     val p = LocalPalette.current
     val state by chat.connection.state.collectAsState()
-    val online = state is ConnectionState.Online
-    BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(p.bg).imePadding()) {
-        ScreenBar("Configurações", leading = { IconAction(Icons.BACK, "Voltar", onClick = onBack) })
+    val people by chat.people.collectAsState()
+    val toasts = rememberToasts(chat)
+    val focus = LocalFocusManager.current
+    val note = note(state)
+    val enabled = note == null
+    // Leaving a field saves it, before the chat shows.
+    val leave = {
+        focus.clearFocus()
+        onBack()
+    }
+    BackHandler(onBack = leave)
+    Scaffold(
+        Modifier.imePadding(),
+        topBar = { ScreenBar("Configurações", leading = { IconAction(Icons.BACK, "Voltar", onClick = leave) }) },
+        snackbarHost = {
+            Column(Modifier.navigationBarsPadding()) {
+                SnackbarHost(toasts) { Toast(it.visuals.message) }
+                AnimatedVisibility(note != null, enter = fadeIn(tween(ENTER_MS, easing = EASE_OUT)), exit = fadeOut(tween(EXIT_MS, easing = EASE_OUT))) {
+                    // While it goes, it still says what it said.
+                    val said = remember { note.orEmpty() }
+                    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Toast("$said. Não dá para mudar nada agora.") }
+                }
+            }
+        },
+        containerColor = p.bg,
+        contentWindowInsets = WindowInsets(0),
+    ) { around ->
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(18.dp),
+            Modifier
+                .fillMaxSize()
+                .padding(around)
+                .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                // Room at the end for the toast.
+                .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 64.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
-            val people by chat.store.people.collectAsState()
-            NameSection(chat, "Seu nome", people[chat.me()].orEmpty(), "É como o grupo e o bot chamam você.", refusal = "name", save = chat::rename)
-            NameSection(chat, "Nome do bot", people.nameOf("bot"), "Vale para o grupo todo.", refusal = "bot_name", save = chat::renameBot)
-            UsageSection(chat, showUsage, onShowUsage)
-            InstructionsSection(chat, online)
+            val me = chat.me()
+            NameSection("Seu nome", people[me].orEmpty(), "É como o grupo e o bot chamam você.", enabled) { chat.rename(me, it) }
+            NameSection("Nome do bot", people.nameOf("bot"), "Vale para o grupo todo.", enabled) { chat.rename("bot", it) }
+            UsageSection(chat, showUsage, enabled, onShowUsage)
+            InstructionsSection(chat, people, enabled)
         }
     }
+}
+
+/**
+ * A field that saves by itself, once the person is done: on leaving it, the screen or the app, not at each letter, since
+ * everyone gets what is saved. [clean] gives the text to save, or null for one that is not worth it: then the old one is
+ * back. [onStart]: the person began to edit.
+ */
+@Composable
+private fun AutoField(
+    value: String,
+    description: String,
+    enabled: Boolean,
+    max: Int,
+    clean: (String) -> String?,
+    onSave: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    fontSize: Int = 16,
+    keyboard: KeyboardOptions,
+    onStart: () -> Unit = {},
+    onLength: (Int) -> Unit = {},
+) {
+    var draft by remember { mutableStateOf(value) }
+    var start by remember { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(value) { if (start == null) draft = value }
+    LaunchedEffect(draft) { onLength(draft.length) }
+    val finish = {
+        val before = start
+        start = null
+        if (before != null) {
+            // Untouched, it takes what someone else may have saved meanwhile.
+            val text = if (draft == before) null else clean(draft)
+            draft = text ?: value
+            if (text != null) onSave(text)
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        finish()
+        focus.clearFocus()
+    }
+    BoxField(
+        draft,
+        { draft = it.take(max) },
+        description,
+        modifier.onFocusChanged {
+            if (!it.isFocused) {
+                finish()
+            } else if (start == null) {
+                start = draft
+                onStart()
+            }
+        },
+        singleLine = singleLine,
+        enabled = enabled,
+        fontSize = fontSize,
+        keyboard = keyboard,
+        actions = KeyboardActions(onDone = { focus.clearFocus() }),
+    )
 }
 
 @Composable
@@ -85,37 +189,25 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
     }
 }
 
-/** A name to change, saved from the keyboard. [refusal]: the VM's error for one it does not take. */
 @Composable
-private fun NameSection(chat: Chat, title: String, current: String, hint: String, refusal: String, save: suspend (String) -> Boolean) {
-    val p = LocalPalette.current
-    var name by rememberSaveable(current) { mutableStateOf(current) }
-    var problem by remember(current) { mutableStateOf<String?>(null) }
-    val focus = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(current) { chat.notices.collect { if (it == refusal) problem = "Esse nome não serve ou já é de alguém do grupo." } }
+private fun NameSection(title: String, name: String, hint: String, enabled: Boolean, onSave: (String) -> Unit) {
     Section(title) {
-        BoxField(
+        AutoField(
             name,
-            {
-                name = it
-                problem = null
-            },
             title,
+            enabled,
+            NAME_CHARS,
+            // As the VM keeps it.
+            clean = { it.trim().replace(Regex("\\s+"), " ").ifEmpty { null } },
+            onSave,
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-            actions = KeyboardActions(onDone = {
-                focus.clearFocus()
-                if (name.isNotBlank() && name.trim() != current) {
-                    scope.launch { if (!save(name.trim())) problem = "Não foi salvo: sem conexão." }
-                }
-            }),
         )
-        Text(problem ?: hint, color = if (problem != null) p.errInk else p.muted, fontSize = 12.sp)
+        Text(hint, color = LocalPalette.current.muted, fontSize = 12.sp)
     }
 }
 
 @Composable
-private fun UsageSection(chat: Chat, showUsage: Boolean, onShowUsage: (Boolean) -> Unit) {
+private fun UsageSection(chat: Chat, showUsage: Boolean, enabled: Boolean, onShowUsage: (Boolean) -> Unit) {
     val p = LocalPalette.current
     val plan by chat.plan.collectAsState()
     Section("Uso da assinatura") {
@@ -154,7 +246,8 @@ private fun UsageSection(chat: Chat, showUsage: Boolean, onShowUsage: (Boolean) 
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(4.dp))
-                .clickable(role = Role.Switch) { onShowUsage(!showUsage) }
+                .alpha(if (enabled) 1f else 0.5f)
+                .clickable(enabled = enabled, role = Role.Switch) { onShowUsage(!showUsage) }
                 .semantics(mergeDescendants = true) { stateDescription = if (showUsage) "ligado" else "desligado" }
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -185,61 +278,16 @@ private fun Switch(on: Boolean) {
 }
 
 /**
- * The text the bot reads with every message. Saved from the version it was opened at: when two people save at
- * once the bot joins both and saves the result as its own; only when it cannot does the VM say `conflict`, and
- * then the screen shows the current text to edit again.
+ * The text the bot reads with every message. Saved from the version it was opened at: when two people edit at once, the
+ * bot joins both and saves the result as its own; only when it cannot does the VM say `conflict`.
  */
 @Composable
-private fun InstructionsSection(chat: Chat, online: Boolean) {
+private fun InstructionsSection(chat: Chat, people: Map<String, String>, enabled: Boolean) {
     val p = LocalPalette.current
-    val people by chat.store.people.collectAsState()
     val saved by chat.instructions.collectAsState()
-    val savedText = saved?.text.orEmpty()
-    var base by rememberSaveable { mutableIntStateOf(saved?.version ?: 0) }
-    var baseText by rememberSaveable { mutableStateOf(savedText) }
-    var draft by rememberSaveable { mutableStateOf(savedText) }
-    var saving by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    val focus = LocalFocusManager.current
-
-    // A new version replaces the text on the screen unless the person is editing it.
-    LaunchedEffect(saved) {
-        val now = saved ?: return@LaunchedEffect
-        val wasSaving = saving
-        if (wasSaving || draft == baseText) {
-            base = now.version
-            baseText = now.text
-            draft = now.text
-        }
-        if (wasSaving) {
-            saving = false
-            status = if (now.person == chat.me()) "Salvo." to false else "O bot juntou com outra edição feita ao mesmo tempo." to false
-        }
-    }
-    LaunchedEffect(Unit) {
-        chat.notices.collect {
-            when (it) {
-                "conflict" -> {
-                    saving = false
-                    saved?.let { now ->
-                        base = now.version
-                        baseText = now.text
-                    }
-                    status = "Alguém mudou as instruções ao mesmo tempo e o bot não conseguiu juntar. Veja a versão atual e salve de novo." to true
-                    draft = saved?.text.orEmpty()
-                }
-                "instructions" -> {
-                    saving = false
-                    status = "As instruções não foram aceitas: no máximo $INSTRUCTIONS_CHARS caracteres." to true
-                }
-                "offline" -> {
-                    saving = false
-                    status = "Sem conexão. Tente de novo quando voltar." to true
-                }
-            }
-        }
-    }
-
+    val text by chat.instructionsText.collectAsState()
+    var base by remember { mutableIntStateOf(0) }
+    var length by remember { mutableIntStateOf(text.length) }
     Section("Instruções do grupo") {
         Text(
             saved?.let { "v${it.version} · ${people.nameOf(it.person)} · ${spoken(it.at)}" }
@@ -247,28 +295,20 @@ private fun InstructionsSection(chat: Chat, online: Boolean) {
             color = p.muted,
             fontSize = 12.sp,
         )
-        BoxField(
-            draft,
-            {
-                draft = it.take(INSTRUCTIONS_CHARS)
-                status = null
-            },
+        AutoField(
+            text,
             "Instruções do grupo",
+            enabled,
+            INSTRUCTIONS_CHARS,
+            clean = { it.trim() },
+            onSave = { chat.saveInstructions(base, it) },
             Modifier.heightIn(min = 160.dp),
             singleLine = false,
             fontSize = 14,
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            onStart = { base = saved?.version ?: 0 },
+            onLength = { length = it },
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${draft.length} / $INSTRUCTIONS_CHARS", Modifier.weight(1f), color = p.muted, fontSize = 12.sp)
-            val canSave = online && !saving && draft != baseText
-            GoButton(Modifier.width(110.dp).height(40.dp), enabled = canSave, onClick = {
-                focus.clearFocus()
-                saving = true
-                status = null
-                chat.saveInstructions(base, draft)
-            }) { GoText(if (saving) "Salvando…" else "Salvar") }
-        }
-        Status(status?.first, if (status?.second == true) p.errInk else p.muted)
+        Text("$length / $INSTRUCTIONS_CHARS", color = p.muted, fontSize = 12.sp)
     }
 }

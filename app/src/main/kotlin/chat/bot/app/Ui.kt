@@ -26,8 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -53,6 +56,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 // What the screens share: times as people read them, the bar on top, buttons and fields.
 
@@ -99,6 +103,55 @@ internal fun Status(text: String?, color: Color, modifier: Modifier = Modifier, 
         label = "status",
     ) { (shown, ink) ->
         if (shown != null) Text(shown, color = ink, fontSize = fontSize, lineHeight = fontSize * 1.35f, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** What a person is told of the connection; null when there is nothing to tell. */
+internal fun note(state: ConnectionState): String? = when (state) {
+    is ConnectionState.Online, ConnectionState.Connecting -> null
+    ConnectionState.Offline -> "Sem conexão"
+    is ConnectionState.Refused -> when (state.error) {
+        "unknown_device" -> "Este aparelho não está mais no grupo"
+        "version" -> "Atualize o app"
+        else -> "Tente de novo mais tarde"
+    }
+}
+
+/** What to say of the notices of [Chat]. */
+private val NOTICES = mapOf(
+    "name" to "Esse nome não serve ou já é de alguém do grupo.",
+    "bot_name" to "O bot não pode ter esse nome: não serve ou é de alguém do grupo.",
+    "conflict" to "Suas instruções não foram salvas: alguém mudou o texto ao mesmo tempo.",
+    "instructions" to "As instruções não foram aceitas.",
+    "merged" to "O bot juntou suas instruções com outra edição feita ao mesmo tempo.",
+)
+
+/** The toasts of a screen, with what became of the person's changes. */
+@Composable
+internal fun rememberToasts(chat: Chat): SnackbarHostState {
+    val toasts = remember { SnackbarHostState() }
+    LaunchedEffect(chat) { chat.notices.collect { code -> NOTICES[code]?.let { launch { toasts.say(it) } } } }
+    return toasts
+}
+
+/** The newest one at once: what it says is about what the person just did. */
+internal suspend fun SnackbarHostState.say(text: String) {
+    currentSnackbarData?.dismiss()
+    showSnackbar(text)
+}
+
+/** What went wrong with what the person just did, or what keeps them from doing it: over the screen, at its end. */
+@Composable
+internal fun Toast(text: String) {
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Alignment.Center) {
+        val shape = RoundedCornerShape(20.dp)
+        Text(
+            text,
+            Modifier.shadow(3.dp, shape).background(p.icon, shape).padding(horizontal = 16.dp, vertical = 10.dp),
+            color = p.bg,
+            fontSize = 14.sp,
+        )
     }
 }
 
@@ -208,6 +261,7 @@ internal fun BoxField(
         modifier
             .fillMaxWidth()
             .then(if (singleLine) Modifier.height(height) else Modifier)
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(RoundedCornerShape(4.dp))
             .background(p.field)
             .border(1.dp, p.fieldEdge, RoundedCornerShape(4.dp))

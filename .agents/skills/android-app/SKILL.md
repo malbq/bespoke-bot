@@ -77,10 +77,14 @@ Decisões de escopo:
 - Configurações numa tela só: o nome da pessoa e o do bot (editáveis), as instruções do grupo (mensagem `instructions`), o resumo
   do uso da assinatura (mensagem `plan`) e uma chave para mostrar esse uso no chat.
 - O nome do bot é o título do chat e aparece onde ele fala. Vem no `people`, com o id `bot`, e fica guardado: sem conexão também.
-- As configurações não mostram "Sem conexão" no topo (pedido do dono, 2026-12-24). Só um nome que não pôde ser salvo diz por quê.
+- As configurações não têm botão de salvar (pedido do dono, 2026-12-24): cada campo salva sozinho quando a pessoa termina
+  (concluir, tocar fora, voltar, sair do app), não a cada letra, porque o grupo todo recebe o que se salva. O que mudou
+  aparece na hora no app inteiro, antes da resposta da VM (`Chat.people` e `Chat.instructionsText`), e vai de novo se a
+  conexão cair. O que a VM recusa volta ao que era, com um toast nas duas telas.
+- Sem conexão, as configurações abrem com tudo desabilitado e um toast fixo embaixo diz por quê, não o topo.
 - Instruções do grupo: qualquer pessoa edita, e o bot também. A tela mostra quem escreveu por último e quando. Um
   conflito de versões não volta para a pessoa resolver: o bot junta as duas versões e o app só avisa que juntou. Só
-  se o bot não conseguir juntar (`conflict`) a tela troca o texto pela versão atual e pede para salvar de novo.
+  se o bot não conseguir juntar (`conflict`) a tela volta para a versão atual, com um aviso.
 - Uso da assinatura: nas configurações, percentual e hora de renovação das janelas de 5 h e 7 dias, e de quando é a
   medida. Com a chave ligada, o chat mostra embaixo do campo de texto só duas barras finas e juntas, sem texto, em dois
   tons: a de 5 h em cima. A chave é do aparelho, não vai para a VM.

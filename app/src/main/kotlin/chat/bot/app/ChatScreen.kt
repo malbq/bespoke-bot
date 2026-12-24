@@ -43,7 +43,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,37 +110,24 @@ fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
     val state by chat.connection.state.collectAsState()
     val answering by chat.answering.collectAsState()
     val plan by chat.plan.collectAsState()
-    val people by chat.store.people.collectAsState()
+    val people by chat.people.collectAsState()
     // Who this device is, kept from the pairing: offline too.
     val me = (state as? ConnectionState.Online)?.person ?: chat.me()
 
-    val note = when (val s = state) {
-        is ConnectionState.Online, ConnectionState.Connecting -> null
-        ConnectionState.Offline -> "Sem conexão"
-        is ConnectionState.Refused -> when (s.error) {
-            "unknown_device" -> "Este aparelho não está mais no grupo"
-            "version" -> "Atualize o app"
-            else -> "Tente de novo mais tarde"
-        }
-    }
-    val toasts = remember { SnackbarHostState() }
+    val toasts = rememberToasts(chat)
     val scope = rememberCoroutineScope()
     Scaffold(
         Modifier.imePadding(),
         topBar = {
             ScreenBar(
                 people.nameOf("bot"),
-                note,
+                note(state),
                 noteColor = if (state is ConnectionState.Refused) p.errInk else p.warnInk,
                 trailing = { IconAction(Icons.GEAR, "Configurações", onClick = onConfig) },
             )
         },
         bottomBar = {
-            Composer(chat, plan.takeIf { showUsage }) { problem ->
-                // The newest one at once: what it says is about what the person just did.
-                toasts.currentSnackbarData?.dismiss()
-                scope.launch { toasts.showSnackbar(problem) }
-            }
+            Composer(chat, plan.takeIf { showUsage }) { scope.launch { toasts.say(it) } }
         },
         snackbarHost = { SnackbarHost(toasts) { Toast(it.visuals.message) } },
         containerColor = p.bg,
@@ -149,21 +135,6 @@ fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
     ) { around ->
         // Without a connection, whether the bot is still at it is unknown.
         Messages(items, me, people, answering && state is ConnectionState.Online, chat, around)
-    }
-}
-
-/** What went wrong with what the person just did: over the conversation, above the field, and gone by itself. */
-@Composable
-private fun Toast(text: String) {
-    val p = LocalPalette.current
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Alignment.Center) {
-        val shape = RoundedCornerShape(20.dp)
-        Text(
-            text,
-            Modifier.shadow(3.dp, shape).background(p.icon, shape).padding(horizontal = 16.dp, vertical = 10.dp),
-            color = p.bg,
-            fontSize = 14.sp,
-        )
     }
 }
 

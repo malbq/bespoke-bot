@@ -174,16 +174,28 @@ class ConnectionTest {
         val bia = (within { connection.online() } as ConnectionState.Online).person
         within { store.people.first { it[bia] == "Bia" } }
 
-        // The bot's new name comes back with everyone's, and stays on the phone. Then the old one, for the other tests.
-        assertEquals("Bot", store.people.value.nameOf("bot"))
-        assertTrue(chat.renameBot("Jarvis"))
+        // A new name shows before the VM has it, then comes back with everyone's and stays on the phone.
+        assertEquals("Bot", chat.people.value.nameOf("bot"))
+        chat.rename("bot", "Jarvis")
+        within { chat.people.first { it.nameOf("bot") == "Jarvis" } }
         within { store.people.first { it.nameOf("bot") == "Jarvis" } }
         assertEquals("Jarvis", ChatStore(dir).people.value.nameOf("bot"))
-        assertTrue(chat.renameBot("Bot"))
-        within { store.people.first { it.nameOf("bot") == "Bot" } }
+        // One the VM refuses goes back, and the person hears why.
+        val refused = async(start = CoroutineStart.UNDISPATCHED) { chat.notices.first() }
+        chat.rename("bot", "Bia")
+        assertEquals("bot_name", within { refused.await() })
+        within { chat.people.first { it.nameOf("bot") == "Jarvis" } }
         connection.stop()
         hello = Hello()
         me = bia
+
+        // Changed as the connection dropped: it shows, and goes when there is one again. The bot gets its old name back,
+        // for the other tests.
+        chat.rename("bot", "Bot")
+        chat.saveInstructions(0, "Seja breve.")
+        within { chat.people.first { it.nameOf("bot") == "Bot" } }
+        within { chat.instructionsText.first { it == "Seja breve." } }
+        assertEquals("Jarvis", store.people.value.nameOf("bot"))
 
         testServer.reply("Anotado.")
         chat.send("Comprar pão.")
@@ -191,6 +203,8 @@ class ConnectionTest {
         connection.start()
         val items = within { store.items.first { list -> list.size == 2 && list.all { it.seq != null } } }
         assertEquals(listOf(bia to "Comprar pão.", "bot" to "Anotado."), items.map { it.author to it.text })
+        within { store.people.first { it.nameOf("bot") == "Bot" } }
+        assertEquals("Seja breve.", within { chat.instructions.first { it != null } }?.text)
         connection.stop()
     }
 

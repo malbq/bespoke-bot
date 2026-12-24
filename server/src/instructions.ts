@@ -57,6 +57,8 @@ export class Instructions {
 	 * edits and the result is saved as the bot's. `conflict` when it could not.
 	 */
 	async editFrom(person: string, ts: number, version: number, text: string): Promise<"saved" | "merged" | "conflict"> {
+		// The app sends an edit again when the connection dropped before the answer.
+		if ((await this.current())?.text === text.trim()) return "saved";
 		if (await this.edit(person, ts, (now) => (now.version === version ? text : undefined))) return "saved";
 		const base =
 			version === 0 ? "" : (await this.#db.get<{ text: string }>("SELECT text FROM chat_instructions WHERE id = ?", version))?.text;

@@ -9,9 +9,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -37,9 +40,26 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
     /** The group's instructions to the bot, as the VM last sent them; null until it does, or if nobody wrote any. */
     val instructions: StateFlow<ServerMessage.Instructions?> = _instructions.asStateFlow()
 
+    /** An edit of them on its way to the VM. */
+    private val editing = MutableStateFlow<ClientMessage.Instructions?>(null)
+
+    /** Their text as this person left it, before the VM answers. */
+    val instructionsText: StateFlow<String> =
+        combine(_instructions, editing) { saved, edit -> edit?.text ?: saved?.text.orEmpty() }.stateIn(scope, SharingStarted.Eagerly, "")
+
+    /** New names on their way to the VM, by id. */
+    private val renaming = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Everyone's name by id, the bot's too: a new one shows at once, before the VM answers. */
+    val people: StateFlow<Map<String, String>> =
+        combine(store.people, renaming) { saved, new -> saved + new }.stateIn(scope, SharingStarted.Eagerly, store.people.value)
+
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    /** Errors about no message: `name` and `bot_name` (a rename refused), `conflict` and `instructions` (an edit refused). */
+    /**
+     * What became of a change, when it is not what the person sees: `name` and `bot_name` (a rename refused),
+     * `conflict` and `instructions` (an edit refused), `merged` (the bot joined the edit with someone else's).
+     */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
     private val _downloading = MutableStateFlow<Set<String>>(emptySet())
@@ -62,6 +82,8 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
                 if (it is ConnectionState.Online) {
                     sent.clear()
                     deliver()
+                    for ((id, name) in renaming.value) sendName(id, name)
+                    editing.value?.let { connection.send(it) }
                 }
             }
         }
@@ -70,14 +92,31 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
                 when (event) {
                     is ServerMessage.Answering -> _answering.value = event.on
                     is ServerMessage.Plan -> _plan.value = event
-                    is ServerMessage.Instructions -> _instructions.value = event
-                    is ServerMessage.People -> store.setPeople(event.people)
+                    is ServerMessage.Instructions -> {
+                        _instructions.value = event
+                        val mine = editing.value
+                        if (mine != null && (event.text == mine.text || event.person == "bot")) {
+                            editing.compareAndSet(mine, null)
+                            if (event.text != mine.text) _notices.tryEmit("merged")
+                        }
+                    }
+                    is ServerMessage.People -> {
+                        store.setPeople(event.people)
+                        renaming.update { new -> new.filterNot { (id, name) -> Person(id, name) in event.people } }
+                    }
                     is ServerMessage.Uploaded -> waiting[event.id]?.trySend(event)
                     is ServerMessage.Part -> waiting[event.id]?.trySend(event)
                     is ServerMessage.Error -> {
                         val id = event.id
                         when {
-                            id == null -> _notices.tryEmit(event.error)
+                            id == null -> {
+                                when (event.error) {
+                                    "name" -> renaming.update { it - me() }
+                                    "bot_name" -> renaming.update { it - "bot" }
+                                    "conflict", "instructions" -> editing.value = null
+                                }
+                                _notices.tryEmit(event.error)
+                            }
                             waiting[id] != null -> waiting[id]?.trySend(event)
                             else -> store.refuse(id, event.error)
                         }
@@ -98,17 +137,22 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
         }
     }
 
-    /** False without a connection. The VM answers with the new names, or a notice. */
-    suspend fun rename(name: String) = connection.send(ClientMessage.Name(name))
+    /** A new name for this person, or for the bot (`bot`), for everyone. It goes when there is a connection. */
+    fun rename(id: String, name: String) {
+        if ((store.people.value + renaming.value).nameOf(id) == name) return
+        renaming.update { it + (id to name) }
+        scope.launch { sendName(id, name) }
+    }
 
-    /** The bot's name, for everyone. False without a connection. */
-    suspend fun renameBot(name: String) = connection.send(ClientMessage.BotName(name))
+    private suspend fun sendName(id: String, name: String) =
+        connection.send(if (id == "bot") ClientMessage.BotName(name) else ClientMessage.Name(name))
 
-    /** [version]: the one the person opened to edit, 0 if there was none. The VM answers with the new version. */
+    /** [version]: the one the person began to edit, 0 if there was none. It goes when there is a connection. */
     fun saveInstructions(version: Int, text: String) {
-        scope.launch {
-            if (!connection.send(ClientMessage.Instructions(version, text))) _notices.tryEmit("offline")
-        }
+        if (text == (editing.value?.text ?: _instructions.value?.text.orEmpty())) return
+        val edit = ClientMessage.Instructions(version, text)
+        editing.value = edit
+        scope.launch { connection.send(edit) }
     }
 
     /** Brings a file down, unless it is here or on its way. */

@@ -283,6 +283,11 @@ describe("gateway", () => {
 			a.send({ type: "instructions", version: 1, text });
 			assert.equal((await a.next((m) => m.type === "error")).error, "instructions");
 		}
+		// The same edit again, after a drop: nothing to save nor to join.
+		a.send({ type: "instructions", version: 0, text: "Seja breve." });
+		a.send({ type: "sync", after: 0 });
+		await a.next((m) => m.type === "synced");
+		assert.equal((await core.instructions.current())?.version, 1);
 		// Bia still had the empty text open: the bot joins her edit with Ana's, and saves it as its own.
 		let prompt = "";
 		faux.setResponses([
