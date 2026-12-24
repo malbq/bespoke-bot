@@ -5,6 +5,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.OffsetDateTime
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -118,6 +120,43 @@ class ConnectionTest {
         )
         assertEquals(id, fresh.messages.getValue(mine).id)
         second.stop()
+    }
+
+    /** What a person sees must not flicker with each attempt: one change to offline, however many attempts fail. */
+    @Test
+    fun staysOfflineWhileItRetries() = runBlocking {
+        val attempts = AtomicInteger()
+        val unreachable = Connection(
+            Server("ws://127.0.0.1:1", testServer.key),
+            X25519.generatePrivate(),
+            MemoryInbox(),
+            scope,
+            hello = { Hello() },
+            log = { attempts.incrementAndGet() },
+        )
+        val seen = mutableListOf<ConnectionState>()
+        val watching = launch(Dispatchers.Unconfined) { unreachable.state.collect { seen += it } }
+        unreachable.start()
+        within { while (attempts.get() < 4) delay(20) }
+        assertEquals(listOf(ConnectionState.Connecting, ConnectionState.Offline), seen)
+        // Opened again later, it starts quiet.
+        unreachable.stop()
+        assertEquals(ConnectionState.Connecting, unreachable.state.value)
+        watching.cancel()
+    }
+
+    @Test
+    fun saysItIsOfflineOnceWhenTheServerGoesAway() = runBlocking {
+        val pairing = testServer.pair()
+        val connection = connection(X25519.generatePrivate(), MemoryInbox(), pairing.server) { Hello(pair = pairing.code, name = "Ana") }
+        val seen = mutableListOf<ConnectionState>()
+        val watching = launch(Dispatchers.Unconfined) { connection.state.collect { seen += it } }
+        connection.start()
+        val online = within { connection.online() }
+        testServer.close()
+        within { connection.state.first { it == ConnectionState.Offline } }
+        assertEquals(listOf(ConnectionState.Connecting, online, ConnectionState.Connecting, ConnectionState.Offline), seen)
+        watching.cancel()
     }
 
     @Test

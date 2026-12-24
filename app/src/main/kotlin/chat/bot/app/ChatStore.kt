@@ -26,7 +26,10 @@ data class ChatItem(
     /** The VM refused it (`error` with this id): text too long, for instance. */
     val error: String? = null,
     val files: List<FileInfo> = emptyList(),
-)
+) {
+    /** [at], read once: the list asks for every message's time each time it changes. */
+    val moment: OffsetDateTime by lazy(LazyThreadSafetyMode.PUBLICATION) { OffsetDateTime.parse(at) }
+}
 
 /**
  * The chat on the phone: an append-only file of [ChatItem] lines, the last line of an id winning, the last synced
@@ -42,6 +45,9 @@ class ChatStore(private val dir: File) : Inbox {
     private val peopleSerializer = MapSerializer(String.serializer(), String.serializer())
     private val byId = LinkedHashMap<String, ChatItem>()
     private var last = 0L
+
+    /** Messages are kept that [items] does not show yet. */
+    private var held = false
 
     private val _items = MutableStateFlow<List<ChatItem>>(emptyList())
 
@@ -112,7 +118,8 @@ class ChatStore(private val dir: File) : Inbox {
     override suspend fun store(message: ServerMessage.Msg) {
         lock.withLock {
             if (byId[message.id]?.seq == message.seq) return
-            save(ChatItem(message.id, message.author, message.text, message.ts, message.seq, message.cut, files = message.files))
+            append(ChatItem(message.id, message.author, message.text, message.ts, message.seq, message.cut, files = message.files))
+            held = true
         }
     }
 
@@ -122,6 +129,7 @@ class ChatStore(private val dir: File) : Inbox {
 
     override suspend fun setLastSeq(seq: Long) {
         lock.withLock {
+            if (held) publish()
             if (seq <= last) return
             last = seq
             seqFile.writeAtomically(seq.toString().encodeToByteArray())
@@ -138,9 +146,13 @@ class ChatStore(private val dir: File) : Inbox {
     }
 
     private fun save(item: ChatItem) {
+        append(item)
+        publish()
+    }
+
+    private fun append(item: ChatItem) {
         log.appendText(protocolJson.encodeToString(ChatItem.serializer(), item) + "\n")
         remember(item)
-        publish()
     }
 
     private fun remember(item: ChatItem) {
@@ -151,5 +163,6 @@ class ChatStore(private val dir: File) : Inbox {
     private fun publish() {
         val (confirmed, pending) = byId.values.partition { it.seq != null }
         _items.value = confirmed.sortedBy { it.seq } + pending
+        held = false
     }
 }

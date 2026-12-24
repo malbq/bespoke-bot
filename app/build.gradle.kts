@@ -36,8 +36,17 @@ android {
 
     buildTypes {
         // The app being developed sits next to the one people use, with its own data and pairing.
-        debug { applicationIdSuffix = ".dev" }
+        debug {
+            applicationIdSuffix = ".dev"
+            // Built as the one people get, or it would feel much slower than it is.
+            isDebuggable = false
+        }
         release { signingConfig = upload ?: signingConfigs.getByName("debug") }
+        configureEach {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     buildFeatures {

@@ -6,7 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.location.Location
 import android.location.LocationManager
 import android.media.MediaMetadataRetriever
@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,9 +54,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +75,8 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 // Attachments on the phone: picking and recording what goes up, showing, playing and opening what came.
@@ -296,7 +301,7 @@ internal fun RecordingRow(since: Long, onCancel: () -> Unit, onSend: () -> Unit)
             delay(250)
         }
     }
-    Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(p.errInk))
         Text(
             "Gravando áudio · ${duration(elapsed)}",
@@ -310,7 +315,7 @@ internal fun RecordingRow(since: Long, onCancel: () -> Unit, onSend: () -> Unit)
             color = p.muted,
             fontWeight = FontWeight.SemiBold,
         )
-        GoButton(Modifier.size(44.dp), "Enviar áudio", onClick = onSend) { LineIcon(Icons.SEND, p.onGo, size = 20.dp, stroke = 2.2f) }
+        GoButton(Modifier.size(48.dp), "Enviar áudio", onClick = onSend) { LineIcon(Icons.SEND, p.onGo, size = 20.dp, stroke = 2.2f) }
     }
 }
 
@@ -320,31 +325,32 @@ private fun duration(seconds: Long) = "%d:%02d".format(seconds / 60, seconds % 6
 @Composable
 internal fun Attachment(file: FileInfo, chat: Chat, ink: Color, muted: Color) {
     val context = LocalContext.current
-    val downloading by chat.downloading.collectAsState()
+    // Only what is about this file: every attachment on the screen would redraw for each other's download.
+    val loading by remember(file.id) { chat.downloading.map { file.id in it }.distinctUntilChanged() }.collectAsState(false)
     val state by chat.connection.state.collectAsState()
-    val here = file.id !in downloading && chat.store.has(file)
+    val here = remember(file.id, loading) { !loading && chat.store.has(file) }
     val online = state is ConnectionState.Online
     // Photos and voice come down by themselves; anything else when tapped.
     val automatic = file.mime.startsWith("image/") || file.mime.startsWith("audio/")
     LaunchedEffect(file.id, online, here) { if (automatic && online && !here) chat.fetch(file) }
     when {
-        file.mime.startsWith("image/") -> Photo(file, chat, here, file.id in downloading)
+        file.mime.startsWith("image/") -> Photo(file, chat, here, loading)
         file.mime.startsWith("audio/") -> Voice(file, chat, here, ink, muted)
         else -> Row(
             Modifier
                 .widthIn(min = 200.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(ink.copy(alpha = 0.07f))
                 .clickable(role = Role.Button) { if (here) open(context, chat, file) else if (online) chat.fetch(file) }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LineIcon(if (here) Icons.FILE else Icons.DOWN, ink, size = 28.dp, stroke = 1.5f)
             Column {
-                Text(file.name, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(file.name, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 Text(
-                    if (file.id in downloading) "Baixando… · ${sizeText(file.size)}" else "${kind(file)} · ${sizeText(file.size)}",
+                    if (loading) "Baixando… · ${sizeText(file.size)}" else "${kind(file)} · ${sizeText(file.size)}",
                     color = muted,
                     fontSize = 12.sp,
                 )
@@ -366,8 +372,10 @@ private fun kind(file: FileInfo): String {
 private fun Photo(file: FileInfo, chat: Chat, here: Boolean, downloading: Boolean) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val bitmap by produceState<ImageBitmap?>(null, file.id, here) {
-        value = if (here) withContext(Dispatchers.IO) { picture(chat.store.file(file.id)) } else null
+    val width = with(LocalDensity.current) { PHOTO_WIDTH.roundToPx() }
+    // One already read shows from the first frame: coming back to the chat, nothing blinks or changes size.
+    val bitmap by produceState(if (here) pictures.get(file.id) else null, file.id, here) {
+        value = if (here) withContext(Dispatchers.IO) { picture(file.id, chat.store.file(file.id), width) } else null
     }
     val shape = RoundedCornerShape(8.dp)
     val shown = bitmap
@@ -376,31 +384,37 @@ private fun Photo(file: FileInfo, chat: Chat, here: Boolean, downloading: Boolea
             shown,
             "Foto",
             Modifier
-                .width(240.dp)
+                .width(PHOTO_WIDTH)
                 .aspectRatio((shown.width.toFloat() / shown.height).coerceIn(0.5f, 2f))
                 .clip(shape)
                 .clickable(role = Role.Button) { open(context, chat, file) },
             contentScale = ContentScale.Crop,
         )
     } else {
-        Box(Modifier.width(240.dp).height(160.dp).clip(shape).background(p.chip), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(PHOTO_WIDTH).height(160.dp).clip(shape).background(p.chip), contentAlignment = Alignment.Center) {
             Text(if (downloading) "Baixando foto…" else "Foto · ${sizeText(file.size)}", color = p.muted, fontSize = 12.sp)
         }
     }
 }
 
-private val pictures = LruCache<String, ImageBitmap>(24)
+private val PHOTO_WIDTH = 240.dp
 
-/** A photo scaled down to about the screen's width, so a big one does not fill the memory. */
-private fun picture(file: File): ImageBitmap? {
-    pictures.get(file.path)?.let { return it }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0) return null
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= 1080) sample *= 2
-    val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-    return bitmap.asImageBitmap().also { pictures.put(file.path, it) }
+/** Photos read, up to an eighth of the memory the app may use. */
+private val pictures = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.asAndroidBitmap().allocationByteCount
+}
+
+/** A photo in the size it shows: a whole one takes tens of MB and a stutter. In the graphics memory, ready to draw. */
+private fun picture(id: String, file: File, width: Int): ImageBitmap? {
+    pictures.get(id)?.let { return it }
+    val bitmap = runCatching {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            // A wide photo is cropped to half its height, so it needs more width than it shows.
+            val scale = maxOf(width / info.size.width.toFloat(), width / 2f / info.size.height).coerceAtMost(1f)
+            decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+        }
+    }.getOrNull() ?: return null
+    return bitmap.asImageBitmap().also { pictures.put(id, it) }
 }
 
 /** One voice message plays at a time. */
@@ -437,9 +451,9 @@ private fun Voice(file: FileInfo, chat: Chat, here: Boolean, ink: Color, muted: 
     Row(
         Modifier
             .widthIn(min = 200.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable(enabled = here, role = Role.Button) { runCatching { Player.toggle(file.id, chat.store.file(file.id)) } }
-            .padding(vertical = 4.dp)
+            .padding(8.dp)
             .semantics(mergeDescendants = true) { contentDescription = if (playing) "Pausar áudio" else "Tocar áudio" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

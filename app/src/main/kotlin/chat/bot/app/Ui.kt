@@ -1,5 +1,12 @@
 package chat.bot.app
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,13 +39,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -50,7 +61,9 @@ internal val DAY_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("d 'de' M
 private val WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", PT)
 
 /** Local time is the screen's job: the VM and the store speak ISO 8601 with an offset. */
-internal fun local(at: String) = OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault())
+internal fun local(at: String) = local(OffsetDateTime.parse(at))
+
+internal fun local(at: OffsetDateTime): ZonedDateTime = at.atZoneSameInstant(ZoneId.systemDefault())
 
 /** A moment as people say it, near today: "hoje às 14:10", "ontem às 21:20", "sáb. às 09:00", "3 de março às 08:00". */
 internal fun spoken(at: String, today: LocalDate = LocalDate.now()): String {
@@ -66,7 +79,28 @@ internal fun spoken(at: String, today: LocalDate = LocalDate.now()): String {
     }
 }
 
-/** The bar on top of a screen: a title, a note under it, and room for a button on each side. */
+/** For what enters or moves by itself: fast at first, so it answers at once. Android's "remove animations" stops all of them. */
+internal val EASE_OUT: Easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+internal const val ENTER_MS = 200
+internal const val EXIT_MS = 120
+
+/** A status that comes, changes and goes with a fade, for the eye to catch without anything moving. */
+@Composable
+internal fun Status(text: String?, color: Color, modifier: Modifier = Modifier, fontSize: TextUnit = 12.sp) {
+    AnimatedContent(
+        text to color,
+        modifier,
+        transitionSpec = {
+            ContentTransform(fadeIn(tween(ENTER_MS, easing = EASE_OUT)), fadeOut(tween(EXIT_MS, easing = EASE_OUT)), sizeTransform = null)
+        },
+        contentAlignment = Alignment.CenterStart,
+        label = "status",
+    ) { (shown, ink) ->
+        if (shown != null) Text(shown, color = ink, fontSize = fontSize, lineHeight = fontSize * 1.35f, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The bar on top of a screen: a title, a note beside it, and room for a button on each side. The note never makes it taller. */
 @Composable
 internal fun ScreenBar(
     title: String,
@@ -82,14 +116,14 @@ internal fun ScreenBar(
             .shadow(3.dp, ambientColor = p.shadow, spotColor = p.shadow)
             .background(p.bar)
             .statusBarsPadding()
-            .height(56.dp)
-            .padding(start = if (leading == null) 18.dp else 4.dp, end = 4.dp),
+            .heightIn(min = 56.dp)
+            .padding(start = if (leading == null) 16.dp else 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.invoke()
-        Column(Modifier.weight(1f)) {
-            Text(title, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            if (note != null) Text(note, color = noteColor, fontSize = 12.sp)
+        Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Text(title, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Status(note, noteColor, Modifier.weight(1f), fontSize = 13.sp)
         }
         trailing?.invoke()
     }
@@ -101,14 +135,12 @@ internal fun IconAction(
     d: String,
     description: String,
     modifier: Modifier = Modifier,
-    width: Dp = 48.dp,
-    height: Dp = 48.dp,
     color: Color = LocalPalette.current.icon,
     onClick: () -> Unit,
 ) {
     Box(
         modifier
-            .size(width, height)
+            .size(48.dp)
             .clip(RoundedCornerShape(4.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -116,7 +148,7 @@ internal fun IconAction(
     ) { LineIcon(d, color) }
 }
 
-/** The raised gray button: send, enter, save. */
+/** The raised button: send, enter, save. */
 @Composable
 internal fun GoButton(
     modifier: Modifier,

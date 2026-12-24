@@ -2,7 +2,6 @@ package chat.bot.app
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,13 +9,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.app.NotificationManagerCompat
+
+/** The settings come over the chat from the side of the gear and leave the same way. */
+private val EASE_SHEET = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as BotApp
@@ -41,11 +53,21 @@ class MainActivity : ComponentActivity() {
                                 ask.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         }
-                        if (config) {
-                            ConfigScreen(current, showUsage, app::showUsage) { config = false }
-                        } else {
-                            ChatScreen(current, showUsage) { config = true }
+                        val focus = LocalFocusManager.current
+                        // The chat stays as it was under the settings: the draft, the place in it, and no time to draw it again.
+                        Box(if (config) Modifier.clearAndSetSemantics {} else Modifier) {
+                            ChatScreen(current, showUsage) {
+                                focus.clearFocus()
+                                config = true
+                            }
                         }
+                        AnimatedVisibility(
+                            config,
+                            // Touches stop here, not in the chat below.
+                            Modifier.pointerInput(Unit) {},
+                            enter = slideInHorizontally(tween(300, easing = EASE_SHEET)) { it },
+                            exit = slideOutHorizontally(tween(250, easing = EASE_SHEET)) { it },
+                        ) { ConfigScreen(current, showUsage, app::showUsage) { config = false } }
                     }
                 }
             }
@@ -71,11 +93,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A debug build also takes the pairing link and the name from the intent, for tests driven by adb:
+     * The development app also takes the pairing link and the name from the intent, for tests driven by adb:
      * `adb shell am start -n dev.malbq.bot.dev/chat.bot.app.MainActivity --es link 'bot://pair?…' --es name Ana`.
      */
     private fun debugPairing(intent: Intent) {
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (!packageName.endsWith(".dev")) return
         val pairing = parsePairingLink(intent.getStringExtra("link") ?: return) ?: return
         app.pair(pairing.copy(name = intent.getStringExtra("name")))
     }

@@ -63,7 +63,7 @@ fun ConfigScreen(chat: Chat, showUsage: Boolean, onShowUsage: (Boolean) -> Unit,
     Column(Modifier.fillMaxSize().background(p.bg).imePadding()) {
         ScreenBar(
             "Configurações",
-            if (online) null else "Sem conexão: o que mudar aqui vai quando voltar",
+            if (state == ConnectionState.Offline) "Sem conexão" else null,
             leading = { IconAction(Icons.BACK, "Voltar", onClick = onBack) },
         )
         Column(
@@ -168,7 +168,7 @@ private fun UsageSection(chat: Chat, showUsage: Boolean, onShowUsage: (Boolean) 
     }
 }
 
-/** A plain gray switch, drawn to match the palette. */
+/** A plain switch, drawn to match the palette. */
 @Composable
 private fun Switch(on: Boolean) {
     val p = LocalPalette.current
@@ -181,7 +181,7 @@ private fun Switch(on: Boolean) {
                 .offset(x = if (on) 20.dp else 2.dp)
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(if (on) p.field else p.muted)
+                .background(if (on) p.onGo else p.muted)
                 .border(1.dp, p.fieldEdge, CircleShape),
         )
     }
@@ -272,6 +272,6 @@ private fun InstructionsSection(chat: Chat, online: Boolean) {
                 chat.saveInstructions(base, draft)
             }) { GoText(if (saving) "Salvando…" else "Salvar") }
         }
-        status?.let { (text, bad) -> Text(text, color = if (bad) p.errInk else p.muted, fontSize = 12.sp) }
+        Status(status?.first, if (status?.second == true) p.errInk else p.muted)
     }
 }

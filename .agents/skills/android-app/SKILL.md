@@ -42,7 +42,9 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   eles: de uma vez, o teclado perde o resto. Tela: `adb exec-out screencap -p`.
 - Notificação de verdade: passe ao servidor de teste o caminho da chave do Firebase (`node app/testserver/server.ts <chave>`),
   feche o app, `adb shell am kill dev.malbq.bot.dev`, e mande uma mensagem como outra pessoa. Para ver o que chegou:
-  `dumpsys notification --noredact`, só as linhas do app de desenvolvimento. Testado assim em 2026-12-23: chega em uns 3 s.
+  `dumpsys notification --noredact`, só as linhas do app de desenvolvimento. Testado assim em 2026-12-24, com o R8 ligado: chega em segundos. A única chave é
+  a da produção: peça ao dono antes de usar, e passe `<(sudo cat …)`, sem copiar. A notificação toca: só com o "Não
+  perturbe" ligado (`settings get global zen_mode`).
 - Anexos de outra pessoa: um script em Node pareia com o mesmo `noise.ts` do servidor e manda `upload` e `send`.
 - Peças: `Connection` (WebSocket, Noise, reconexão com espera crescente, `sync` e `ack`), `ChatStore` (mensagens num
   arquivo de linhas JSON, a última linha de um `id` vale, os nomes das pessoas e os arquivos em `files/<id>`), `Chat`
@@ -79,7 +81,7 @@ Decisões de escopo:
   se o bot não conseguir juntar (`conflict`) a tela troca o texto pela versão atual e pede para salvar de novo.
 - Uso da assinatura: nas configurações, percentual e hora de renovação das janelas de 5 h e 7 dias, e de quando é a
   medida. Com a chave ligada, o chat mostra embaixo do campo de texto só duas barras finas e juntas, sem texto, em dois
-  cinzas: a de 5 h em cima. A chave é do aparelho, não vai para a VM.
+  tons: a de 5 h em cima. A chave é do aparelho, não vai para a VM.
 - Anexos, como num app de mensagens: foto da câmera (atalho no campo de texto), galeria, arquivo, localização e áudio
   gravado (o microfone vira o botão de enviar quando há texto). O protocolo está na seção "Anexos" da skill `app-protocol`.
   O clipe abre as quatro opções acima do campo.
@@ -90,7 +92,6 @@ Decisões de escopo:
   - Localização vai como texto: coordenadas e um link do mapa.
   - Fotos e áudios baixam sozinhos; outros arquivos, ao tocar. O que baixou fica no aparelho. Tocar num arquivo abre
     outro app com uma cópia com o nome original (o app mostra o nome que recebe).
-  - A lista acompanha uma mensagem nova quando já está no fim ou quando a mensagem é da própria pessoa.
 - Áudio vai direto ao gpt-6.3-astra, sem transcrição, e o grupo ouve o original no app. É o que o Codex faz: conteúdo
   `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e 20 min), só para modelos com entrada de áudio,
   que na assinatura hoje é só o gpt-6.3-astra. A escolha se confirma medindo o uso da assinatura e a qualidade das
@@ -99,9 +100,32 @@ Decisões de escopo:
 - Visual com volume, mas contido: sombra e relevo leves em botões, balões e campos, sem textura no fundo, sem cards
   nem caixas em volta das seções, sem ícones decorativos e sem textos de instrução. Nada de Material plano. Tema claro
   e escuro seguindo o aparelho, sem opção no app.
-- Cores só em cinza, entre o branco e o cinza, sem azul nem outro tom; só os avisos de erro e de alerta têm cor. A
-  paleta fica em `Theme.kt` e o dono do projeto a ajusta à mão: ela vale mais que as cores do protótipo. Cantos de 4 dp
-  em campos e botões; os balões seguem arredondados.
+- Cores: creme no tema claro, com o fundo mais claro que os balões, e marrom no escuro; erro e alerta têm cor própria. A
+  paleta fica em `Theme.kt` e o dono do projeto a ajusta à mão. Texto com contraste de pelo menos 4,5:1; borda de campo,
+  botão e barra de uso, 3:1. Cantos de 4 dp em campos e botões; os balões seguem arredondados.
+- Pessoa fala em balão, a própria à direita; o bot, em texto corrido na largura toda, sem balão. É a forma que diz quem é o
+  bot, e a resposta longa ganha espaço. Sem foto nem inicial ao lado: a coluna tiraria largura do texto.
+- Mensagens da mesma pessoa em até 3 minutos dividem um nome e uma hora (`Rows.kt`). Texto de 16 sp; toque de 48 dp.
+- Lendo mais acima, a tela não se mexe: um botão conta o que chegou e volta ao fim. Uma resposta maior que a tela abre no
+  começo dela. "respondendo" aparece onde a resposta vai entrar, num lugar reservado, para nada pular.
+- A conexão só aparece quando falta: "Sem conexão" depois de 3 s sem conseguir, e fica até voltar. Tentativa não aparece,
+  porque um texto que troca em menos de 1 s só distrai. "enviando" segue o mesmo princípio: só depois de 1 s.
+- O aviso da barra do topo fica ao lado do título, nunca embaixo: a barra não muda de altura.
+- Anexo no balão tem 4 dp de margem dos quatro lados e canto de 8 dp, que acompanha o de 12 dp do balão. Só texto usa
+  12 por 7 dp, porque a linha já traz espaço em cima e embaixo.
+- Poucas animações, e só para mostrar o que mudou: status surge e some (200 e 120 ms), mensagem nova surge enquanto as de
+  cima abrem espaço (as que acumularam aparecem todas de uma vez, sem animar), e as configurações deslizam por cima do chat, que fica parado (300 ms; 250 na volta). Nada de efeito
+  sem função. "Remover animações" do Android desliga todas, sem código nosso.
+- O chat continua montado por baixo das configurações: não perde o rascunho nem o ponto da leitura, e a volta não o desenha
+  de novo.
+- Desempenho: o app de desenvolvimento é compilado como o das pessoas (R8 ligado, sem depuração), para que o teste na mão
+  valha. Sem ofuscar: o código é aberto e o erro no logcat fica legível. Fotos são lidas no tamanho em que aparecem, e o
+  que anima sem parar é lido ao desenhar (`graphicsLayer`), não ao compor. Para comparar versões, use no celular
+  `dumpsys gfxinfo` com 1000 mensagens e fotos de 12 MP, depois de `cmd package compile -m speed`. Em 2026-12-24, o quadro mais
+  lento (percentil 99) caiu de 73 para uns 24 ms ao trocar de tela, de 25 para uns 14 ao rolar e de 53 para uns 37 com
+  mensagem nova; a memória, de 177 para uns 55 MB. A seleção de texto em cada mensagem não custa nada mensurável.
+- Links abrem ao tocar e o texto se copia com toque longo. Markdown aparece como veio.
+- Leitor de tela: cada mensagem é lida inteira (quem, hora, texto), e a que chega é anunciada.
 - Leitura do QR Code pelo leitor do Google Play Services (`play-services-code-scanner`): a tela da câmera é dele, e o
   app não pede permissão de câmera nem guarda imagem. O Play Services já é exigido pelo FCM. O módulo baixa junto com
   o app (`barcode_ui` no manifesto). Uma tela de câmera própria (CameraX com ML Kit) ficou de fora: mais código e

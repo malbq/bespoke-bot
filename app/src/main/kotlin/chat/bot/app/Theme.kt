@@ -8,31 +8,28 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 /**
- * The app's colors, light and dark, following the phone: only grays, adjusted by hand over time. Each value is a gray
- * as 0xFFRRGGBB with the same three bytes; [v] is a soft vertical gradient between two of them. Error and warning text
- * keep a color: they have to stand out.
+ * The app's colors, light and dark, following the phone: cream in the light, brown in the dark, adjusted by hand over
+ * time. [v] is a soft vertical gradient between two of them. Text has at least 4.5:1 on what is behind it, and what
+ * marks a control or a bar at least 3:1; in the light, the background is lighter than the bubbles.
  */
 class Palette(
     val bg: Color,
     val ink: Color,
     val muted: Color,
+    /** The names over the messages. */
+    val name: Color,
     val edge: Color,
     val field: Color,
     val fieldEdge: Color,
     val bar: Brush,
-    val highlight: Color,
     val icon: Color,
     /** Buttons: send, enter, read the QR Code; [onGo] is their text and icon. */
     val go: Brush,
     val onGo: Color,
+    /** The person's own bubble; [mineMuted] is the small text in it. */
     val mine: Brush,
-    val mineInk: Color,
-    val mineTime: Color,
-    val bot: Brush,
-    val botName: Color,
-    val botTime: Color,
+    val mineMuted: Color,
     val other: Brush,
-    val otherName: Color,
     val track: Color,
     /** The usage bars: the 5-hour window, the 7-day one, and either once it has renewed. */
     val fiveHours: Color,
@@ -47,25 +44,21 @@ class Palette(
 private fun v(top: Long, bottom: Long) = Brush.verticalGradient(listOf(Color(top), Color(bottom)))
 
 val Light = Palette(
-    bg = Color(0xFFEDEDED), ink = Color(0xFF1E1E1E), muted = Color(0xFF5E5E5E), edge = Color(0x1A000000),
-    field = Color(0xFFFFFFFF), fieldEdge = Color(0x17000000), bar = v(0xFFF7F7F7, 0xFFEBEBEB),
-    highlight = Color(0xB3FFFFFF), icon = Color(0xFF4A4A4A), go = v(0xFF6B6B6B, 0xFF575757), onGo = Color(0xFFFFFFFF),
-    mine = v(0xFFDCDCDC, 0xFFD2D2D2), mineInk = Color(0xFF1E1E1E), mineTime = Color(0xFF5E5E5E),
-    bot = v(0xFFF5F5F5, 0xFFEEEEEE), botName = Color(0xFF3C3C3C), botTime = Color(0xFF6A6A6A),
-    other = v(0xFFFFFFFF, 0xFFFAFAFA), otherName = Color(0xFF555555), track = Color(0xFFDDDDDD),
-    fiveHours = Color(0xFF6B6B6B), sevenDays = Color(0xFF9A9A9A), stale = Color(0xFFC4C4C4),
-    chip = Color(0x14000000), warnInk = Color(0xFF6B4500), errInk = Color(0xFF8C1D18), shadow = Color(0x33000000),
+    bg = Color(0xFFFEFDFA), ink = Color(0xFF292621), muted = Color(0xFF666156), name = Color(0xFF464137),
+    edge = Color(0x1A635B49), field = Color(0xFFFFFFFF), fieldEdge = Color(0xFF898375), bar = v(0xFFF8F5EE, 0xFFF2EEE5),
+    icon = Color(0xFF554F44), go = v(0xFF756C58, 0xFF635B49), onGo = Color(0xFFFFFFFF),
+    mine = v(0xFFEAE2CE, 0xFFE2DAC2), mineMuted = Color(0xFF5A554A), other = v(0xFFF5F1E9, 0xFFF0EBE1),
+    track = Color(0xFFE3DED2), fiveHours = Color(0xFF635B49), sevenDays = Color(0xFF7F7661), stale = Color(0xFFBBB5A2),
+    chip = Color(0x21554F44), warnInk = Color(0xFF6B4500), errInk = Color(0xFF8C1D18), shadow = Color(0x55635B49),
 )
 
 val Dark = Palette(
-    bg = Color(0xFF1B1B1B), ink = Color(0xFFECECEC), muted = Color(0xFFA6A6A6), edge = Color(0x12FFFFFF),
-    field = Color(0xFF262626), fieldEdge = Color(0x0FFFFFFF), bar = v(0xFF2B2B2B, 0xFF232323),
-    highlight = Color(0x0DFFFFFF), icon = Color(0xFFCFCFCF), go = v(0xFF5E5E5E, 0xFF4E4E4E), onGo = Color(0xFFFFFFFF),
-    mine = v(0xFF4A4A4A, 0xFF424242), mineInk = Color(0xFFF2F2F2), mineTime = Color(0xFFBDBDBD),
-    bot = v(0xFF363636, 0xFF303030), botName = Color(0xFFDADADA), botTime = Color(0xFFAAAAAA),
-    other = v(0xFF2C2C2C, 0xFF282828), otherName = Color(0xFFC2C2C2), track = Color(0xFF333333),
-    fiveHours = Color(0xFFBDBDBD), sevenDays = Color(0xFF888888), stale = Color(0xFF555555),
-    chip = Color(0x12FFFFFF), warnInk = Color(0xFFF4D490), errInk = Color(0xFFF3B6AE), shadow = Color(0x99000000),
+    bg = Color(0xFF1B1917), ink = Color(0xFFEEEAE4), muted = Color(0xFFB3ADA2), name = Color(0xFFDED8CC),
+    edge = Color(0x12FFFFFF), field = Color(0xFF141210), fieldEdge = Color(0xFF847D71), bar = v(0xFF2D2A26, 0xFF26231F),
+    icon = Color(0xFFD0CABD), go = v(0xFF807560, 0xFF796E5A), onGo = Color(0xFFFFFFFF),
+    mine = v(0xFF4E483D, 0xFF464036), mineMuted = Color(0xFFCBC6BB), other = v(0xFF302D29, 0xFF2C2925),
+    track = Color(0xFF37342F), fiveHours = Color(0xFFC5BCA9), sevenDays = Color(0xFF908877), stale = Color(0xFF5A554D),
+    chip = Color(0x21D0CABD), warnInk = Color(0xFFF4D490), errInk = Color(0xFFF3B6AE), shadow = Color(0x99000000),
 )
 
 val LocalPalette = staticCompositionLocalOf { Light }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The palette's bg (Theme.kt), for the window while the app opens. -->
-    <color name="bg">#FFEDEDED</color>
+    <color name="bg">#FEFDFA</color>
 </resources>

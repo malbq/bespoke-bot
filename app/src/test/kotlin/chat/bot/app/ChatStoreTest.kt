@@ -15,6 +15,9 @@ class ChatStoreTest {
         val store = ChatStore(dir)
         val mine = store.write("ana", "Oi.", now = at)
         store.store(ServerMessage.Msg(2, "bot:1", "bot", "Olá.", "2026-12-21T13:00:01Z"))
+        // Shown only when everything up to it is here, so a sync does not arrive on the screen piece by piece.
+        assertEquals(listOf(mine.id), store.items.value.map { it.id })
+        store.setLastSeq(2)
         // Unconfirmed messages stay at the end, after the bot's.
         assertEquals(listOf("bot:1", mine.id), store.items.value.map { it.id })
         assertEquals(listOf(mine.id), store.unconfirmed().map { it.id })

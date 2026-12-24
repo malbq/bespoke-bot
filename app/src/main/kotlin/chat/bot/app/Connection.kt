@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,19 +54,23 @@ interface Inbox {
     /** The last `seq` the app has everything up to: it goes in `sync` and `ack`. */
     suspend fun lastSeq(): Long
 
-    /** Keeps the message; the same `seq` or `id` twice is one message. */
+    /** Keeps the message; the same `seq` or `id` twice is one message. It shows with the next [setLastSeq]. */
     suspend fun store(message: ServerMessage.Msg)
 
     /** The VM has the message this app sent with [id], as [seq]. */
     suspend fun confirm(id: String, seq: Long)
 
+    /** Everything up to [seq] is here: after a sync, what was missed shows all at once. */
     suspend fun setLastSeq(seq: Long)
 }
 
+/** What a person is told of the connection, not each attempt: showing those flickers. */
 sealed interface ConnectionState {
-    data object Offline : ConnectionState
-
+    /** Not online, but only just: nothing to tell yet. Stopped counts as this, so opening the app starts quiet. */
     data object Connecting : ConnectionState
+
+    /** Trying for a while without success. Stays so through every attempt until one works. */
+    data object Offline : ConnectionState
 
     /** [person] is this person's id in the chat. */
     data class Online(val person: String, val device: String) : ConnectionState
@@ -90,7 +95,7 @@ class Connection(
     private val log: (String) -> Unit = {},
     private val client: OkHttpClient = defaultClient(),
 ) {
-    private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Offline)
+    private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Connecting)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
     private val _events = MutableSharedFlow<ServerMessage>(extraBufferCapacity = 64)
@@ -105,13 +110,24 @@ class Connection(
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch {
+            val patience = launch {
+                _state.collectLatest {
+                    if (it != ConnectionState.Connecting) return@collectLatest
+                    delay(QUIET_MS)
+                    _state.compareAndSet(ConnectionState.Connecting, ConnectionState.Offline)
+                }
+            }
             var wait = MIN_BACKOFF_MS
             while (isActive) {
-                _state.value = ConnectionState.Connecting
                 val online = runSession()
-                if (_state.value is ConnectionState.Refused) return@launch
-                _state.value = ConnectionState.Offline
-                if (online) wait = MIN_BACKOFF_MS
+                if (_state.value is ConnectionState.Refused) {
+                    patience.cancel()
+                    return@launch
+                }
+                if (online) {
+                    _state.value = ConnectionState.Connecting
+                    wait = MIN_BACKOFF_MS
+                }
                 delay(wait + (0..wait / 4).random())
                 wait = (wait * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
@@ -121,7 +137,7 @@ class Connection(
     fun stop() {
         job?.cancel()
         session?.ws?.close(1000, null)
-        _state.value = ConnectionState.Offline
+        _state.value = ConnectionState.Connecting
     }
 
     /** Sends when online; false otherwise, and the caller keeps the message to send later. */
@@ -249,6 +265,8 @@ class Connection(
     }
 
     companion object {
+        /** A usual connection, or a reconnection after a drop, fits in this. */
+        private const val QUIET_MS = 3_000L
         private const val MIN_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
 

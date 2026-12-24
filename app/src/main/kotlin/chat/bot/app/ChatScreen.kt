@@ -1,11 +1,17 @@
 package chat.bot.app
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,40 +36,59 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private fun dayLabel(day: LocalDate, today: LocalDate): String = when {
-    day == today -> "Hoje"
-    day == today.minusDays(1) -> "Ontem"
-    day.year == today.year -> day.format(DAY)
-    else -> day.format(DAY_YEAR)
-}
+/** The key of the row under the newest message, where the bot shows it is at work. */
+private const val ANSWERING = "answering"
+
+/** A message usually gets there faster than this: only a slower one says it is still going. */
+private const val SENDING_MS = 1_000L
 
 private val ERRORS = mapOf(
     "text" to "Não enviada: a mensagem é longa demais.",
@@ -85,8 +110,7 @@ fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(p.bg).imePadding()) {
         val note = when (val s = state) {
-            is ConnectionState.Online -> null
-            ConnectionState.Connecting -> "Conectando…"
+            is ConnectionState.Online, ConnectionState.Connecting -> null
             ConnectionState.Offline -> "Sem conexão"
             is ConnectionState.Refused -> when (s.error) {
                 "unknown_device" -> "Este aparelho não está mais no grupo"
@@ -100,63 +124,133 @@ fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
             noteColor = if (state is ConnectionState.Refused) p.errInk else p.warnInk,
             trailing = { IconAction(Icons.GEAR, "Configurações", onClick = onConfig) },
         )
-        val today = LocalDate.now()
-        val rows = remember(items, today) { rows(items, today) }
-        val list = rememberLazyListState()
-        // A new message shows when the list is at its end, or when it is the person's own.
-        val newest = items.lastOrNull()
-        LaunchedEffect(newest?.id) {
-            if (newest != null && (newest.author == me || list.firstVisibleItemIndex <= 2)) list.animateScrollToItem(0)
+        // Without a connection, whether the bot is still at it is unknown.
+        Messages(items, me, people, answering && state is ConnectionState.Online, chat, Modifier.weight(1f))
+        Composer(chat, plan.takeIf { showUsage })
+    }
+}
+
+/**
+ * The conversation, from the end up. At its end it follows what arrives; further up it stays where the person is
+ * reading, and a button counts what came and leads back.
+ */
+@Composable
+private fun Messages(items: List<ChatItem>, me: String, people: Map<String, String>, answering: Boolean, chat: Chat, modifier: Modifier) {
+    val today = LocalDate.now()
+    val rows = remember(items, today) { rows(items, today).asReversed() }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val away by remember {
+        derivedStateOf {
+            list.firstVisibleItemIndex > 1 || list.firstVisibleItemScrollOffset > list.layoutInfo.viewportSize.height / 3
         }
+    }
+    var seen by remember { mutableIntStateOf(items.size) }
+    LaunchedEffect(away, items.size) { if (!away) seen = items.size }
+    val unread = items.drop(seen).count { it.author != me }
+
+    val newest = items.lastOrNull()
+    // The end of the conversation before the newest message: whether the person was there decides if the list follows.
+    val end = remember { mutableStateOf(newest?.id) }
+    LaunchedEffect(newest?.id) {
+        val before = end.value
+        end.value = newest?.id
+        if (newest == null) return@LaunchedEffect
+        val lowest = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+        val near = lowest == null || lowest == ANSWERING ||
+            (lowest == before && list.firstVisibleItemScrollOffset <= list.layoutInfo.viewportSize.height / 3)
+        if (!near && newest.author != me) return@LaunchedEffect
+        list.scrollToItem(0)
+        // An answer taller than the screen shows from its start: that is where reading begins.
+        val shown = list.layoutInfo
+        val room = shown.viewportSize.height - shown.beforeContentPadding - shown.afterContentPadding
+        val height = shown.visibleItemsInfo.find { it.key == newest.id }?.size ?: 0
+        if (newest.author != me && height > room) list.scrollToItem(1, height - room)
+    }
+
+    // A new message fades in once the ones above made room: together they would overlap. Many at once, after a time
+    // away, are just there: animated, the screen would go empty first.
+    val count = remember { intArrayOf(items.size) }
+    val alone = remember(items) { (items.size - count[0] <= 1).also { count[0] = items.size } }
+
+    Box(modifier.fillMaxWidth()) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.fillMaxSize(),
             state = list,
             reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            contentPadding = PaddingValues(10.dp, 10.dp, 10.dp, 8.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
         ) {
-            items(rows.asReversed(), key = { it.key }) { row ->
+            item(key = ANSWERING) { Answering(answering) }
+            items(rows, key = { it.key }) { row ->
+                val enter = Modifier.animateItem(
+                    fadeInSpec = if (alone) tween(ENTER_MS, delayMillis = 60, easing = EASE_OUT) else null,
+                    placementSpec = if (alone) tween<IntOffset>(ENTER_MS, easing = EASE_OUT) else null,
+                    fadeOutSpec = null,
+                )
                 when (row) {
-                    is Line.Day -> DayChip(row.label)
-                    is Line.Message -> Bubble(row.item, chat, mine = row.item.author == me, name = people[row.item.author])
+                    is Line.Day -> DayChip(row.label, enter)
+                    is Line.Message -> Message(row, chat, mine = row.item.author == me, name = authorName(row.item, people), enter)
                 }
             }
         }
-        Composer(chat, answering, plan.takeIf { showUsage })
+        News(items, me, people)
+        AnimatedVisibility(
+            away,
+            Modifier.align(Alignment.BottomEnd).padding(8.dp),
+            enter = fadeIn(tween(100)) + scaleIn(tween(100), initialScale = 0.9f),
+            exit = fadeOut(tween(60)),
+        ) { EndButton(unread) { scope.launch { list.animateScrollToItem(0) } } }
     }
 }
 
-private sealed interface Line {
-    val key: String
+private fun authorName(item: ChatItem, people: Map<String, String>) = if (item.author == "bot") "Bot" else people[item.author] ?: "Alguém"
 
-    class Day(val label: String) : Line {
-        override val key = "day:$label"
+/** What a message holds, for a screen reader. */
+private fun spoken(item: ChatItem): String {
+    val files = item.files.map {
+        when {
+            it.mime.startsWith("image/") -> "foto"
+            it.mime.startsWith("audio/") -> "áudio"
+            else -> "arquivo ${it.name}"
+        }
     }
-
-    class Message(val item: ChatItem) : Line {
-        override val key = item.id
-    }
+    return (files + item.text).filter { it.isNotEmpty() }.joinToString(", ")
 }
 
-private fun rows(items: List<ChatItem>, today: LocalDate): List<Line> {
-    val out = mutableListOf<Line>()
-    var last: LocalDate? = null
-    for (item in items) {
-        val day = local(item.at).toLocalDate()
-        if (day != last) out += Line.Day(dayLabel(day, today))
-        last = day
-        out += Line.Message(item)
+/** Says each new message from someone else to a screen reader: one that enters a list is not announced by itself. */
+@Composable
+private fun News(items: List<ChatItem>, me: String, people: Map<String, String>) {
+    val newest = items.lastOrNull()?.takeIf { it.author != me }
+    val first = remember { newest?.id }
+    if (newest == null || newest.id == first) return
+    val said = "${authorName(newest, people)}: ${spoken(newest)}"
+    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = said })
+}
+
+/** Back to the end of the conversation, with how many messages came meanwhile. */
+@Composable
+private fun EndButton(unread: Int, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val said = "Ir para o fim" + when (unread) {
+        0 -> ""
+        1 -> ", 1 mensagem nova"
+        else -> ", $unread mensagens novas"
     }
-    return out
+    GoButton(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp), said, onClick = onClick) {
+        Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            if (unread > 0) Text("$unread", Modifier.clearAndSetSemantics {}, color = p.onGo, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            LineIcon(Icons.END, p.onGo, stroke = 2f)
+        }
+    }
 }
 
 @Composable
-private fun DayChip(label: String) {
+private fun DayChip(label: String, modifier: Modifier) {
     val p = LocalPalette.current
-    Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
         Text(
             label,
-            Modifier.clip(RoundedCornerShape(9.dp)).background(p.chip).padding(horizontal = 10.dp, vertical = 2.dp),
+            Modifier.clip(RoundedCornerShape(9.dp)).background(p.chip).padding(horizontal = 10.dp, vertical = 2.dp).semantics { heading() },
             color = p.muted,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -164,47 +258,93 @@ private fun DayChip(label: String) {
     }
 }
 
+/** A person speaks in a bubble, their own on the right; the bot, in plain text across the screen. */
 @Composable
-private fun Bubble(item: ChatItem, chat: Chat, mine: Boolean, name: String?) {
+private fun Message(line: Line.Message, chat: Chat, mine: Boolean, name: String, modifier: Modifier) {
     val p = LocalPalette.current
-    val bot = item.author == "bot"
-    val shape = if (mine) RoundedCornerShape(12.dp, 3.dp, 12.dp, 12.dp) else RoundedCornerShape(3.dp, 12.dp, 12.dp, 12.dp)
-    val time = local(item.at).format(HOUR)
-    val ink = if (mine) p.mineInk else p.ink
-    val muted = if (mine) p.mineTime else if (bot) p.botTime else p.muted
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        Column(
-            Modifier
-                .widthIn(max = 300.dp)
-                .shadow(1.dp, shape, ambientColor = p.shadow, spotColor = p.shadow)
-                .clip(shape)
-                .background(if (mine) p.mine else if (bot) p.bot else p.other)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            if (!mine) {
-                Text(
-                    if (bot) "Bot" else name ?: "Alguém",
-                    color = if (bot) p.botName else p.otherName,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+    val item = line.item
+    val time = remember(item) { local(item.moment).format(HOUR) }
+    val sending = mine && item.error == null && item.seq == null
+    val slow by produceState(sending && age(item) >= SENDING_MS, sending) {
+        if (sending) delay(SENDING_MS - age(item))
+        value = sending
+    }
+    val problem = item.error?.let { ERRORS[it] ?: "Não enviada ($it)." }
+    val said = listOfNotNull(if (mine) "Você" else name, time, spoken(item), "enviando".takeIf { slow }, problem)
+    Column(
+        modifier
+            .fillMaxWidth()
+            // Without a bubble around them, the bot's messages need the space to tell one from the next.
+            .padding(top = if (line.first) 14.dp else if (item.author == "bot") 10.dp else 2.dp)
+            .semantics(mergeDescendants = true) { contentDescription = said.joinToString(", ") },
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        if (!mine && line.first) Header(name) { Text(time, color = p.muted, fontSize = 12.sp) }
+        if (item.author == "bot") {
+            Content(item, chat, p.muted)
+        } else {
+            val shape = if (mine) RoundedCornerShape(12.dp, 3.dp, 12.dp, 12.dp) else RoundedCornerShape(3.dp, 12.dp, 12.dp, 12.dp)
+            Box(Modifier.fillMaxWidth(0.85f), if (mine) Alignment.TopEnd else Alignment.TopStart) {
+                Box(
+                    Modifier
+                        .shadow(1.dp, shape, ambientColor = p.shadow, spotColor = p.shadow)
+                        .clip(shape)
+                        .background(if (mine) p.mine else p.other)
+                        // A box shows its distance to the edge, the same all around; a line of text brings its own space above and below.
+                        .then(if (item.files.isEmpty()) Modifier.padding(horizontal = 12.dp, vertical = 7.dp) else Modifier.padding(4.dp)),
+                ) { Content(item, chat, if (mine) p.mineMuted else p.muted) }
             }
-            for (file in item.files) Attachment(file, chat, ink, muted)
-            if (item.text.isNotEmpty() || item.cut) {
-                Text(item.text + if (item.cut) "…" else "", color = ink, fontSize = 14.sp, lineHeight = 19.sp)
-            }
-            Text(
-                if (mine && item.seq == null && item.error == null) "$time · enviando" else time,
-                Modifier.align(Alignment.End),
-                color = muted,
-                fontSize = 11.sp,
-            )
         }
-        item.error?.let {
-            Text(ERRORS[it] ?: "Não enviada ($it).", Modifier.padding(top = 2.dp), color = p.errInk, fontSize = 12.sp)
+        if (mine && item.error == null && (line.last || slow)) {
+            // "enviando" before the hour: when it goes, the hour stays where it is.
+            Row(Modifier.padding(top = 3.dp)) {
+                AnimatedVisibility(slow, enter = fadeIn(tween(ENTER_MS, easing = EASE_OUT)), exit = fadeOut(tween(EXIT_MS, easing = EASE_OUT))) {
+                    Text("enviando · ", color = p.muted, fontSize = 12.sp)
+                }
+                Text(time, color = p.muted, fontSize = 12.sp)
+            }
+        }
+        if (problem != null) Text(problem, Modifier.padding(top = 3.dp), color = p.errInk, fontSize = 12.sp)
+    }
+}
+
+private fun age(item: ChatItem) = Duration.between(item.moment.toInstant(), Instant.now()).toMillis()
+
+/** Who speaks, and beside it when, or what they are doing. */
+@Composable
+private fun Header(name: String, beside: @Composable () -> Unit) {
+    Row(Modifier.padding(bottom = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Text(
+            name,
+            Modifier.weight(1f, fill = false),
+            color = LocalPalette.current.name,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        beside()
+    }
+}
+
+@Composable
+private fun Content(item: ChatItem, chat: Chat, muted: Color) {
+    val ink = LocalPalette.current.ink
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (file in item.files) Attachment(file, chat, ink, muted)
+        if (item.text.isNotEmpty() || item.cut) {
+            val text = remember(item.text, item.cut) { linked(item.text, if (item.cut) "…" else "") }
+            val besideFiles = if (item.files.isEmpty() || item.author == "bot") Modifier else Modifier.padding(start = 8.dp, end = 8.dp, bottom = 3.dp)
+            SelectionContainer(besideFiles) { Text(text, color = ink, fontSize = 16.sp, lineHeight = 22.sp) }
         }
     }
+}
+
+private fun linked(text: String, end: String): AnnotatedString = buildAnnotatedString {
+    append(text)
+    append(end)
+    val style = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+    for (range in links(text)) addLink(LinkAnnotation.Url(text.substring(range), style), range.first, range.last + 1)
 }
 
 /**
@@ -212,7 +352,7 @@ private fun Bubble(item: ChatItem, chat: Chat, mine: Boolean, name: String?) {
  * voice message when there is not. The clip opens the four ways to attach above the field.
  */
 @Composable
-private fun Composer(chat: Chat, answering: Boolean, plan: ServerMessage.Plan?) {
+private fun Composer(chat: Chat, plan: ServerMessage.Plan?) {
     val p = LocalPalette.current
     var draft by rememberSaveable { mutableStateOf("") }
     var sheet by rememberSaveable { mutableStateOf(false) }
@@ -233,7 +373,6 @@ private fun Composer(chat: Chat, answering: Boolean, plan: ServerMessage.Plan?) 
             .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (answering) Answering()
         problem?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = p.errInk, fontSize = 12.sp) }
         if (sheet) {
             AttachSheet {
@@ -257,30 +396,31 @@ private fun Composer(chat: Chat, answering: Boolean, plan: ServerMessage.Plan?) 
                     BasicTextField(
                         draft,
                         { draft = it },
-                        Modifier.weight(1f).heightIn(min = 44.dp, max = 110.dp).semantics { contentDescription = "Mensagem" },
-                        textStyle = TextStyle(color = p.ink, fontSize = 15.sp),
+                        Modifier.weight(1f).semantics { contentDescription = "Mensagem" },
+                        textStyle = TextStyle(color = p.ink, fontSize = 16.sp),
+                        maxLines = 5,
                         cursorBrush = SolidColor(p.ink),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         decorationBox = { field ->
-                            Box(Modifier.padding(start = 15.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
-                                if (draft.isEmpty()) Text("Mensagem", color = p.muted, fontSize = 15.sp)
+                            Box(Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), Alignment.CenterStart) {
+                                if (draft.isEmpty()) Text("Mensagem", color = p.muted, fontSize = 16.sp)
                                 field()
                             }
                         },
                     )
-                    IconAction(Icons.CLIP, "Anexar", width = 38.dp, height = 44.dp) { sheet = !sheet }
-                    IconAction(Icons.CAMERA, "Tirar foto", Modifier.padding(end = 2.dp), width = 40.dp, height = 44.dp) {
+                    IconAction(Icons.CLIP, "Anexar") { sheet = !sheet }
+                    IconAction(Icons.CAMERA, "Tirar foto") {
                         sheet = false
                         attacher.pick(Source.CAMERA)
                     }
                 }
                 if (draft.isNotBlank()) {
-                    GoButton(Modifier.size(44.dp), "Enviar", onClick = {
+                    GoButton(Modifier.size(48.dp), "Enviar", onClick = {
                         chat.send(draft)
                         draft = ""
                     }) { LineIcon(Icons.SEND, p.onGo, size = 20.dp, stroke = 2.2f) }
                 } else {
-                    GoButton(Modifier.size(44.dp), "Gravar áudio", onClick = {
+                    GoButton(Modifier.size(48.dp), "Gravar áudio", onClick = {
                         sheet = false
                         attacher.startRecording()
                     }) { LineIcon(Icons.MIC, p.onGo, size = 20.dp, stroke = 2f) }
@@ -291,36 +431,43 @@ private fun Composer(chat: Chat, answering: Boolean, plan: ServerMessage.Plan?) 
     }
 }
 
+/** The bot at work, where its answer will show. The place is always there, so nothing moves when it starts or stops. */
 @Composable
-private fun Answering() {
+private fun Answering(on: Boolean) {
     val p = LocalPalette.current
-    val transition = rememberInfiniteTransition(label = "answering")
-    Row(
-        Modifier.padding(horizontal = 8.dp).semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            repeat(3) { i ->
-                val alpha by transition.animateFloat(
-                    0.25f,
-                    0.25f,
-                    infiniteRepeatable(
-                        keyframes {
-                            durationMillis = 1200
-                            0.25f at 0
-                            1f at 480
-                            0.25f at 960
-                        },
-                        RepeatMode.Restart,
-                        initialStartOffset = StartOffset(i * 200),
-                    ),
-                    label = "dot$i",
-                )
-                Box(Modifier.size(5.dp).alpha(alpha).clip(CircleShape).background(p.botName))
-            }
+    val alpha = animateFloatAsState(if (on) 1f else 0f, tween(if (on) ENTER_MS else EXIT_MS, easing = EASE_OUT), label = "answering")
+    val shown by remember { derivedStateOf { alpha.value > 0f } }
+    Box(Modifier.padding(top = 14.dp).graphicsLayer { this.alpha = alpha.value }.then(if (on) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})) {
+        Header("Bot") {
+            Text("respondendo", color = p.muted, fontSize = 12.sp)
+            if (shown) Dots()
         }
-        Text("O bot está respondendo", color = p.botName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun Dots() {
+    val transition = rememberInfiniteTransition(label = "answering")
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        repeat(3) { i ->
+            val alpha = transition.animateFloat(
+                0.25f,
+                0.25f,
+                infiniteRepeatable(
+                    keyframes {
+                        durationMillis = 1200
+                        0.25f at 0
+                        1f at 480
+                        0.25f at 960
+                    },
+                    RepeatMode.Restart,
+                    initialStartOffset = StartOffset(i * 200),
+                ),
+                label = "dot$i",
+            )
+            // Read while drawing, not composing: the dots run for as long as the bot thinks.
+            Box(Modifier.size(5.dp).graphicsLayer { this.alpha = alpha.value }.clip(CircleShape).background(LocalPalette.current.name))
+        }
     }
 }
 
