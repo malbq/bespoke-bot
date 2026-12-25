@@ -5,14 +5,19 @@ falta no app está no começo da skill `android-app`.
 
 ## Próximos passos
 
-1. **Abrir o repositório.** O histórico inteiro foi conferido em 2026-12-21 (segredos, `.private-terms`, endereços,
+1. **De onde vêm as respostas, antes de outra pessoa entrar no chat.** Os termos não deixam a assinatura de uma pessoa
+   responder a outra, e o login do Codex usa um endereço que a documentação manda evitar (skill `architecture`, "Termos da
+   assinatura do ChatGPT"). Opções: a API paga para todos (um caminho só, e traz o áudio e o cache de 12 horas), ou o login
+   oficial para as mensagens do dono da conta e a API para as dos outros. Custo medido na tabela da API: US$ 0,38 na
+   primeira resposta depois de uma pausa e US$ 0,02 nas seguintes. Decisão do dono, porque envolve dinheiro.
+2. **Abrir o repositório.** Depois do item 1: hoje o README ensina a usar uma assinatura para o grupo inteiro. O histórico inteiro foi conferido em 2026-12-21 (segredos, `.private-terms`, endereços,
    e-mails, autores): nada sensível. Falta o dono escolher a licença (`LICENSE`), o idioma do README e mudar a
    visibilidade no GitHub.
-2. **Áudio direto ao gpt-6.3-astra**, sem transcrição. O pi-ai 1.10.0 não tem conteúdo de áudio e marca o modelo como só
+3. **Áudio direto ao gpt-6.3-astra**, sem transcrição. O pi-ai 1.10.0 não tem conteúdo de áudio e marca o modelo como só
    texto e imagem: pedir a mudança ao pi-ai e, até sair, uma correção local pequena. Formato do Codex: conteúdo
    `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e 20 min). Conferir com o modelo real se a
-   assinatura aceita. Depois, a mensagem no protocolo para o app.
-3. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
+   API aceita; o login oficial da assinatura não aceita áudio. Depois, a mensagem no protocolo para o app.
+4. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
    o `AGENTS.md` e as skills melhoram o resultado de um agente de código (o que não melhora, sai). Gasta a assinatura:
    definir o tamanho antes.
 
@@ -35,9 +40,7 @@ falta no app está no começo da skill `android-app`.
 
 - **Cache do prompt por 12 horas.** A primeira resposta depois de uma pausa longa relê tudo: medido em 2026-12-25, 3,9 s e
   US$ 0,38, contra 1,9 s e US$ 0,02 com o cache. A API da OpenAI aceita `prompt_cache_options.ttl: "12h"` (gravar custa o
-  dobro do de 30 minutos), mas a assinatura recusou no gpt-6-luna, numa chamada real em 2026-12-25: "prompt_cache_options is
-  not supported on this model". Na API pública, o catálogo do pi-ai marca os três modelos que usamos como compatíveis; logo,
-  a recusa deve ser do login do ChatGPT e valer também para o gpt-6.3-astra, que não foi testado.
+  dobro do de 30 minutos); a assinatura, pelo login do Codex, recusou no gpt-6-luna. Só volta se o bot passar para a API.
 - **Conexão reaproveitada nos serviços MCP.** Cada chamada abre uma conexão nova (estimativa: 0,3 a 0,5 s). Decidir com a
   duração das ferramentas no `bot stats`.
 

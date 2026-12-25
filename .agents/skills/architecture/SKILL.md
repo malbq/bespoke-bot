@@ -280,6 +280,23 @@ meio.
 - **Um escritor só.** Por isso gateway e núcleo ficam num processo, e o CLI nunca abre o Harness.
 - **Efeitos repetidos depois de uma queda.** A entrega usa o id da entrada e é idempotente. Ferramentas com efeito
   fora da VM precisam ser idempotentes ou ficar sem `replay: "safe"`.
+- **Termos da assinatura do ChatGPT** (lidos em 2026-12-25). O que vale para o bot:
+  - Existe um login oficial para outros programas, o "Sign in with ChatGPT", aberto a projetos de código aberto e a um
+    servidor que só o dono da conta controla. Ele usa a API pública (`api.openai.com/v1/responses`). A documentação manda não
+    usar os endereços `backend-api` do ChatGPT, e é um deles que o provider `openai-codex` usa. No pi-ai, é o login do
+    provider `openai`, que o README dele diz ter substituído o do Codex.
+  - A assinatura de uma pessoa não pode responder a outra: "Using one user's subscription to fulfill another user's
+    requests" é proibido, e "Another user's activity must not trigger requests to the authenticated user's account". Os
+    termos de uso gerais também proíbem disponibilizar a conta a mais alguém. Lembretes e compactação podem, com o
+    consentimento de quem é dono da conta.
+  - Esse login não aceita áudio. Os campos que ele recusa não incluem `prompt_cache_options`, que a documentação não cita.
+  - Não testar na assinatura campos que a documentação não oferece.
+
+  Fontes: [termos do Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+  [modelos e endereço](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference),
+  [limites](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations),
+  [servidor próprio](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) e
+  [termos de uso](https://openai.com/policies/row-terms-of-use/).
 - **Sem Claude no bot.** Fora do Claude Code, a assinatura do Claude só é suportada pelo Agent SDK, que não se
   encaixa no pi-durable sem adaptador. Por isso o bot usa só a assinatura do ChatGPT. Fontes:
   [central de ajuda](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
