@@ -1,6 +1,6 @@
 // The group's files: a folder on this machine (the Dropbox, BOT_FILES). The bot reads and organizes it, and copies
-// there the files sent in the chat, with pi-durable's own `read` and `bash`. Both run in pi-env's daemon, started as the Linux user BOT_FILES_USER: what that
-// user may not read (the bot's data, its token), the tools cannot read either.
+// there the files sent in the chat, with pi-durable's own `read` and `bash`. Both run in pi-env's daemon, started as the
+// Linux user BOT_FILES_USER: what that user may not read (the bot's data, its token), the tools cannot read either.
 import { defineExtension, section } from "@earendil-works/pi-durable";
 import { createBashTool, createReadTool, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { Connection, localDaemon, RemoteExecutionEnv } from "@earendil-works/pi-env";

@@ -99,13 +99,16 @@ O OptMem usa a mesma árvore para notas; aqui ela vale para a conversa toda.
      cada resumo.
    - Em empate, vai o mais antigo.
    - Só irmãos do mesmo tamanho se juntam.
+   - Quais pares se fundem não depende dos textos: a compactação decide tudo antes e escreve só os resumos que ficam (e os
+     de cada 4 níveis, de que os de cima são escritos), 8 ao mesmo tempo. Uma compactação de cada vez.
 5. **Compactor.** Uma mensagem que cabe em 512 bytes vira linha literal, sem modelo, e o autor não se perde.
    - Um modelo mais barato, com raciocínio, escreve só as linhas longas e os resumos.
    - Um resumo é escrito a partir das mensagens, não dos dois resumos de baixo: até 16 mensagens, lê as linhas; de 32 a
      256, os resumos de 16; e assim por diante, nunca mais de 16 textos.
    - Se ele falhar, o texto é cortado.
    - Uma linha que não começa com o nome do autor é descartada.
-6. **Zoom.** O modelo tem ferramentas para abrir um resumo nos filhos e para buscar por data (`memory_date`).
+6. **Zoom.** O modelo tem ferramentas para abrir um resumo no que está logo embaixo (até 16 textos) e para buscar por data
+   (`memory_date`), que mostra até 1.000 bytes de cada mensagem.
 
 O que o modelo vê a cada chamada está no segundo diagrama do `README.md`. Há três registros:
 
@@ -152,6 +155,20 @@ a faixa vai de nenhuma ferramenta a 4K tokens de ferramentas por resposta):
 
 Se a cota da assinatura apertar, o passo seguinte são as partes de 30K. Se o `bot stats` mostrar compactações segurando
 respostas (uma resposta grande de ferramenta, como a da Pluggy, gasta uns 20K), o limite é o que ajustar.
+
+### Quanto demora uma compactação
+
+**Decidido (2026-12-25): planejar as fusões e escrevê-las em paralelo.** Com a view no teto, cada linha nova pede em média
+uma fusão, e cada uma é uma chamada de uns 9 s. Antes iam uma por vez, e na compactação grande quase metade dos resumos era
+fundida logo depois de escrita. Simulado na forma da árvore de produção:
+
+| Mensagens compactadas | Antes | Depois |
+| --- | --- | --- |
+| 20 (uma pausa comum) | 20 chamadas, 3 min | 20 chamadas, menos de 0,5 min |
+| 100 | 94 chamadas, 14 min | 96 chamadas, 2 min |
+| 285 (40K tokens de conversa) | 277 chamadas, 41 min | 162 chamadas, 3 min |
+
+Importa quando a conversa passa do limite: a resposta espera a compactação. O `bot stats` mostra quanto cada uma levou.
 
 ### Quem escreve os resumos
 

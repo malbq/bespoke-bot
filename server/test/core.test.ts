@@ -296,8 +296,9 @@ describe("a compaction", () => {
 		let results: string[] = [];
 		const { first_ts } = (await r.db.get<{ first_ts: number }>("SELECT first_ts FROM mem_nodes WHERE id = '0.0'"))!;
 		const at = (ms: number) => new Date(first_ts + ms).toISOString();
+		const [oldest] = await r.core.tree.view(String(r.core.conversation.id));
 		const calls = [
-			fauxToolCall("memory_zoom", { id: "#1.0" }),
+			fauxToolCall("memory_zoom", { id: `#${oldest?.id}` }),
 			fauxToolCall("memory_zoom", { id: "0.0" }),
 			fauxToolCall("memory_zoom", { id: "9.9" }),
 			fauxToolCall("memory_date", { from: at(-60_000), query: "MENSAGEM" }),
@@ -315,14 +316,54 @@ describe("a compaction", () => {
 		]);
 		await r.ask("ana", "o que eu disse?");
 		const [summary, line, none, found, limited, literal, before, invalid] = results;
-		assert.match(summary!, /^#0\.0 \[.*\] ana: mensagem 0\n#0\.1 \[.*\] bot: resposta 0$/);
-		assert.match(line!, /^#0\.0 .*\n\nOriginal:\nmensagem 0$/);
+		assert.match(summary!, /^#0\.0 \[.*\] ana: mensagem 0\n#0\.1 \[.*\] bot: resposta 0(\n|$)/);
+		assert.match(line!, /^#0\.0 \[.*\] ana: mensagem 0$/);
 		assert.equal(none, "! Não há linha 9.9 nesta conversa.");
 		assert.deepEqual(found!.match(/(ana|bot): .*/g), ["ana: mensagem 0", "ana: mensagem 1", "ana: mensagem 2", "ana: mensagem 3"]);
 		assert.equal(limited!.match(/^#/gm)?.length, 1);
 		assert.equal(literal, "Nada encontrado.", "% is a character, not a wildcard");
 		assert.equal(before, "Nada encontrado.");
 		assert.match(invalid!, /^! Data inválida/);
+	});
+
+	it("finds a long message by a word of it, shows its start, and opens it whole", async (t) => {
+		const r = await rig(t, { keepRecentTokens: 1 });
+		const long = `${"muito ".repeat(300)}longa`;
+		r.faux.setResponses(["um", "dois"].map((text) => fauxAssistantMessage(text)));
+		await r.ask("ana", long);
+		await r.ask("ana", "outra");
+		await r.compact();
+		let results: string[] = [];
+		const from = "2020-01-01T00:00Z";
+		r.faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("memory_date", { from, query: "longa" }), fauxToolCall("memory_zoom", { id: "0.0" })], toolUse),
+			(context) => {
+				results = toolResults(context).map((result) => result.text);
+				return fauxAssistantMessage("Achei.");
+			},
+		]);
+		await r.ask("ana", "o que era longo?");
+		assert.match(results[0]!, /^#0\.0 \[.*\] ana: (muito )+.*…\n\(as mensagens que terminam em …/);
+		assert.ok(results[0]!.length < 1_300);
+		assert.ok(results[1]!.endsWith(`] ana: ${long}`));
+	});
+
+	it("waits for the one under way, instead of writing the same summaries again", async (t) => {
+		const r = await rig(t, { keepRecentTokens: 1, viewCapBytes: 600, compactor: true });
+		r.faux.setResponses(Array.from({ length: 8 }, (_, i) => fauxAssistantMessage(`resposta ${i}`)));
+		for (let i = 0; i < 8; i++) await r.ask("ana", `mensagem ${i}`);
+		r.faux.setResponses(
+			Array.from({ length: 50 }, () => async () => {
+				await new Promise((resolve) => setImmediate(resolve));
+				return fauxAssistantMessage("ana: resumo");
+			}),
+		);
+		await Promise.all([r.compact(), r.compact()]);
+		const count = async (sql: string) => (await r.db.get<{ n: number }>(sql))!.n;
+		const written = await count("SELECT COUNT(*) AS n FROM mem_nodes WHERE level > 0");
+		assert.ok(written > 0);
+		assert.equal(await count("SELECT COUNT(*) AS n FROM obs_requests WHERE purpose = 'merge'"), written);
+		assert.deepEqual(await compactions(r), [byPause, byPause]);
 	});
 
 	it("keeps what the tools did, and what they answered", async (t) => {

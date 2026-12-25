@@ -217,20 +217,19 @@ export class ChatLog {
 		files: string[] = [],
 	): Promise<{ message: ChatMessage; created: boolean }> {
 		return this.db.transaction(async (tx) => {
-			const repeated = await this.message(message.id, tx);
-			if (repeated !== undefined) return { message: repeated, created: false };
-			await tx.run(
-				"INSERT INTO chat_messages (id, author, text, ts, utc_offset) VALUES (?, ?, ?, ?, ?)",
+			const added = await tx.runCounted(
+				"INSERT INTO chat_messages (id, author, text, ts, utc_offset) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
 				message.id,
 				message.author,
 				message.text,
 				message.ts,
 				message.utc_offset ?? null,
 			);
-			for (const file of files) await tx.run("UPDATE chat_files SET message = ? WHERE id = ?", message.id, file);
+			const created = added > 0;
+			if (created) for (const file of files) await tx.run("UPDATE chat_files SET message = ? WHERE id = ?", message.id, file);
 			const stored = await this.message(message.id, tx);
 			if (stored === undefined) throw new Error(`message ${message.id} was not stored`);
-			return { message: stored, created: true };
+			return { message: stored, created };
 		});
 	}
 	async message(id: string, db: Sql = this.db): Promise<ChatMessage | undefined> {

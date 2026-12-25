@@ -13,6 +13,24 @@ export type Report = (message: string, error?: unknown) => void;
 /** One compaction's use of the compactor: what to measure, and how many texts had to be cut instead. */
 export type CompactorRun = { onRequest: (purpose: "lines" | "merge", message: AssistantMessage) => Promise<void>; fallbacks: number };
 
+/** Requests to the compactor's model at the same time. */
+const PARALLEL = 8;
+/** Messages in one request for lines: with 24 KB of each, it still fits the model's window. */
+const LINES_BATCH = 16;
+
+/** Runs `job` for every item, a few at a time. When one fails the ones under way end, no other starts, and it throws. */
+export async function inParallel<T>(items: T[], job: (item: T) => Promise<void>) {
+	// Shared by the workers; leaving the loop on an error closes it for all of them.
+	const queue = (function* () {
+		yield* items;
+	})();
+	const worker = async () => {
+		for (const item of queue) await job(item);
+	};
+	const failed = (await Promise.allSettled(Array.from({ length: PARALLEL }, worker))).find((r) => r.status === "rejected");
+	if (failed) throw failed.reason;
+}
+
 /** Without reasoning the summaries narrate the chat and lose its conclusions. */
 export const COMPACTOR_THINKING = "medium";
 
@@ -41,9 +59,18 @@ export class Compactor {
 
 	/** Lines for items too long to keep verbatim, condensed by the model, in the same order. */
 	async lines(items: MemoryItem[], run: CompactorRun): Promise<string[]> {
+		const out: string[] = [];
+		const starts = Array.from({ length: Math.ceil(items.length / LINES_BATCH) }, (_, i) => i * LINES_BATCH);
+		await inParallel(starts, async (start) => {
+			const lines = await this.#batch(items.slice(start, start + LINES_BATCH), run);
+			for (const [i, line] of lines.entries()) out[start + i] = line;
+		});
+		return out;
+	}
+
+	async #batch(items: MemoryItem[], run: CompactorRun): Promise<string[]> {
 		const cut = (item: MemoryItem) => truncateBytes(`${item.author}: ${item.text.replace(/\s+/g, " ")}`, LINE_BYTES);
 		const fallback = items.map(cut);
-		if (items.length === 0) return [];
 		const input = items.map((item, i) => ({
 			i,
 			autor: item.author,
@@ -76,9 +103,8 @@ export class Compactor {
 		}
 	}
 
-	/** One summary of two sibling nodes, written from their `sources` (see `MemoryTree.sources`), not from their texts. */
-	async merge(a: MemNode, b: MemNode, sources: MemNode[], run: CompactorRun): Promise<string> {
-		const fallback = truncateBytes(`${truncateBytes(a.text, LINE_BYTES / 2 - 2)} | ${b.text}`, LINE_BYTES);
+	/** One summary written from its `sources` (see `MemoryTree.sources`). */
+	async merge(sources: MemNode[], run: CompactorRun): Promise<string> {
 		const part = (n: MemNode) => `[${formatRange(n.first_ts, n.last_ts)}] ${n.text}`;
 		const answer = await this.#ask(
 			`${LINE_RULES}\n\nJunte os trechos seguidos abaixo num só resumo de até 450 caracteres, em ordem cronológica, mantendo o nome de quem disse cada coisa. Responda só com o resumo.\n\n${sources.map((n, i) => `${i + 1}) ${part(n)}`).join("\n")}`,
@@ -88,7 +114,8 @@ export class Compactor {
 		const text = answer?.trim();
 		if (text) return truncateBytes(text.replace(/\s+/g, " "), LINE_BYTES);
 		run.fallbacks++;
-		return fallback;
+		const room = Math.floor(LINE_BYTES / sources.length) - 3;
+		return sources.map((n) => truncateBytes(n.text, room)).join(" | ");
 	}
 
 	async #ask(prompt: string, purpose: "lines" | "merge", run: CompactorRun): Promise<string | undefined> {
@@ -104,7 +131,8 @@ export class Compactor {
 				{
 					messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
 				},
-				{ reasoning: COMPACTOR_THINKING },
+				// A text cut because the model was busy for a moment would stay cut for good.
+				{ reasoning: COMPACTOR_THINKING, maxRetries: 3 },
 			);
 			await run.onRequest(purpose, message);
 			if (message.stopReason === "error" || message.stopReason === "aborted") {

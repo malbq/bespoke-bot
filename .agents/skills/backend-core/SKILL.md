@@ -119,7 +119,9 @@ Memória UniiChat em `items.ts`, `tree.ts`, `compactor.ts` e `extension.ts`.
   transcript: apagar as tabelas `mem_*` as perde. Foi um script de uma vez só, fora do repositório; só deu para pôr no
   começo porque a memória estava vazia (as folhas só entram no fim).
 - Teto da view: um terço do contexto, em bytes a 3 por token (`contextSizes(window).viewCapBytes` em `core.ts`).
-- `MemoryTree.sources` diz o que cada fusão lê; o compactor sempre usa raciocínio `medium` (`COMPACTOR_THINKING`).
+- `MemoryTree.plan` diz quais resumos escrever, e `sources` o que cada um lê; o compactor sempre usa raciocínio `medium`
+  (`COMPACTOR_THINKING`) e repete um pedido recusado até 3 vezes, porque um texto cortado não se refaz.
+- Um resumo intermediário que seria fundido na mesma compactação não existe no banco: `children` desce até o que existir.
 
 ## Observabilidade (`src/obs.ts`, `src/stats.ts`)
 
@@ -131,7 +133,7 @@ comportou: custo, tempo, tokens e ferramentas usadas. Sem 👍/👎 nas resposta
 | --- | --- | --- |
 | `obs_requests` | chamada ao modelo, com falhas: `answer` (resposta), `lines` e `merge` (compactor) | hook `afterResponse` e o compactor |
 | `obs_compactions` | compactação: motivo, se segurou uma resposta, contexto, linhas, fusões, textos cortados, view | hook `beforeCompact` |
-| `obs_tools` | uso de ferramenta | hook `afterTool` |
+| `obs_tools` | uso de ferramenta, com a duração | hooks `beforeTool` e `afterTool` |
 | `obs_answers` | mensagem de pessoa: espera e desfecho | o fim da entrega em `core.ts` |
 | `obs_events` | partida (com modelos e limites em uso), lembrete (com atraso) e erro | `core.ts`, `main.ts` |
 | `obs_limits` | mudança no uso da assinatura | cabeçalhos `x-codex-*` |

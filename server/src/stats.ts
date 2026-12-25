@@ -64,11 +64,11 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 	);
 
 	const requests = await db.all<Request>("SELECT * FROM obs_requests WHERE ts >= ?", since);
-	const groups = new Map<string, Request[]>();
-	for (const r of requests) {
-		const key = `${r.model}${r.purpose === "answer" ? ` (${r.thinking ?? "-"})` : ""} · ${{ answer: "respostas", lines: "linhas", merge: "fusões", instructions: "instruções" }[r.purpose] ?? r.purpose}`;
-		groups.set(key, [...(groups.get(key) ?? []), r]);
-	}
+	const groups = Map.groupBy(
+		requests,
+		(r) =>
+			`${r.model}${r.purpose === "answer" ? ` (${r.thinking ?? "-"})` : ""} · ${{ answer: "respostas", lines: "linhas", merge: "fusões", instructions: "instruções" }[r.purpose] ?? r.purpose}`,
+	);
 	const sum = (rows: Request[], pick: (r: Request) => number) => rows.reduce((n, r) => n + pick(r), 0);
 	const prompt = (r: Request) => r.input + r.cache_read + r.cache_write;
 	section(
@@ -130,17 +130,27 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 				)}`,
 	);
 
-	const tools = await db.all<{ name: string; n: number; failed: number }>(
-		"SELECT name, COUNT(*) AS n, SUM(failed) AS failed FROM obs_tools WHERE ts >= ? GROUP BY name ORDER BY n DESC",
+	const uses = await db.all<{ name: string; failed: number; duration_ms: number | null }>(
+		"SELECT name, failed, duration_ms FROM obs_tools WHERE ts >= ?",
 		since,
 	);
+	const tools = [...Map.groupBy(uses, (u) => u.name)].sort(([, a], [, b]) => b.length - a.length);
 	section(
 		"Ferramentas",
 		tools.length === 0
 			? "  nenhuma"
 			: table(
-					["nome", "usos", "erros"],
-					tools.map((t) => [t.name, int(t.n), int(t.failed)]),
+					["nome", "usos", "erros", "mediana", "p95"],
+					tools.map(([name, all]) => {
+						const times = all.flatMap((u) => (u.duration_ms === null ? [] : [u.duration_ms]));
+						return [
+							name,
+							int(all.length),
+							int(all.filter((u) => u.failed).length),
+							seconds(quantile(times, 0.5)),
+							seconds(quantile(times, 0.95)),
+						];
+					}),
 				),
 	);
 

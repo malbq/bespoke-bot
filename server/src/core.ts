@@ -299,6 +299,8 @@ export class Core {
 				(await reminders.cancel(args.id)) ? text(`Lembrete ${args.id} cancelado.`) : text(`Não há lembrete pendente ${args.id}.`, true),
 		});
 
+		/** When each tool under way began. */
+		const toolStarts = new Map<unknown, number>();
 		const Persona = defineExtension({
 			name: "bot",
 			sections: [
@@ -318,8 +320,15 @@ export class Core {
 			],
 			hooks: [
 				hook(ToolTask, {
+					beforeTool: (_call, api) => {
+						toolStarts.set(api.taskId, performance.now());
+						return undefined;
+					},
 					afterTool: async (call, result, api) => {
-						await obs.tool(api.now(), call.name, result.isError === true);
+						const start = toolStarts.get(api.taskId);
+						toolStarts.delete(api.taskId);
+						const took = start === undefined ? undefined : Math.round(performance.now() - start);
+						await obs.tool(api.now(), call.name, result.isError === true, took);
 						return undefined;
 					},
 				}),

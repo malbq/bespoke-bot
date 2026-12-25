@@ -119,7 +119,8 @@ CREATE TABLE IF NOT EXISTS obs_tools (
 	id INTEGER PRIMARY KEY,
 	ts INTEGER NOT NULL,
 	name TEXT NOT NULL,
-	failed INTEGER NOT NULL
+	failed INTEGER NOT NULL,
+	duration_ms INTEGER          -- null when it did not run: invalid arguments, for instance
 );
 CREATE TABLE IF NOT EXISTS obs_answers (
 	id INTEGER PRIMARY KEY,
@@ -149,22 +150,10 @@ CREATE TABLE IF NOT EXISTS obs_limits (
 
 export async function openDb(path: string): Promise<Db> {
 	const db = await openNodeSqliteDatabase(path);
-	// People were once keyed by name. That was before any real use, so those people, devices and codes just go.
-	if (await db.get("SELECT 1 FROM pragma_table_info('chat_people') WHERE name = 'name' AND pk = 1")) {
-		await db.exec("DROP TABLE chat_devices; DROP TABLE chat_pairing_codes; DROP TABLE chat_people;");
-	}
-	// The files once had a copy in the Dropbox, at `path`; that was before any file was sent.
-	if (await db.get("SELECT 1 FROM pragma_table_info('chat_files') WHERE name = 'path'")) await db.exec("DROP TABLE chat_files");
-	// Reminders before routines: neither tasks nor repeats.
-	if (await db.get("SELECT 1 FROM sqlite_master WHERE name = 'chat_reminders'")) {
-		if ((await db.get("SELECT 1 FROM pragma_table_info('chat_reminders') WHERE name = 'task'")) === undefined) {
-			await db.exec(
-				"ALTER TABLE chat_reminders ADD COLUMN task INTEGER NOT NULL DEFAULT 0; ALTER TABLE chat_reminders ADD COLUMN every TEXT; ALTER TABLE chat_reminders ADD COLUMN first_at INTEGER; ALTER TABLE chat_reminders ADD COLUMN utc_offset INTEGER;",
-			);
-		}
-	}
 	await db.exec(SCHEMA);
-	// From the short time when notes were apart from the instructions.
-	await db.exec("DROP TABLE IF EXISTS chat_notes");
+	// Tools had no duration before 2026-12-26.
+	if ((await db.get("SELECT 1 FROM pragma_table_info('obs_tools') WHERE name = 'duration_ms'")) === undefined) {
+		await db.exec("ALTER TABLE obs_tools ADD COLUMN duration_ms INTEGER");
+	}
 	return db;
 }

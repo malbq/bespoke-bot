@@ -1,7 +1,7 @@
 // What must hold for any conversation, checked over random ones. On a failure fast-check prints the smallest case and
 // the seed that repeats it.
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import * as fc from "fast-check";
@@ -58,7 +58,7 @@ function assertCovers(view: MemNode[], count: number) {
 async function leaves(tree: MemoryTree, node: MemNode): Promise<MemNode[]> {
 	if (node.level === 0) return [node];
 	const children = await tree.children("c", node);
-	assert.equal(children.length, 2, `#${node.id} lost a child`);
+	assert.ok(children.length >= 2 && children.length <= 16, `#${node.id} opens in ${children.length}`);
 	return (await Promise.all(children.map((c) => leaves(tree, c)))).flat();
 }
 
@@ -79,6 +79,7 @@ describe("memory, for any conversation", () => {
 						assert.equal(node.last_ord - node.first_ord + 1, size);
 						assert.equal(node.first_ord % size, 0, `#${node.id} is not aligned: the tree is no longer binary`);
 						const under = await leaves(tree, node);
+						assert.equal(under.length, size, `#${node.id} lost a message`);
 						assert.deepEqual(new Set(JSON.parse(node.authors)), new Set(under.map((l) => messages[l.first_ord]?.author)));
 						for (const leaf of under) {
 							const said = messages[leaf.first_ord];
@@ -100,9 +101,7 @@ describe("memory, for any conversation", () => {
 					const nodes = await tree.db.all<MemNode>("SELECT * FROM mem_nodes WHERE level > 0");
 					assert.ok(nodes.length > 0);
 					for (const node of nodes) {
-						const [a, b] = await tree.children("c", node);
-						assert.ok(a && b);
-						const sources = await tree.sources("c", a, b);
+						const sources = await tree.sources("c", node);
 						assert.ok(sources.length >= 2 && sources.length <= 16);
 						assert.ok(sources.every((s) => s.level % 4 === 0 && (node.level > 4 || s.level === 0)));
 						assert.equal(sources[0]?.first_ord, node.first_ord);
@@ -160,23 +159,87 @@ describe("the tree", () => {
 		assert.equal(picked(node(0, 0), node(0, 2)), undefined);
 	});
 
-	it("takes one of two merges of the same pair", async (t) => {
+	it("shows a line and a summary with their times and how many messages they tell", async () => {
+		const messages = [
+			{ author: "ana", text: "oi" },
+			{ author: "bia", text: "olá" },
+		];
+		await build([messages], 1, async ({ tree }) => {
+			const [both] = await tree.view("c");
+			assert.equal(tree.renderNode(both!), "#1.0 [1970-01-01T00:01Z–00:02Z · 2 msgs] ana: oi | bia: olá");
+			const [first] = await tree.children("c", both!);
+			assert.equal(tree.renderNode(first!), "#0.0 [1970-01-01T00:01Z] ana: oi");
+			assert.deepEqual(JSON.parse(both!.authors), ["ana", "bia"]);
+		});
+	});
+});
+
+describe("a compaction with the compactor's model", () => {
+	const messages = (count: number) =>
+		Array.from({ length: count }, (_, i) => ({
+			id: i + 1,
+			kind: CHAT_ENTRY,
+			data: { author: "ana", text: `mensagem ${i} ${"x".repeat(200)}`, ts: i * 60_000, messageId: `m${i}` },
+		})) as unknown as Entries;
+
+	async function compactor(t: TestContext, answer: () => Promise<ReturnType<typeof fauxAssistantMessage>>) {
 		const db = await openDb(":memory:");
 		atEnd(t, () => db.close());
 		const tree = new MemoryTree(db);
 		await tree.init();
-		const item = (n: number) => ({ key: `${n}#0`, entryId: String(n), ts: n * 60_000, author: n ? "bia" : "ana", text: `oi ${n}` });
-		await tree.addLeaves(
-			"c",
-			[0, 1].map((n) => ({ item: item(n), line: `oi ${n}` })),
-		);
-		const [a, b] = await tree.view("c");
-		assert.deepEqual([await tree.merge("c", a!, b!, "os dois"), await tree.merge("c", a!, b!, "de novo")], [true, false]);
-		const view = await tree.view("c");
-		assert.equal(view.length, 1);
-		assert.equal(tree.renderNode(view[0]!), "#1.0 [1970-01-01T00:00Z–00:01Z · 2 msgs] os dois");
-		assert.equal(tree.renderNode(a!), "#0.0 [1970-01-01T00:00Z] oi 0");
-		assert.deepEqual(JSON.parse(view[0]!.authors), ["ana", "bia"]);
+		const faux = fauxProvider({ models: [{ id: "faux-1" }] });
+		faux.setResponses(Array.from({ length: 500 }, () => answer));
+		const models = createModels();
+		models.setProvider(faux.provider);
+		const errors = reports(t);
+		const options = {
+			...{ tree, viewCapBytes: 4_000, report: errors.report },
+			compactor: new Compactor(models, { provider: faux.getModel().provider, modelId: "faux-1" }, errors.report),
+		};
+		const asked = { count: 0 };
+		const run = {
+			fallbacks: 0,
+			onRequest: async () => {
+				asked.count++;
+			},
+		};
+		return { db, tree, asked, errors, compact: (entries: Entries) => updateMemory(options, "c", entries, 0, run) };
+	}
+
+	it("writes several summaries at a time, and none that it would merge right after", async (t) => {
+		let writing = 0;
+		let most = 0;
+		const r = await compactor(t, async () => {
+			most = Math.max(most, ++writing);
+			await new Promise((resolve) => setImmediate(resolve));
+			writing--;
+			return fauxAssistantMessage(`ana: ${"resumo ".repeat(50)}`);
+		});
+		const result = await r.compact(messages(300));
+		assert.ok(result.viewBytes <= 4_000);
+		const view = new Set((await r.tree.view("c")).map((n) => n.id));
+		const summaries = await r.db.all<MemNode>("SELECT * FROM mem_nodes WHERE level > 0");
+		assert.equal(r.asked.count, summaries.length);
+		assert.equal(result.merges, summaries.length);
+		// Every 4th level stays: the ones above are written from it.
+		for (const n of summaries) assert.ok(view.has(n.id) || n.level % 4 === 0, `#${n.id} was written for nothing`);
+		assert.ok(most > 1 && most <= 8, `${most} at a time`);
+	});
+
+	it("that fails midway asks for nothing more, and the next one goes on from what was written", async (t) => {
+		const r = await compactor(t, async () => fauxAssistantMessage("ana: resumo"));
+		const put = t.mock.method(r.tree, "put");
+		put.mock.mockImplementationOnce(async () => {
+			throw new Error("disk full");
+		}, 10);
+		await assert.rejects(r.compact(messages(300)), /disk full/);
+		assert.ok(r.asked.count <= 20, `${r.asked.count} requests`);
+		assertCovers(await r.tree.view("c"), 300);
+		const before = r.asked.count;
+		assert.equal((await r.compact(messages(300))).lines, 0);
+		const summaries = (await r.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM mem_nodes WHERE level > 0"))!.n;
+		assert.ok(r.asked.count - before < summaries, "what was written is not written again");
+		assertCovers(await r.tree.view("c"), 300);
 	});
 });
 

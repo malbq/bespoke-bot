@@ -51,10 +51,9 @@ it("records requests, tools, answers and failures, without their text", async (t
 	assert.equal(first.thinking, "medium");
 	assert.equal(failed.stop, "error");
 	assert.match(failed.error ?? "", /400/);
-	assert.deepEqual(
-		(await r.db.all<{ name: string; failed: number }>("SELECT name, failed FROM obs_tools")).map((t) => ({ ...t })),
-		[{ name: "reminder_list", failed: 0 }],
-	);
+	const [used, ...others] = await r.db.all<{ name: string; failed: number; duration_ms: number }>("SELECT * FROM obs_tools");
+	assert.deepEqual([used?.name, used?.failed, others.length], ["reminder_list", 0, 0]);
+	assert.ok(used && used.duration_ms >= 0 && used.duration_ms < 60_000);
 	const answers = await r.db.all<{ outcome: string; wait_ms: number }>("SELECT outcome, wait_ms FROM obs_answers ORDER BY id");
 	assert.deepEqual(
 		answers.map((a) => a.outcome),
@@ -160,6 +159,11 @@ it("tells the last days only: waits, costs, cache, compactions, notifications an
 			...{ view_bytes_before: 0, view_bytes_after: 30_720, view_cap_bytes: 120_000 },
 		},
 	]);
+	await insert("obs_tools", [
+		{ ts: old, name: "banco", failed: 1, duration_ms: 90_000 },
+		{ ts: now, name: "lista", failed: 0, duration_ms: null },
+		...[1_000, 2_000, 9_000].map((duration_ms) => ({ ts: now, name: "banco", failed: duration_ms > 5_000 ? 1 : 0, duration_ms })),
+	]);
 	await insert("obs_events", [
 		{ ts: now, kind: "push", detail: "sent" },
 		{ ts: now, kind: "push", detail: "sent" },
@@ -189,6 +193,8 @@ it("tells the last days only: waits, costs, cache, compactions, notifications an
 		...["2026-12-20T11:00Z", "tamanho (segurou)", "2 s", "120.000", "4.000"],
 		...["8", "2", "3", "30 KiB", "26%"],
 	]);
+	assert.deepEqual(row("banco"), ["banco", "3", "1", "2 s", "9 s"]);
+	assert.deepEqual(row("lista"), ["lista", "1", "0", "-", "-"]);
 	assert.match(text, /2 entregues ao Google; 1 falharam/);
 	assert.match(text, /Uso da assinatura \(plus\)/);
 	assert.match(text, /janela de 5 h: renovada desde a última medida\n {2}janela de 7 dias: 34% \(renova 2026-12-20T13:00Z\)/);
@@ -201,11 +207,11 @@ it("never breaks an answer: a measure that fails is reported, and none is writte
 	const errors = reports(t);
 	const obs = new Obs(db, errors.report);
 	await db.exec("DROP TABLE obs_tools");
-	await obs.tool(1, "read", false);
+	await obs.tool(1, "read", false, 1);
 	assert.deepEqual(errors.take(), ["obs: obs_tools no such table: obs_tools"]);
 	obs.close();
 	await db.close();
-	await obs.tool(1, "read", false);
+	await obs.tool(1, "read", false, 1);
 });
 
 it("reads the plan's use from the headers, or nothing", () => {

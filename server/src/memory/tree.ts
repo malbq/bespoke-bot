@@ -1,5 +1,6 @@
 // The summary tree, UniiChat style. Leaves are lines (one per memory item); two sibling nodes of the same level merge
-// into a node one level up. The view is every node not merged into another, oldest first.
+// into a node one level up. The view is every node not merged into another, oldest first. A node that would be merged as
+// soon as it was written is never written (`plan`), so a summary may open straight into nodes several levels below.
 //
 // The tree is derived from pi-durable's transcript, except for leaves imported from elsewhere (item_key "grok:…"), which
 // exist only here: do not drop the mem_ tables. It lives in our own tables, beside pi's in the same file, because hooks cannot commit pi documents.
@@ -31,6 +32,10 @@ CREATE INDEX IF NOT EXISTS mem_nodes_ts ON mem_nodes(conversation, level, first_
 
 export const LINE_BYTES = 512;
 const FULL_TEXT_BYTES = 32_768;
+/** What a summary takes on average, over the first 1,434: the guess for one not written yet. */
+const SUMMARY_BYTES = 408;
+/** The levels whose nodes the summaries above are written from: 0, 4, 8 and so on. */
+const SOURCE_STEP = 4;
 
 export type MemNode = {
 	id: string;
@@ -47,6 +52,8 @@ export type MemNode = {
 };
 
 const nodeSize = (n: Pick<MemNode, "level">) => 2 ** n.level;
+/** The level a summary is written from: the nearest source level below it. */
+export const sourceLevel = (n: Pick<MemNode, "level">) => n.level - 1 - ((n.level - 1) % SOURCE_STEP);
 
 export class MemoryTree {
 	readonly db: Db;
@@ -100,29 +107,30 @@ export class MemoryTree {
 	node(conversation: string, id: string) {
 		return this.db.get<MemNode>("SELECT * FROM mem_nodes WHERE conversation = ? AND id = ?", conversation, id);
 	}
+	/** What is right under a node: the highest nodes that together tell all of it. At most 16; none under a line. */
 	async children(conversation: string, node: MemNode): Promise<MemNode[]> {
-		if (node.level === 0) return [];
-		const half = nodeSize(node) / 2;
-		const ids = [`${node.level - 1}.${node.first_ord}`, `${node.level - 1}.${node.first_ord + half}`];
+		const below = await this.db.all<MemNode>(
+			"SELECT * FROM mem_nodes WHERE conversation = ? AND level < ? AND first_ord BETWEEN ? AND ? ORDER BY first_ord, level DESC",
+			conversation,
+			node.level,
+			node.first_ord,
+			node.last_ord,
+		);
 		const out: MemNode[] = [];
-		for (const id of ids) {
-			const child = await this.node(conversation, id);
-			if (child) out.push(child);
-		}
+		for (const n of below) if (n.first_ord === (out.at(-1)?.last_ord ?? node.first_ord - 1) + 1) out.push(n);
 		return out;
 	}
 	/**
-	 * What the merge of `a` and `b` is written from: the nodes 1 to 4 levels below it, at the level that is a multiple
-	 * of 4. So up to 16 messages come as their lines, 32 to 256 as the summaries of 16, and a merge never reads more
-	 * than 16 texts. Summarizing summaries at every level loses about half of the figures at each one.
+	 * What a summary is written from. Up to 16 messages come as their lines, 32 to 256 as the summaries of 16, and so on:
+	 * never more than 16 texts. Summarizing summaries at every level loses about half of the figures at each one.
 	 */
-	sources(conversation: string, a: MemNode, b: MemNode) {
+	sources(conversation: string, node: MemNode) {
 		return this.db.all<MemNode>(
 			"SELECT * FROM mem_nodes WHERE conversation = ? AND level = ? AND first_ord BETWEEN ? AND ? ORDER BY first_ord",
 			conversation,
-			a.level - (a.level % 4),
-			a.first_ord,
-			b.last_ord,
+			sourceLevel(node),
+			node.first_ord,
+			node.last_ord,
 		);
 	}
 	/** Lines in a time range, optionally containing `query`, oldest first. */
@@ -159,32 +167,66 @@ export class MemoryTree {
 		return best?.pair;
 	}
 
-	/** Stores the merge of `a` and `b`; false when another compaction merged either of them meanwhile. */
-	async merge(conversation: string, a: MemNode, b: MemNode, text: string): Promise<boolean> {
-		return this.db.transaction(async (tx) => {
-			const live = await tx.all<{ id: string }>(
-				"SELECT id FROM mem_nodes WHERE conversation = ? AND id IN (?, ?) AND merged = 0",
+	/**
+	 * The summaries that bring the view under `cap`, still without their texts: only the ones that stay in it, and the
+	 * source levels, which the ones above are written from. A size not known yet is a guess, so the view may take another
+	 * round; nothing comes back when it fits or nothing can merge.
+	 */
+	plan(view: MemNode[], cap: number): MemNode[] {
+		const nodes = [...view];
+		const texts = new Map(view.map((n) => [n, byteLength(n.text)]));
+		const text = (n: MemNode) => texts.get(n) ?? 0;
+		const bytes = (n: MemNode) => text(n) + byteLength(this.renderNode({ ...n, text: "" })) + 1;
+		const summaries: MemNode[] = [];
+		let total = this.viewBytes(view);
+		while (total > cap) {
+			const pair = this.pickPair(nodes);
+			if (pair === undefined) break;
+			const [a, b] = pair;
+			const both: MemNode = {
+				id: `${a.level + 1}.${a.first_ord}`,
+				level: a.level + 1,
+				first_ord: a.first_ord,
+				last_ord: b.last_ord,
+				first_ts: a.first_ts,
+				last_ts: b.last_ts,
+				authors: JSON.stringify([...new Set([...JSON.parse(a.authors), ...JSON.parse(b.authors)])]),
+				text: "",
+				item_key: null,
+				full_text: null,
+				merged: 0,
+			};
+			texts.set(both, Math.min(SUMMARY_BYTES, text(a) + text(b)));
+			total += bytes(both) - bytes(a) - bytes(b);
+			nodes.splice(nodes.indexOf(a), 2, both);
+			summaries.push(both);
+		}
+		const stays = new Set(nodes);
+		return summaries.filter((n) => stays.has(n) || n.level % SOURCE_STEP === 0);
+	}
+
+	/** Stores a summary, which takes the place in the view of everything under it. */
+	async put(conversation: string, node: MemNode) {
+		await this.db.transaction(async (tx) => {
+			await tx.run(
+				"UPDATE mem_nodes SET merged = 1 WHERE conversation = ? AND merged = 0 AND first_ord BETWEEN ? AND ?",
 				conversation,
-				a.id,
-				b.id,
+				node.first_ord,
+				node.last_ord,
 			);
-			if (live.length !== 2) return false;
-			const authors = [...new Set([...JSON.parse(a.authors), ...JSON.parse(b.authors)])];
 			await tx.run(
 				`INSERT INTO mem_nodes (conversation, id, level, first_ord, last_ord, first_ts, last_ts, authors, text)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				conversation,
-				`${a.level + 1}.${a.first_ord}`,
-				a.level + 1,
-				a.first_ord,
-				b.last_ord,
-				a.first_ts,
-				b.last_ts,
-				JSON.stringify(authors),
-				text,
+				node.id,
+				node.level,
+				node.first_ord,
+				node.last_ord,
+				node.first_ts,
+				node.last_ts,
+				node.authors,
+				node.text,
 			);
-			await tx.run("UPDATE mem_nodes SET merged = 1 WHERE conversation = ? AND id IN (?, ?)", conversation, a.id, b.id);
-			return true;
 		});
 	}
 

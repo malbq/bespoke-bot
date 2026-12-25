@@ -65,28 +65,15 @@ it("confirms forward only", async (t) => {
 	assert.equal((await chatlog.devices())[0]!.acked_seq, 5);
 });
 
-it("opens a database from before people had ids, files had one copy and reminders repeated", async (t) => {
+it("opens a database from before tools had a duration, and keeps what it holds", async (t) => {
 	const path = join(await tempDir(t), "bot.sqlite");
 	const old = await openDb(path);
-	await old.exec(`
-		DROP TABLE chat_devices; DROP TABLE chat_pairing_codes; DROP TABLE chat_people; DROP TABLE chat_files; DROP TABLE chat_reminders;
-		CREATE TABLE chat_people (name TEXT PRIMARY KEY); INSERT INTO chat_people VALUES ('ana');
-		CREATE TABLE chat_devices (id TEXT); CREATE TABLE chat_pairing_codes (id TEXT); CREATE TABLE chat_notes (id TEXT);
-		CREATE TABLE chat_files (id TEXT PRIMARY KEY, path TEXT);
-		CREATE TABLE chat_reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, at INTEGER NOT NULL,
-			text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL);
-		INSERT INTO chat_reminders (key, at, text, created_at) VALUES ('a', 5, 'dentista', 1);
-	`);
+	await old.exec("ALTER TABLE obs_tools DROP COLUMN duration_ms; INSERT INTO obs_tools (ts, name, failed) VALUES (1, 'read', 0)");
 	await old.close();
 	// Twice: the second time there is nothing to change.
 	for (let start = 1; start <= 2; start++) {
 		const db = await openDb(path);
-		const chatlog = new ChatLog(db);
-		assert.equal((await chatlog.people()).length, start - 1);
-		if (start === 1) assert.equal((await chatlog.addPerson("Ana"))?.id, 1);
-		assert.equal(await chatlog.file("f1"), undefined);
-		assert.deepEqual({ ...(await db.get("SELECT text, task, every FROM chat_reminders")) }, { text: "dentista", task: 0, every: null });
-		assert.equal(await db.get("SELECT 1 FROM sqlite_master WHERE name = 'chat_notes'"), undefined);
+		assert.deepEqual({ ...(await db.get("SELECT name, duration_ms FROM obs_tools")) }, { name: "read", duration_ms: null });
 		await db.close();
 	}
 });

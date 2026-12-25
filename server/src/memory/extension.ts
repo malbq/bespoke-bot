@@ -3,9 +3,13 @@ import { CompactionTask, defineExtension, defineTool, hook, LiveDoc, section } f
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Obs } from "../obs.ts";
 import { parseInstant } from "../time.ts";
-import { COMPACTOR_THINKING, type Compactor, type CompactorRun, type Report } from "./compactor.ts";
+import { COMPACTOR_THINKING, type Compactor, type CompactorRun, inParallel, type Report } from "./compactor.ts";
 import { itemsOf } from "./items.ts";
-import type { MemoryTree } from "./tree.ts";
+import { byteLength, truncateBytes } from "./text.ts";
+import { type MemNode, type MemoryTree, sourceLevel } from "./tree.ts";
+
+/** Of each message a search finds: a search for a whole day must not fill the context with one long answer of a tool. */
+const FOUND_BYTES = 1_000;
 
 type MemoryOptions = {
 	tree: MemoryTree;
@@ -41,22 +45,33 @@ export async function updateMemory(
 
 	let view = await tree.view(conversation);
 	let merges = 0;
-	let guard = 10_000;
-	while (tree.viewBytes(view) > viewCapBytes && guard-- > 0) {
-		const pair = tree.pickPair(view);
-		if (pair === undefined) {
-			options.report(`memory: view of ${conversation} is over the cap and nothing can merge`);
-			break;
+	for (let plan = tree.plan(view, viewCapBytes); plan.length > 0; plan = tree.plan(view, viewCapBytes)) {
+		// From the lowest up: by then the texts each one is written from exist.
+		for (const group of Object.values(Object.groupBy(plan, sourceLevel))) {
+			await inParallel(group ?? [], async (node) => {
+				await tree.put(conversation, { ...node, text: await compactor.merge(await tree.sources(conversation, node), run) });
+			});
 		}
-		const text = await compactor.merge(pair[0], pair[1], await tree.sources(conversation, pair[0], pair[1]), run);
-		if (await tree.merge(conversation, pair[0], pair[1], text)) merges++;
+		merges += plan.length;
 		view = await tree.view(conversation);
 	}
+	if (tree.viewBytes(view) > viewCapBytes) options.report(`memory: view of ${conversation} is over the cap and nothing can merge`);
 	return { summary: tree.render(view), lines: fresh.length, condensed: long.length, merges, viewBytes: tree.viewBytes(view) };
 }
 
 export function createMemoryExtension(options: MemoryOptions) {
 	const { tree } = options;
+	// One compaction at a time: one that an answer waits for goes on from what the one in the background has written.
+	let last: Promise<unknown> = Promise.resolve();
+	const update = (...args: Parameters<typeof updateMemory>) => {
+		const turn = last.then(() => updateMemory(...args));
+		last = turn.catch(() => undefined);
+		return turn;
+	};
+
+	/** A message as it was written, up to `max` bytes, with its author: not also the line, which mostly says the same. */
+	const original = (n: MemNode, max = Number.POSITIVE_INFINITY) =>
+		tree.renderNode({ ...n, text: `${JSON.parse(n.authors)[0]}: ${truncateBytes(n.full_text ?? n.text, max)}` });
 
 	const open = defineTool({
 		name: "memory_zoom",
@@ -66,8 +81,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 		execute: async (args, api) => {
 			const node = await tree.node(String(api.conversationId), args.id.replace(/^#/, ""));
 			if (node === undefined) return { output: [{ type: "text", text: `Não há linha ${args.id} nesta conversa.` }], isError: true };
-			if (node.level === 0)
-				return { output: [{ type: "text", text: `${tree.renderNode(node)}\n\nOriginal:\n${node.full_text ?? node.text}` }] };
+			if (node.level === 0) return { output: [{ type: "text", text: original(node) }] };
 			const children = await tree.children(String(api.conversationId), node);
 			return { output: [{ type: "text", text: children.map((c) => tree.renderNode(c)).join("\n") }] };
 		},
@@ -94,8 +108,11 @@ export function createMemoryExtension(options: MemoryOptions) {
 					isError: true,
 				};
 			const found = await tree.search(String(api.conversationId), from, to, args.query, args.limit ?? 40);
-			const text = found.length === 0 ? "Nada encontrado." : found.map((n) => `${tree.renderNode(n)}\n  ${n.full_text ?? ""}`).join("\n");
-			return { output: [{ type: "text", text }] };
+			if (found.length === 0) return { output: [{ type: "text", text: "Nada encontrado." }] };
+			const cut = found.some((n) => byteLength(n.full_text ?? "") > FOUND_BYTES);
+			const lines = found.map((n) => original(n, FOUND_BYTES));
+			if (cut) lines.push("(as mensagens que terminam em … continuam: memory_zoom com o #id mostra a mensagem inteira)");
+			return { output: [{ type: "text", text: lines.join("\n") }] };
 		},
 	});
 
@@ -130,7 +147,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 							// No memory yet is 0, not the size of the block's frame.
 							view_bytes_before: view.length === 0 ? 0 : tree.viewBytes(view),
 						};
-						result = await updateMemory(options, conversation, compaction.entries, api.now(), run);
+						result = await update(options, conversation, compaction.entries, api.now(), run);
 						return { kind: "summary", summary: result.summary };
 					} catch (error) {
 						// Leaving the hook would let pi-durable write its own summary over our view; decline instead.

@@ -106,8 +106,8 @@ export class Obs {
 		return this.#insert("obs_compactions", { ...row, blocking: row.blocking ? 1 : 0 });
 	}
 
-	tool(ts: number, name: string, failed: boolean) {
-		return this.#insert("obs_tools", { ts, name, failed: failed ? 1 : 0 });
+	tool(ts: number, name: string, failed: boolean, durationMs: number | undefined) {
+		return this.#insert("obs_tools", { ts, name, failed: failed ? 1 : 0, duration_ms: durationMs ?? null });
 	}
 
 	/** One message of a person, from its arrival to the answer (or to the end of the run without one). */
