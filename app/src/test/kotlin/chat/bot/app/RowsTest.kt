@@ -41,6 +41,32 @@ class RowsTest {
     }
 
     @Test
+    fun saysDaysAndTimesAsPeopleDo() {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = LocalDate.of(2026, 12, 23)
+        fun at(day: LocalDate) = day.atTime(9, 5).atZone(zone).toOffsetDateTime().toString()
+        fun day(day: LocalDate) = (rows(listOf(item("a", "ana", at(day))), today).first() as Line.Day).label
+        assertEquals("Hoje", day(today))
+        assertEquals("Ontem", day(today.minusDays(1)))
+        assertEquals("21 de dezembro", day(today.minusDays(2)))
+        assertEquals("31 de dezembro de 2025", day(LocalDate.of(2025, 12, 31)))
+        assertEquals("hoje às 09:05", spoken(at(today), today))
+        assertEquals("ontem às 09:05", spoken(at(today.minusDays(1)), today))
+        assertEquals("amanhã às 09:05", spoken(at(today.plusDays(1)), today))
+        assertEquals("ter. às 09:05", spoken(at(today.plusDays(6)), today))
+        // The same weekday as today: the date, or it would be read as today.
+        assertEquals("30 de dezembro às 09:05", spoken(at(today.plusDays(7)), today))
+    }
+
+    @Test
+    fun saysSizesAsPeopleDo() {
+        assertEquals(
+            listOf("0 B", "1023 B", "1 KB", "2 KB", "1,0 MB", "25,0 MB"),
+            listOf(0L, 1023L, 1024L, 1025L, 1024L * 1024, FILE_BYTES).map(::sizeText),
+        )
+    }
+
+    @Test
     fun linksLeaveThePunctuationOut() {
         fun found(text: String) = links(text).map { text.substring(it) }
         assertEquals(listOf("https://maps.google.com/?q=-23.5,-46.6"), found("Local:\nhttps://maps.google.com/?q=-23.5,-46.6"))

@@ -1,7 +1,7 @@
 // The real gateway, for the app's end-to-end tests: a core on the faux provider, in a temporary folder, on a free
 // port. Never the production database, key or port. Needs `npm ci` in server/.
 //
-// Prints one JSON line when ready: { port, key } (the VM's public key, hex). Then reads commands, one JSON per line,
+// Prints one JSON line when ready: { port, key, pid } (the VM's public key, hex). Then reads commands, one JSON per line,
 // and answers each with one JSON line:
 //   { "cmd": "pair" }                       → { "code": "1234-5678", "link": "bot://pair?…" }   for someone new
 //   { "cmd": "pair", "person": 1 }          → the same, for another device of person 1
@@ -49,7 +49,7 @@ const gateway = await Gateway.start({
 });
 
 const out = (value: object) => process.stdout.write(`${JSON.stringify(value)}\n`);
-out({ port: gateway.port, key: key.publicKey.toString("hex") });
+out({ port: gateway.port, key: key.publicKey.toString("hex"), pid: process.pid });
 
 async function stop() {
 	await gateway.close();

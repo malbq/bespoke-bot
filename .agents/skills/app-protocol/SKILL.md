@@ -138,10 +138,11 @@ Foto, arquivo e áudio são arquivos.
 - Envio, em partes de até 32 KiB antes do base64: `upload { id, name, mime, size, offset, data }`. `id` é do app,
   diferente do da mensagem. A primeira parte fixa `name`, `mime` e `size` (até 25 MiB). A VM só grava uma parte que
   começa onde os bytes dela terminam e sempre responde `uploaded { id, size }`, com quantos bytes tem. O app manda
-  partes seguidas sem esperar e segue do `size` da última resposta; depois de uma queda, manda a próxima parte de onde
-  achava que estava e corrige pelo `uploaded`. Completo quando `size` é o do arquivo.
+  partes seguidas sem esperar e segue do `size` da última resposta; depois de uma queda, volta assim que reconecta: manda
+  a próxima parte de onde achava que estava e corrige pelo `uploaded`. Completo quando `size` é o do arquivo.
 - O envio fica guardado na VM, que mantém essa cópia para o chat, com o nome que veio (sem barras nem ponto no
-  começo). `id`: letras, números, `_` e `-`, até 64. Cada pessoa tem até 10 envios pendentes.
+  começo, e até 200 bytes, que é o que cabe no disco em qualquer escrita). `id`: letras, números, `_` e `-`, até 64.
+  Cada pessoa tem até 10 envios pendentes.
 - O bot vê as fotos como imagem e recebe o caminho de cada arquivo na cópia do chat, que ele só lê. Quando alguém
   pede, ele copia para o Dropbox. Áudio ele ainda não ouve.
 - Download, por quem quiser: `download { id, offset }`, respondido com `part { id, offset, size, data }`, até 32 KiB

@@ -65,9 +65,12 @@ class ChatStore(private val dir: File) : Inbox {
     init {
         dir.mkdirs()
         if (log.exists()) {
-            log.useLines { lines ->
-                for (line in lines) if (line.isNotBlank()) remember(protocolJson.decodeFromString(ChatItem.serializer(), line))
-            }
+            // A phone that turns off in the middle of a write leaves a piece of a line, without its end. It was never kept:
+            // the VM sends it again, or it was not sent. It goes, or the next line would join it.
+            val text = log.readText()
+            val whole = text.substringBeforeLast('\n', "")
+            for (line in whole.lines()) if (line.isNotBlank()) remember(protocolJson.decodeFromString(ChatItem.serializer(), line))
+            if (!text.endsWith('\n')) log.writeAtomically("$whole\n".encodeToByteArray())
         }
         if (peopleFile.exists()) _people.value = protocolJson.decodeFromString(peopleSerializer, peopleFile.readText())
         last = seqFile.takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: 0L

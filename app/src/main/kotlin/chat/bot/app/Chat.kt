@@ -84,6 +84,9 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
                     deliver()
                     for ((id, name) in renaming.value) sendName(id, name)
                     editing.value?.let { connection.send(it) }
+                } else {
+                    // What was asked on that connection has no answer coming: the next one goes on at once.
+                    for (answers in waiting.values) answers.close()
                 }
             }
         }
@@ -221,7 +224,7 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
                     parts++
                 }
                 repeat(parts) {
-                    when (val answer = withTimeoutOrNull(ANSWER_MS) { answers.receive() }) {
+                    when (val answer = withTimeoutOrNull(ANSWER_MS) { answers.receiveCatching().getOrNull() }) {
                         is ServerMessage.Uploaded -> held = maxOf(held, answer.size)
                         is ServerMessage.Error -> return@moving Moved.REFUSED
                         else -> return@moving Moved.OFFLINE
@@ -246,7 +249,7 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
                     if (!connection.send(ClientMessage.Download(file.id, offset))) return@use Moved.OFFLINE
                 }
                 repeat(offsets.size) {
-                    when (val answer = withTimeoutOrNull(ANSWER_MS) { answers.receive() }) {
+                    when (val answer = withTimeoutOrNull(ANSWER_MS) { answers.receiveCatching().getOrNull() }) {
                         is ServerMessage.Part -> {
                             local.seek(answer.offset)
                             local.write(Base64.getDecoder().decode(answer.data))

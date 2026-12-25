@@ -1,9 +1,16 @@
 package chat.bot.app
 
+import java.io.File
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.elementDescriptors
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ProtocolTest {
@@ -49,12 +56,38 @@ class ProtocolTest {
         assertEquals(12.0, (plan as ServerMessage.Plan).windows.single().percent, 0.0)
     }
 
+    /** The connection skips these: a newer VM may send them. */
     @Test
-    fun peopleDecode() {
-        val people = protocolJson.decodeFromString(
-            ServerMessage.serializer(),
-            """{"type":"people","people":[{"id":"1","name":"Ana"},{"id":"2","name":"Bia"}]}""",
-        )
-        assertEquals(ServerMessage.People(listOf(Person("1", "Ana"), Person("2", "Bia"))), people)
+    fun aTypeThisAppDoesNotKnowIsAnErrorOfItsOwn() {
+        assertThrows(SerializationException::class.java) {
+            protocolJson.decodeFromString(ServerMessage.serializer(), """{"type":"holograma","x":1}""")
+        }
     }
+
+    /** server/src/protocol.ts is the definition: each message there is here, with the same fields, and none is left over. */
+    @Test
+    fun mirrorsTheServersDefinition() {
+        assertEquals(defined("ClientMessage"), mirrored(ClientMessage.serializer().descriptor))
+        assertEquals(defined("ServerMessage"), mirrored(ServerMessage.serializer().descriptor))
+    }
+
+    /** By message, its fields and whether each may be missing. */
+    private fun defined(name: String): Map<String, Map<String, Boolean>> {
+        val source = File("../server/src/protocol.ts").readText()
+            .replace(Regex("""/\*\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "")
+            .substringAfter("export type $name =").substringBefore(";\n\n")
+            .replace(Regex("""\{[^{}]*\}\[\]"""), "list")
+        return Regex("""\{([^{}]*)\}""").findAll(source).associate { message ->
+            val fields = Regex("""(\w+)(\??):""").findAll(message.value).associate { it.groupValues[1] to (it.groupValues[2] == "?") }
+            Regex("""type: "(\w+)"""").find(message.value)!!.groupValues[1] to fields - "type"
+        }
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun mirrored(messages: SerialDescriptor): Map<String, Map<String, Boolean>> =
+        messages.getElementDescriptor(messages.getElementIndex("value")).let { all ->
+            all.elementNames.zip(all.elementDescriptors).associate { (type, message) ->
+                type to message.elementNames.withIndex().associate { (i, field) -> field to message.isElementOptional(i) }
+            }
+        }
 }

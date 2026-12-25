@@ -94,6 +94,9 @@ class Connection(
     /** Why each connection ended, for logcat. */
     private val log: (String) -> Unit = {},
     private val client: OkHttpClient = defaultClient(),
+    /** Other waits, for the tests. */
+    private val quietMs: Long = 3_000,
+    private val minBackoffMs: Long = 1_000,
 ) {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Connecting)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -113,11 +116,11 @@ class Connection(
             val patience = launch {
                 _state.collectLatest {
                     if (it != ConnectionState.Connecting) return@collectLatest
-                    delay(QUIET_MS)
+                    delay(quietMs) // a usual connection, or a reconnection after a drop, fits in this
                     _state.compareAndSet(ConnectionState.Connecting, ConnectionState.Offline)
                 }
             }
-            var wait = MIN_BACKOFF_MS
+            var wait = minBackoffMs
             while (isActive) {
                 val online = runSession()
                 if (_state.value is ConnectionState.Refused) {
@@ -126,7 +129,7 @@ class Connection(
                 }
                 if (online) {
                     _state.value = ConnectionState.Connecting
-                    wait = MIN_BACKOFF_MS
+                    wait = minBackoffMs
                 }
                 delay(wait + (0..wait / 4).random())
                 wait = (wait * 2).coerceAtMost(MAX_BACKOFF_MS)
@@ -265,9 +268,6 @@ class Connection(
     }
 
     companion object {
-        /** A usual connection, or a reconnection after a drop, fits in this. */
-        private const val QUIET_MS = 3_000L
-        private const val MIN_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
 
         /** Pings every 20 s, so a dead connection is noticed even when the VM's own ping does not arrive. */

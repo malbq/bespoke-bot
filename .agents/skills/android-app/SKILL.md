@@ -21,7 +21,8 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   lint pega o que o teste na JVM não vê, como uma API que não existe no `minSdk`. O `NoiseTest` lê `../server/test/fixtures/cacophony-ik-sha256.json`. O
   `ConnectionTest` conversa com o gateway de verdade: `app/testserver/server.ts` sobe o núcleo com o provider faux,
   numa pasta temporária e numa porta livre, e por isso precisa de `npm ci` em `server/` (o teste faz o link de
-  `node_modules`). Um servidor por teste: o grupo é um só, e um teste veria as mensagens do outro.
+  `node_modules`). Um servidor por teste: o grupo é um só, e um teste veria as mensagens do outro. O `ProtocolTest` lê
+  `server/src/protocol.ts` e falha se uma mensagem ou um campo existir só de um lado.
 - O Gradle e o compilador do Kotlin ocupam até uns 4,5 GB (2 GB de heap cada um, em `gradle.properties`) e ficam na
   memória depois da compilação. Ao terminar, `./gradlew --stop`.
 - Duas versões, que ficam lado a lado no aparelho: a de desenvolvimento (`assembleDebug`, `dev.malbq.bot.dev`, "Bespoke Bot dev"),

@@ -23,6 +23,10 @@ class PairingTest {
         assertNull(parsePairingLink("bot://pair?v=1&url=https%3A%2F%2Fchat.example.org&key=$key&code=12345678"))
         assertNull(parsePairingLink("bot://pair?v=1&url=wss%3A%2F%2Fchat.example.org&key=AAAA&code=12345678"))
         assertNull(parsePairingLink("bot://pair?v=1&url=wss%3A%2F%2Fchat.example.org&key=$key&code=1234"))
+        assertNull(parsePairingLink("bot://pair?v=1&$good".dropLast(8)))
+        assertNull(parsePairingLink("bot://pair?v=1&$good&name=%zz"))
+        assertNull(parsePairingLink("bot://pair"))
         assertNull(parsePairingLink("comprar pão"))
+        assertNull(parsePairingLink(""))
     }
 }

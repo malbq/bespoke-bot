@@ -15,6 +15,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -54,7 +56,7 @@ class ConnectionTest {
     private val stranger get() = Server("ws://127.0.0.1:${testServer.port}", testServer.key)
 
     private fun connection(key: ByteArray, inbox: Inbox, server: Server, hello: () -> Hello) =
-        Connection(server, key, inbox, scope, hello)
+        Connection(server, key, inbox, scope, hello, quietMs = 300, minBackoffMs = 50)
 
     private suspend fun <T> within(block: suspend () -> T): T = withTimeout(10_000) { block() }
 
@@ -133,11 +135,15 @@ class ConnectionTest {
             scope,
             hello = { Hello() },
             log = { attempts.incrementAndGet() },
+            quietMs = 100,
+            minBackoffMs = 40,
         )
         val seen = mutableListOf<ConnectionState>()
         val watching = launch(Dispatchers.Unconfined) { unreachable.state.collect { seen += it } }
         unreachable.start()
-        within { while (attempts.get() < 4) delay(20) }
+        within { unreachable.state.first { it == ConnectionState.Offline } }
+        val before = attempts.get()
+        within { while (attempts.get() < before + 2) delay(20) }
         assertEquals(listOf(ConnectionState.Connecting, ConnectionState.Offline), seen)
         // Opened again later, it starts quiet.
         unreachable.stop()
@@ -189,8 +195,7 @@ class ConnectionTest {
         hello = Hello()
         me = bia
 
-        // Changed as the connection dropped: it shows, and goes when there is one again. The bot gets its old name back,
-        // for the other tests.
+        // Changed as the connection dropped: it shows, and goes when there is one again.
         chat.rename("bot", "Bot")
         chat.saveInstructions(0, "Seja breve.")
         within { chat.people.first { it.nameOf("bot") == "Bot" } }
@@ -228,6 +233,32 @@ class ConnectionTest {
         // Ana's own message is confirmed, with the file still hers on the phone.
         within { ana.store.items.first { list -> list.any { it.id == arrived.id && it.seq != null } } }
         assertTrue(ana.store.has(sent))
+    }
+
+    /** What was on its way when the connection dropped has no answer to wait for: the next connection goes on at once. */
+    @Test
+    fun aFileGoesOnAfterADrop() = runBlocking {
+        val ana = join("Ana")
+        val bia = join("Bia")
+        val bytes = ByteArray(PART_BYTES * 60 + 1).also { java.util.Random(7).nextBytes(it) }
+        val sent = ana.store.adopt(Files.createTempFile("foto", ".jpg").toFile().apply { writeBytes(bytes) }, "foto.jpg", "image/jpeg")
+        val started = async(start = CoroutineStart.UNDISPATCHED) {
+            ana.chat.connection.events.filterIsInstance<ServerMessage.Uploaded>().take(3).last()
+        }
+        testServer.reply("Bonita foto.")
+        ana.chat.send("Olha", listOf(sent))
+        assertTrue(within { started.await() }.size < bytes.size)
+        // The VM goes silent with parts on the way: there is no event for "waiting for an answer".
+        testServer.signal("STOP")
+        delay(200)
+        ana.chat.connection.stop()
+        testServer.signal("CONT")
+        ana.chat.connection.start()
+        within { ana.store.items.first { list -> list.any { it.files.isNotEmpty() && it.seq != null } } }
+        val file = within { bia.store.items.first { list -> list.any { it.files.isNotEmpty() } } }.flatMap { it.files }.single()
+        bia.chat.fetch(file)
+        within { while (!bia.store.has(file)) delay(20) }
+        assertTrue(bytes.contentEquals(bia.store.file(file.id).readBytes()))
     }
 
     /** Someone paired and online, with a store and a chat as in the app. */
@@ -287,6 +318,7 @@ class ConnectionTest {
         private val output: BufferedReader
         val port: Int
         val key: ByteArray
+        private val pid: String
 
         init {
             val dir = File("testserver").absoluteFile
@@ -299,7 +331,10 @@ class ConnectionTest {
             val ready = Json.parseToJsonElement(output.readLine() ?: error("the test server did not start")).jsonObject
             port = ready["port"]!!.jsonPrimitive.content.toInt()
             key = ready["key"]!!.jsonPrimitive.content.hexToByteArray()
+            pid = ready["pid"]!!.jsonPrimitive.content
         }
+
+        fun signal(name: String) = check(ProcessBuilder("kill", "-$name", pid).start().waitFor() == 0)
 
         @Synchronized
         private fun command(json: String): Map<String, String> {
