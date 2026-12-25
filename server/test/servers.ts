@@ -137,6 +137,7 @@ type Said = string | { tool: string; args: object };
 export async function internet(t: TestContext) {
 	let grants = 0;
 	const token = () => `acesso${grants}`;
+	const unknown: string[] = [];
 	const fake = {
 		url: "",
 		/** Seconds a token is good for. */
@@ -205,9 +206,16 @@ export async function internet(t: TestContext) {
 				fake.pushes.push(JSON.parse(String(body)).message);
 				return json(res, 200, { name: "projects/projeto/messages/1" });
 		}
-		// Anything else a program looks for on the internet is not there.
+		unknown.push(`${req.method} ${req.url}`);
 		res.writeHead(404).end();
 	});
+	atEnd(t, () =>
+		assert.deepEqual(
+			unknown,
+			[],
+			'a program went to an address that is not one of these; see "Serviços de fora" in the architecture skill',
+		),
+	);
 	fake.url = url;
 	return fake;
 }

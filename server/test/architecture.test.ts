@@ -58,6 +58,19 @@ describe("architecture", () => {
 		only([], (f) => /API_KEY/.test(read(f)), "no API keys: the model runs on the subscription");
 	});
 
+	it("goes only to addresses whose docs offer them for this", () => {
+		const known = doc(".agents/skills/architecture/SKILL.md").split("### Serviços de fora")[1]?.split("\n#")[0] ?? "";
+		for (const f of [...src, ...files("scripts")]) {
+			for (const [, host = ""] of read(f).matchAll(/https?:\/\/([\w-]+(?:\.[\w-]+)+)/g)) {
+				if (host === "127.0.0.1" || host.endsWith("example.com")) continue;
+				assert.ok(
+					known.includes(`\`${host}\``),
+					`${f}: before using ${host}, read its terms and the docs that offer it, and add it to the table "Serviços de fora" of the architecture skill`,
+				);
+			}
+		}
+	});
+
 	it("has no time zones", () => {
 		const local = /Intl\.|toLocale(Date|Time)String|toLocaleString\(.*(Style|timeZone)|\.get(FullYear|Month|Date|Day|Hours|Minutes)\(/;
 		only(
@@ -77,11 +90,13 @@ describe("architecture", () => {
 
 	it("keeps the tests away from production", () => {
 		for (const f of files("test").filter((f) => !f.endsWith("architecture.test.ts"))) {
-			assert.doesNotMatch(
-				read(f),
-				/\/var\/lib\/bot|\/etc\/bot|8787|loadConfig|subscriptionModels/,
-				`${f}: use a temporary folder, port 0 and the faux provider`,
-			);
+			assert.doesNotMatch(read(f), /\/var\/lib\/bot|\/etc\/bot|8787|loadConfig/, `${f}: use a temporary folder and port 0`);
+			if (f !== "test/models.test.ts")
+				assert.doesNotMatch(
+					read(f),
+					/subscriptionModels/,
+					`${f}: use the faux provider; only models.test.ts has the real one, over a false fetch`,
+				);
 			if (f !== "test/installation.ts")
 				assert.doesNotMatch(
 					read(f),

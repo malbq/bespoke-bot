@@ -273,28 +273,43 @@ meio.
   servidor não entra sozinha.
 - O texto de e-mails e arquivos é de terceiros e pode tentar dar ordens ao bot.
 
+### Serviços de fora
+
+O código só fala com endereços que a documentação de quem os mantém oferece para este uso. Um endereço novo entra aqui
+depois da leitura dos termos; `test/architecture.test.ts` reprova o que não estiver na tabela, e a internet falsa dos testes
+de ponta a ponta reprova quem sai dela. Os servidores MCP são escolha de quem instala e não estão no código.
+
+| Endereço | Para quê | Onde é oferecido |
+| --- | --- | --- |
+| `auth.openai.com`, `api.openai.com` | modelo, pela assinatura do ChatGPT | [login](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) e [pedidos](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) |
+| `fcm.googleapis.com` | notificações | [FCM HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send) |
+| `androidpublisher.googleapis.com` | envio do app ao Google Play | [Play Developer API](https://developers.google.com/android-publisher) |
+| `www.googleapis.com` | só o nome das permissões das duas de cima | [conta de serviço](https://developers.google.com/identity/protocols/oauth2/service-account) |
+
+**Assinatura do ChatGPT** (termos lidos em 2026-12-25):
+
+- O bot usa o login oficial para outros programas, o "Sign in with ChatGPT", aberto a projetos de código aberto e a um
+  servidor que só o dono da conta controla. Até 2026-12-25 era o login do Codex, por um endereço `backend-api` do ChatGPT,
+  que a documentação manda não usar.
+- Todo pedido ao modelo passa por `src/models.ts`, também o de um script avulso. Ele recusa, antes de sair, outro endereço e
+  qualquer campo que o bot não use, e ignora uma chave da API paga que esteja no ambiente. Para usar um campo novo, veja
+  antes os que o login [não aceita](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+- Esse login não aceita áudio, nem oferece o cache do prompt de 12 horas da API paga.
+- A assinatura de uma pessoa não pode responder a outra: "Using one user's subscription to fulfill another user's requests" é
+  proibido, e "Another user's activity must not trigger requests to the authenticated user's account". Os termos de uso
+  gerais também proíbem disponibilizar a conta a mais alguém. Lembretes e compactação podem, com o consentimento do dono da
+  conta. Quem instala precisa saber disso.
+
+Fontes: [termos do Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/),
+[servidor próprio](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) e
+[termos de uso](https://openai.com/policies/row-terms-of-use/).
+
 ## Riscos
 
 - **A API do pi-durable ainda muda.** Manter a extensão de memória pequena e a versão fixada.
 - **Um escritor só.** Por isso gateway e núcleo ficam num processo, e o CLI nunca abre o Harness.
 - **Efeitos repetidos depois de uma queda.** A entrega usa o id da entrada e é idempotente. Ferramentas com efeito
   fora da VM precisam ser idempotentes ou ficar sem `replay: "safe"`.
-- **Termos da assinatura do ChatGPT** (lidos em 2026-12-25). O que vale para o bot:
-  - O bot usa o login oficial para outros programas, o "Sign in with ChatGPT", aberto a projetos de código aberto e a um
-    servidor que só o dono da conta controla. Os pedidos vão para a API pública (`api.openai.com/v1/responses`). Até
-    2026-12-25 era o login do Codex, por um endereço `backend-api` do ChatGPT, que a documentação manda não usar.
-  - A assinatura de uma pessoa não pode responder a outra: "Using one user's subscription to fulfill another user's
-    requests" é proibido, e "Another user's activity must not trigger requests to the authenticated user's account". Os
-    termos de uso gerais também proíbem disponibilizar a conta a mais alguém. Lembretes e compactação podem, com o
-    consentimento de quem é dono da conta.
-  - Esse login não aceita áudio. Também fica sem o cache do prompt de 12 horas da API paga: o login do Codex recusou o
-    campo, e a documentação deste não o oferece. Não testar na assinatura o que a documentação não oferece.
-
-  Fontes: [termos do Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/),
-  [modelos e endereço](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference),
-  [limites](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations),
-  [servidor próprio](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) e
-  [termos de uso](https://openai.com/policies/row-terms-of-use/).
 - **Sem Claude no bot.** Fora do Claude Code, a assinatura do Claude só é suportada pelo Agent SDK, que não se
   encaixa no pi-durable sem adaptador. Por isso o bot usa só a assinatura do ChatGPT. Fontes:
   [central de ajuda](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)

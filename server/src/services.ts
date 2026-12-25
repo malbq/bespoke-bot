@@ -122,8 +122,11 @@ const secretsOf = (s: Service) =>
 		(secret) => secret !== undefined && secret !== "",
 	) as string[];
 
+/** Where a service's login is read and, renewed, saved again. */
+type Vault = Pick<Services, "get" | "update" | "exclusive">;
+
 /** Runs `work` over a connection to the service's MCP server. A renewed login goes back to the vault. */
-async function connected<T>(services: Services, service: Service, work: (client: McpClient) => Promise<T>): Promise<T> {
+async function connected<T>(vault: Vault, service: Service, work: (client: McpClient) => Promise<T>): Promise<T> {
 	const { name, url } = service;
 	const auth =
 		service.login === undefined
@@ -134,9 +137,9 @@ async function connected<T>(services: Services, service: Service, work: (client:
 					settings: () => ({}),
 					onChallenge: () => undefined,
 					store: {
-						load: async () => (await services.get(name))?.login,
-						save: (login) => services.update(name, { login }),
-						withRefreshLock: (renew) => services.exclusive(name, renew),
+						load: async () => (await vault.get(name))?.login,
+						save: (login) => vault.update(name, { login }),
+						withRefreshLock: (renew) => vault.exclusive(name, renew),
 					},
 				});
 	const client = new McpClient({ name: "bot", version: "1.0.0", requestTimeoutMs: TIMEOUT_MS, connectTimeoutMs: TIMEOUT_MS });
@@ -161,13 +164,29 @@ async function connected<T>(services: Services, service: Service, work: (client:
 }
 
 /** Every tool the server offers, released or not. */
-export const serverTools = async (services: Services, service: Service): Promise<ServiceTool[]> =>
-	(await connected(services, service, (client) => client.listTools())).map((t) => ({
+export const serverTools = async (vault: Vault, service: Service): Promise<ServiceTool[]> =>
+	(await connected(vault, service, (client) => client.listTools())).map((t) => ({
 		name: t.name,
 		description: t.description ?? t.title ?? "",
 		inputSchema: t.inputSchema,
 		readOnly: t.annotations?.readOnlyHint === true,
 	}));
+
+/** Tries a service that is not saved: its tools, and the service as it is now, since its login may have been renewed. */
+export async function tryService(service: Service) {
+	let now = service;
+	const offered = await serverTools(
+		{
+			get: async () => now,
+			update: async (_name, change) => {
+				now = { ...now, ...change };
+			},
+			exclusive: (_name, work) => work(),
+		},
+		service,
+	);
+	return { service: now, offered };
+}
 
 /** What a service said, without the secret, should it repeat it, and within the size. */
 async function said(services: Services, service: Service, text: string) {

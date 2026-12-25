@@ -14,7 +14,7 @@ import { PROVIDER, subscriptionModels } from "./models.ts";
 import { Obs } from "./obs.ts";
 import { pairingLink } from "./pairing.ts";
 import { findLogin, isPrivate, signInByBrowser, signInByCode } from "./service-login.ts";
-import { type Service, Services, serverTools } from "./services.ts";
+import { type Service, Services, serverTools, tryService } from "./services.ts";
 import { stats } from "./stats.ts";
 import { formatTime } from "./time.ts";
 
@@ -139,18 +139,12 @@ async function service([action, name = "", ...rest]: string[]) {
 			});
 			return { ...service, secret: "", login };
 		});
-		await services.save(next);
-		try {
-			const offered = await serverTools(services, next);
-			// A new server starts with the tools it says only read.
-			next.tools = offered.filter((t) => (saved === undefined ? t.readOnly : saved.tools.some((s) => s.name === t.name)));
-		} catch (error) {
-			// Refused: what was there before comes back.
-			await (saved === undefined ? services.remove(name) : services.save(saved));
-			throw error;
-		}
-		await services.update(name, { tools: next.tools });
-		console.log(`Guardado; o bot já pode usar. Liberado: ${released(next)}. Para ver e mudar: bot service tools ${name}`);
+		// Saved only once the server took it: until then, nobody sees the new one, nor loses what was there.
+		const { service, offered } = await tryService(next);
+		// A new server starts with the tools it says only read.
+		const tools = offered.filter((t) => (saved === undefined ? t.readOnly : saved.tools.some((s) => s.name === t.name)));
+		await services.save({ ...service, tools });
+		console.log(`Guardado; o bot já pode usar. Liberado: ${released({ ...service, tools })}. Para ver e mudar: bot service tools ${name}`);
 		return;
 	}
 	if (saved === undefined) throw new Error(`não há serviço ${name}; veja bot service list`);

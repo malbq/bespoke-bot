@@ -45,7 +45,7 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
     sem túnel até a VM, cola-se no terminal o endereço em que ele parou;
   - `logout`;
   - `service add|list|tools|allow|about|remove`: os servidores MCP do bot, com o segredo de cada um (`src/services.ts`). O
-    `add` pergunta tudo no terminal, sem eco no segredo, e confere na hora: se a entrada nova for recusada, a antiga volta.
+    `add` pergunta tudo no terminal, sem eco no segredo, e confere antes de gravar: se a entrada nova for recusada, nada muda.
     Se o servidor tem login, o token vazio entra pelo navegador: com um código para confirmar em qualquer aparelho ou, sem
     isso, colando no terminal o endereço em que o navegador parou (no Google, com o ID e a chave de um cliente do tipo "app
     para computador").

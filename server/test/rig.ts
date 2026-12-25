@@ -22,7 +22,16 @@ export function atEnd(t: TestContext, close: () => unknown) {
 		list = all;
 		endings.set(t, all);
 		t.after(async () => {
-			for (const each of all.reverse()) await each();
+			// All of them, also after one that fails: it may be a check, and the others close and delete things.
+			const failed: unknown[] = [];
+			for (const each of all.reverse()) {
+				try {
+					await each();
+				} catch (error) {
+					failed.push(error);
+				}
+			}
+			if (failed.length > 0) throw failed[0];
 		});
 	}
 	list.push(close);

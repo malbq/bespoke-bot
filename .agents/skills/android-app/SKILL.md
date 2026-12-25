@@ -103,7 +103,7 @@ Decisões de escopo:
   - Fotos e áudios baixam sozinhos; outros arquivos, ao tocar. O que baixou fica no aparelho. Tocar num arquivo abre
     outro app com uma cópia com o nome original (o app mostra o nome que recebe).
 - O grupo ouve o áudio original no app; o bot ainda não ouve. Mandá-lo direto ao modelo não dá: o login da assinatura não
-  aceita áudio (skill `architecture`, "Termos da assinatura do ChatGPT").
+  aceita áudio (skill `architecture`, "Serviços de fora").
 - O app mostra quando o bot está respondendo (mensagem `answering`), para todos. Não mostra pessoas digitando.
 - Visual com volume, mas contido: sombra e relevo leves em botões, balões e campos, sem textura no fundo, sem cards
   nem caixas em volta das seções, sem ícones decorativos e sem textos de instrução. Nada de Material plano. Tema claro

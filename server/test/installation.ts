@@ -80,6 +80,8 @@ export async function installation(t: TestContext, path?: string) {
 		BOT_PUBLIC_URL: "wss://bot.example.com",
 		TEST_INTERNET: internet.url,
 		PI_OAUTH_CALLBACK_HOST: loopback,
+		// Of the paid API: never used, not even with no login.
+		OPENAI_API_KEY: "sk-paga",
 		// Programs start twice as fast with the modules already compiled.
 		NODE_COMPILE_CACHE: join(tmpdir(), "bot-test-cache"),
 	};

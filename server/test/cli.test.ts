@@ -208,9 +208,9 @@ describe("bot service", { concurrency: true }, () => {
 			bot("service", "tools", "horas"),
 			terminal("service add aberto", ["http://bot.example.com/mcp"]),
 			terminal("service add horas", [url, "", ""]),
+			terminal("service add horas", [url, "", "errado"]),
+			bot("service", "list"),
 		]);
-		// By itself: it saves the service to try it, and takes it back when the server refuses.
-		said.push(await terminal("service add horas", [url, "", "errado"]), await bot("service", "list"));
 		for (const [i, what] of [
 			/^1: bot: uso: bot service/,
 			/^1: bot: uso: bot service/,
