@@ -52,9 +52,6 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   - `pair [pessoa]`: QR Code de pareamento (formato na skill `app-protocol`), com um código de 8 dígitos válido por
     10 min. Sem argumento, para alguém novo; com nome ou id, para outro aparelho da pessoa. Desenha o QR com o
     `qrencode` (apt) e precisa de `BOT_PUBLIC_URL`; sem eles, mostra o link ou só o código;
-  - `app`: QR Code para baixar o app, para quem ainda não o tem (`src/download.ts`). O link vale 1 hora e traz a própria
-    prova, feita da chave da VM; o gateway serve só ele, no mesmo endereço do WebSocket. O
-    arquivo é o instalador antigo, de antes do Google Play; o comando sai quando a Play Store estiver conferida;
   - `backup`: abaixo, em "Backup";
   - `devices`: pessoas, com id e nome, e os aparelhos de cada uma;
   - `revoke <id>`: o gateway derruba a conexão no próximo ping;
@@ -137,7 +134,7 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 ## Backup
 
 - Todo dia, pelo `bot-backup.timer`, `bot backup` guarda no Dropbox um arquivo só, `.bespoke-bot/data`, cifrado, com o banco,
-  a chave Noise, a de assinatura do app e os anexos do chat (`src/backup.ts`). Os nomes não dizem o que é, de propósito. Ele
+  a chave Noise e os anexos do chat (`src/backup.ts`). Os nomes não dizem o que é, de propósito. Ele
   substitui o do dia anterior; os de antes estão no histórico de versões do Dropbox (30 dias nos planos pessoais).
 - Vai inteiro todo dia, anexos também. Se eles pesarem (o `bot stats` mostra o tamanho), separe-os.
 - Cifrado com o `age` (apt) para uma chave que só o dono tem: `bot backup key` a mostra uma vez, e ele a guarda. A VM fica
@@ -148,9 +145,8 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 - Os logins dos serviços e o do ChatGPT ficam de fora: os tokens se renovam, e uma cópia velha não serve. Depois de
   restaurar, refaça-os.
 - Cada backup, ou a falha dele, aparece no `bot stats`.
-- Restaurar, com o serviço parado: `age -d -i chave.txt data | tar -xz`; ponha `bot.sqlite`, `noise.key`, `app.keystore` e
-  `chat-files` em `/var/lib/bot`, do `botd`, com 0600 (`chat-files`: 0750 nas pastas e 0640 nos arquivos). O `app.keystore` é
-  o `~/.android/debug.keystore` de quem compila o app.
+- Restaurar, com o serviço parado: `age -d -i chave.txt data | tar -xz`; ponha `bot.sqlite`, `noise.key` e
+  `chat-files` em `/var/lib/bot`, do `botd`, com 0600 (`chat-files`: 0750 nas pastas e 0640 nos arquivos).
 
 ## Endereço público (Cloudflare Tunnel)
 

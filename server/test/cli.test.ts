@@ -1,6 +1,6 @@
 // The `bot` command, as another process over a folder of its own. With the service running, it is in `e2e.test.ts`.
 import assert from "node:assert/strict";
-import { stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { ChatLog } from "../src/chatlog.ts";
@@ -65,17 +65,12 @@ describe("the bot command", { concurrency: true }, () => {
 		assert.match(stats, /^Últimos 7 dias.*nenhuma/s);
 	});
 
-	it("shows what it can without the address, the app or the program that draws the QR Code", async (t) => {
+	it("shows what it can without the address or the program that draws the QR Code", async (t) => {
 		const { data, env, bot } = await installation(t);
-		assert.match(await bot("app"), /^1: bot: falta o app/);
-		await writeFile(join(data, "app.apk"), "o instalador");
 		// Node is called by its path, and nothing else is found.
 		env.PATH = data;
-		const [app, pair] = await Promise.all([bot("app"), bot("pair")]);
-		assert.match(app, /^\(sem o qrencode.*\nAponte a câmera do celular, ou abra nele: https:\/\/bot\.example\.com\/app\/\S+\n/);
-		assert.match(pair, /^Para alguém novo.*\n\(sem o qrencode.*\nLink, para colar no app: bot:\/\/pair\S+\nCódigo: /);
+		assert.match(await bot("pair"), /^Para alguém novo.*\n\(sem o qrencode.*\nLink, para colar no app: bot:\/\/pair\S+\nCódigo: /);
 		delete env.BOT_PUBLIC_URL;
-		assert.match(await bot("app"), /^1: bot: falta BOT_PUBLIC_URL/);
 		assert.match(await bot("pair"), /^Para alguém novo.*\n\(sem BOT_PUBLIC_URL.*\nCódigo: \d{4}-\d{4}\. Vale 10 minutos/);
 	});
 

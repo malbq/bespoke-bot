@@ -1,15 +1,11 @@
 // The app's door: WebSocket on 127.0.0.1 (cloudflared points here), every binary frame one Noise message.
 // The messages are in protocol.ts. A known key enters; an unknown one only with a valid pairing code.
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { pipeline } from "node:stream/promises";
 import { WebSocket, WebSocketServer } from "ws";
 import { FILE_ID, MESSAGE_FILES, PART_BYTES } from "./attachments.ts";
 import { BOT, type ChatLog, type ChatMessage, type Device } from "./chatlog.ts";
 import type { Core } from "./core.ts";
-import { isDownload } from "./download.ts";
 import { INSTRUCTIONS_CHARS, type InstructionsVersion } from "./instructions.ts";
 import type { Report } from "./memory/compactor.ts";
 import { type KeyPair, MAX_MESSAGE, NoiseError, Responder, type Transport } from "./noise.ts";
@@ -22,8 +18,6 @@ type GatewayOptions = {
 	key: KeyPair;
 	host?: string;
 	port?: number;
-	/** The app's installer, for who has a link to it (`bot app`). */
-	app?: string;
 	/**
 	 * Called for a message with the devices it has not reached (push.ts): at once for the ones without a connection,
 	 * and after `ackMs` for the ones that have one but did not confirm the message, since a phone that lost its signal or
@@ -81,7 +75,6 @@ const seqOf = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (
 export class Gateway {
 	readonly #options: GatewayOptions;
 	readonly #limits: Limits;
-	readonly #http: Server;
 	readonly #wss: WebSocketServer;
 	readonly #sessions = new Set<Session>();
 	readonly #report: Report;
@@ -90,13 +83,11 @@ export class Gateway {
 	readonly #ackTimers = new Set<NodeJS.Timeout>();
 	#unsubscribe: (() => void)[];
 
-	private constructor(options: GatewayOptions, http: Server, wss: WebSocketServer) {
+	private constructor(options: GatewayOptions, wss: WebSocketServer) {
 		this.#options = options;
 		this.#limits = { ...DEFAULT_LIMITS, ...options.limits };
 		this.#report = options.report ?? ((message, error) => console.error(message, error ?? ""));
-		this.#http = http;
 		this.#wss = wss;
-		http.on("request", (request, response) => void this.#download(request, response));
 		wss.on("connection", (ws, request) => this.#accept(ws, request));
 		const { core } = options;
 		this.#unsubscribe = [
@@ -111,33 +102,18 @@ export class Gateway {
 
 	static start(options: GatewayOptions): Promise<Gateway> {
 		return new Promise((resolve, reject) => {
-			const http = createServer();
-			const wss = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE, perMessageDeflate: false });
-			http.once("error", reject);
-			http.listen(options.port ?? 8787, options.host ?? "127.0.0.1", () => {
-				http.off("error", reject);
-				resolve(new Gateway(options, http, wss));
+			const { host = "127.0.0.1", port = 8787 } = options;
+			const wss = new WebSocketServer({ host, port, maxPayload: MAX_MESSAGE, perMessageDeflate: false });
+			wss.once("error", reject);
+			wss.once("listening", () => {
+				wss.off("error", reject);
+				resolve(new Gateway(options, wss));
 			});
 		});
 	}
 
 	get port(): number {
-		return (this.#http.address() as AddressInfo | null)?.port ?? 0;
-	}
-
-	/** The only thing served besides the WebSocket: the installer, with a link that still works. */
-	async #download(request: IncomingMessage, response: ServerResponse) {
-		const { app, key } = this.#options;
-		const size = app !== undefined && isDownload(request.url ?? "", key) ? (await stat(app).catch(() => undefined))?.size : undefined;
-		if (app === undefined || size === undefined || request.method !== "GET") return void response.writeHead(404).end();
-		response.writeHead(200, {
-			"content-type": "application/vnd.android.package-archive",
-			"content-disposition": 'attachment; filename="bot.apk"',
-			"content-length": size,
-			"cache-control": "no-store",
-		});
-		// Who hangs up in the middle asks again.
-		await pipeline(createReadStream(app), response).catch(() => undefined);
+		return (this.#wss.address() as AddressInfo | null)?.port ?? 0;
 	}
 
 	async close(): Promise<void> {
@@ -146,8 +122,6 @@ export class Gateway {
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		for (const session of this.#sessions) session.ws.close(1001, "server going away");
 		await new Promise<void>((resolve) => this.#wss.close(() => resolve()));
-		this.#http.closeAllConnections();
-		await new Promise<void>((resolve) => this.#http.close(() => resolve()));
 	}
 
 	#accept(ws: WebSocket, request: IncomingMessage) {

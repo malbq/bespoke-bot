@@ -15,9 +15,6 @@ falta no app está no começo da skill `android-app`.
 3. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
    o `AGENTS.md` e as skills melhoram o resultado de um agente de código (o que não melhora, sai). Gasta a assinatura:
    definir o tamanho antes.
-4. **Google Play, teste interno.** Instalar e atualizar pela Play Store funciona, e o pareamento fica (conferido no celular em
-   2026-12-25). Falta ver uma atualização chegar sozinha. Com isso funcionando, saem o `bot app`, o `src/download.ts` e o `app.keystore` do backup: o instalador que ele
-   serve ainda é o antigo.
 
 ## Sem decisão
 

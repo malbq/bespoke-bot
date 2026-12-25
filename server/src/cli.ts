@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 // The `bot` command, for the person who runs the VM. It opens the same files as the service, never the Harness.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { backup, createBackupKey, hasBackupKey } from "./backup.ts";
 import { ChatLog } from "./chatlog.ts";
 import { loadConfig } from "./config.ts";
 import { FileCredentialStore } from "./credentials.ts";
 import { openDb } from "./db.ts";
-import { downloadLink } from "./download.ts";
 import { loadKey } from "./keys.ts";
 import { PROVIDER, subscriptionModels } from "./models.ts";
 import { Obs } from "./obs.ts";
@@ -30,7 +28,6 @@ const USAGE = `uso: bot <comando>
   service remove <nome>       desliga o serviço e apaga o token
   pair [pessoa]      mostra o QR Code de pareamento, que vale 10 minutos e uma vez: para alguém novo, que escreve o
                      nome no app, ou para outro aparelho da pessoa (nome ou id)
-  app                mostra o QR Code para baixar o app, que vale 1 hora
   devices            lista as pessoas e os aparelhos pareados
   revoke <id>        revoga um aparelho
   stats [dias]       mostra uso, custo, cache, tempos, compactações e erros (padrão: 7 dias)
@@ -223,15 +220,6 @@ switch (command) {
 			console.log(`Link, para colar no app: ${link}`);
 		}
 		console.log(`Código: ${code}. Vale 10 minutos, uma vez.`);
-		break;
-	}
-	case "app": {
-		if (config.publicUrl === undefined) throw new Error("falta BOT_PUBLIC_URL, o endereço de onde baixar");
-		if (!existsSync(config.appPath)) throw new Error("falta o app; na VM, rode deploy/app.sh");
-		const link = downloadLink(config.publicUrl, loadKey(config.keyPath, true));
-		showQr(link);
-		console.log(`Aponte a câmera do celular, ou abra nele: ${link}`);
-		console.log("Vale 1 hora. O Android pede para permitir a instalação pelo navegador. Depois, pareie com bot pair.");
 		break;
 	}
 	case "backup": {

@@ -50,7 +50,6 @@ const gateway = await Gateway.start({
 	key,
 	host: config.listen.host,
 	port: config.listen.port,
-	app: config.appPath,
 	...(push ? { push: (message, devices) => void push.send(message, devices) } : {}),
 	report,
 });

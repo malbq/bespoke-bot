@@ -177,14 +177,6 @@ describe("an installation", { concurrency: true }, () => {
 		assert.doesNotMatch(internet.requests.join(), /ainda estou aqui/);
 	});
 
-	it("gives the app to who has the link", async (t) => {
-		const { data, serve, bot } = await installation(t);
-		await serve();
-		await writeFile(join(data, "app.apk"), "o instalador");
-		const link = /(http:\S+)/.exec(await bot("app"))![1]!;
-		assert.equal(await (await fetch(link)).text(), "o instalador");
-	});
-
 	it("comes back from its backup on another machine, with the same people, devices and messages", async (t) => {
 		const old = await installation(t);
 		await old.login();

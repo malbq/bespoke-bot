@@ -1,13 +1,12 @@
 // The gateway with a real WebSocket client speaking Noise IK, over a core on the faux provider. Each test has its own.
 import assert from "node:assert/strict";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import * as fc from "fast-check";
 import { type ClientOptions, WebSocket } from "ws";
 import { MESSAGE_FILES, PART_BYTES } from "../src/attachments.ts";
-import { downloadLink } from "../src/download.ts";
 import { Gateway } from "../src/gateway.ts";
 import { generateKeyPair, Initiator, type KeyPair, MAX_MESSAGE, type Transport } from "../src/noise.ts";
 import { pairingLink } from "../src/pairing.ts";
@@ -109,7 +108,6 @@ async function gate(t: TestContext, limits: Limits = {}, options: Parameters<typ
 		chatlog: r.chatlog,
 		key,
 		port: 0,
-		app: join(dir, "app.apk"),
 		push: (message, devices) => pushed.push({ text: message.text, to: devices.map((d) => d.id) }),
 		report: r.errors.report,
 		limits: { burst: 100_000, ...limits },
@@ -132,7 +130,7 @@ async function gate(t: TestContext, limits: Limits = {}, options: Parameters<typ
 		await client.rest();
 		return { client, device, id: String(paired.person), deviceId: paired.id };
 	};
-	return { ...r, dir, key, gateway, pushed, open, connect, member };
+	return { ...r, key, gateway, pushed, open, connect, member };
 }
 
 const names = (message: Message) => (message.people as { name: string }[]).map((p) => p.name);
@@ -276,22 +274,9 @@ describe("the door", () => {
 		assert.equal(await client.closed, 4008);
 	});
 
-	it("gives the installer only to who has a link that still works", async (t) => {
-		const g = await gate(t);
-		const url = `wss://127.0.0.1:${g.gateway.port}`;
-		const get = (link: string, method = "GET") => fetch(link.replace(/^https:/, "http:"), { method });
-		const link = downloadLink(url, g.key);
-		assert.equal((await get(link)).status, 404, "there is no installer yet");
-		await writeFile(join(g.dir, "app.apk"), "instalador");
-		const good = await get(link);
-		assert.equal(good.headers.get("content-type"), "application/vnd.android.package-archive");
-		assert.equal(await good.text(), "instalador");
-		const old = downloadLink(url, g.key, Date.now() - 3_600_001);
-		const other = downloadLink(url, generateKeyPair());
-		const later = link.replace(/\/app\/(\d+)/, (_, until) => `/app/${Number(until) + 1}`);
-		for (const bad of [old, other, later, new URL("/", link).href, new URL("/app/", link).href])
-			assert.equal((await get(bad)).status, 404, bad);
-		assert.equal((await get(link, "POST")).status, 404);
+	it("has nothing for a browser, and tells it so", async (t) => {
+		const { gateway } = await gate(t);
+		assert.equal((await fetch(`http://127.0.0.1:${gateway.port}/`)).status, 426);
 	});
 
 	it("is in the QR Code, with all the first connection needs", () => {

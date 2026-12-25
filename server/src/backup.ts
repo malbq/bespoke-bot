@@ -1,4 +1,4 @@
-// A copy of what cannot be made again, outside this machine: the database, the keys, and the files sent in the chat, in
+// A copy of what cannot be made again, outside this machine: the database, the VM's key, and the files sent in the chat, in
 // the Dropbox. All of it is encrypted (age) for a key that only the owner has: this machine can write a backup, and not
 // read one, and neither can the bot, which reads the Dropbox. The services' logins stay out: they are renewed all the
 // time, so an old copy is worth nothing, and signing in again is easy.
@@ -45,11 +45,10 @@ export async function backup(db: Db, paths: Paths): Promise<string> {
 	try {
 		await db.run("VACUUM INTO ?", join(stage, "bot.sqlite"));
 		const names = ["bot.sqlite"];
-		for (const path of [paths.keyPath, join(data, "app.keystore")]) {
-			const found = await readFile(path).catch(() => undefined);
-			if (found === undefined) continue;
-			await writeFile(join(stage, basename(path)), found, { mode: 0o600 });
-			names.push(basename(path));
+		const key = await readFile(paths.keyPath).catch(() => undefined);
+		if (key !== undefined) {
+			await writeFile(join(stage, basename(paths.keyPath)), key, { mode: 0o600 });
+			names.push(basename(paths.keyPath));
 		}
 		// Only the ones in a message: an upload could change while it is read.
 		const sent = await db.all<{ id: string; name: string }>("SELECT id, name FROM chat_files WHERE message IS NOT NULL");

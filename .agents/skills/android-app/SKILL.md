@@ -171,7 +171,8 @@ Alternativas que ficaram de fora:
 ## Distribuição
 
 Teste interno do Google Play, sem loja pública. A regra dos 12 testadores por 14 dias só vale para publicar em
-produção numa conta pessoal criada depois de 13/11/2023. A Play Store atualiza o app sozinha.
+produção numa conta pessoal criada depois de 13/11/2023. É o único jeito de instalar, e a Play Store atualiza o app
+sozinha.
 
 - O Google guarda a chave que assina o app. Aqui fica só a de envio, em `~/.android/bot-upload.keystore`, com a senha em
   `~/.gradle/gradle.properties` (0600). Perdida, pede-se outra no Play Console; por isso não precisa de backup.
