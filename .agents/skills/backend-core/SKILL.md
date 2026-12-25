@@ -97,7 +97,6 @@ Photon, com menos da metade da memória (medido em 2026-12-25). Para guardar no 
 - Compactação na pausa: `#compactAfter` em `core.ts` chama `conversation.compact()` 30 minutos depois do fim de uma
   resposta. O pi-durable só conhece os motivos `manual`, `threshold` e `overflow`: a da pausa é a `manual`. Uma pausa que
   começou antes de um reinício é retomada pela última chamada em `obs_requests`.
-- Modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm janela de 500K; os outros, 272K.
 
 ## Tempo (`src/time.ts`)
 
@@ -141,8 +140,6 @@ comportou: custo, tempo, tokens e ferramentas usadas. Sem 👍/👎 nas resposta
 
 - O `input` do pi-ai não inclui o cache. O prompt inteiro é `input + cache_read + cache_write`.
 - O custo é o equivalente pela tabela da API. A assinatura não cobra por token; o limite real é o `obs_limits`.
-- O uso da assinatura só vem nos cabeçalhos HTTP. Por isso o serviço usa `transport: "sse"`; o padrão do provider é
-  WebSocket, sem cabeçalhos.
 - `fallbacks` em `obs_compactions` são textos cortados porque o compactor falhou: memória pior, que não se refaz.
 - Para comparar modelos ou limites, mude `bot.env` e compare os períodos: cada partida grava a configuração.
 - `core.obs.onLimits` e `lastLimits` alimentam a mensagem `plan` do gateway.

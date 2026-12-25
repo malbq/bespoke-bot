@@ -185,8 +185,7 @@ reais, com 211 valores e datas:
 Numa leitura às cegas de 7 grupos, o anterior foi o pior nos 7: narrava as etapas da conversa e perdia as conclusões. Entre os
 três modelos lendo as mensagens não houve vencedor claro no texto.
 
-Janelas dos modelos Codex: gpt-6.1-sol, gpt-6.1-terra e gpt-6.2-sol têm 500K, com saída de 128K. Os outros, como
-gpt-6.3-astra e gpt-6-luna, têm 272K.
+Janelas: gpt-6.3-astra, gpt-6.2-sol e gpt-6-luna têm 272K, com saída de 128K.
 
 ### O que o compactor preserva, em ordem
 
@@ -281,16 +280,15 @@ meio.
 - **Efeitos repetidos depois de uma queda.** A entrega usa o id da entrada e é idempotente. Ferramentas com efeito
   fora da VM precisam ser idempotentes ou ficar sem `replay: "safe"`.
 - **Termos da assinatura do ChatGPT** (lidos em 2026-12-25). O que vale para o bot:
-  - Existe um login oficial para outros programas, o "Sign in with ChatGPT", aberto a projetos de código aberto e a um
-    servidor que só o dono da conta controla. Ele usa a API pública (`api.openai.com/v1/responses`). A documentação manda não
-    usar os endereços `backend-api` do ChatGPT, e é um deles que o provider `openai-codex` usa. No pi-ai, é o login do
-    provider `openai`, que o README dele diz ter substituído o do Codex.
+  - O bot usa o login oficial para outros programas, o "Sign in with ChatGPT", aberto a projetos de código aberto e a um
+    servidor que só o dono da conta controla. Os pedidos vão para a API pública (`api.openai.com/v1/responses`). Até
+    2026-12-25 era o login do Codex, por um endereço `backend-api` do ChatGPT, que a documentação manda não usar.
   - A assinatura de uma pessoa não pode responder a outra: "Using one user's subscription to fulfill another user's
     requests" é proibido, e "Another user's activity must not trigger requests to the authenticated user's account". Os
     termos de uso gerais também proíbem disponibilizar a conta a mais alguém. Lembretes e compactação podem, com o
     consentimento de quem é dono da conta.
-  - Esse login não aceita áudio. Os campos que ele recusa não incluem `prompt_cache_options`, que a documentação não cita.
-  - Não testar na assinatura campos que a documentação não oferece.
+  - Esse login não aceita áudio. Também fica sem o cache do prompt de 12 horas da API paga: o login do Codex recusou o
+    campo, e a documentação deste não o oferece. Não testar na assinatura o que a documentação não oferece.
 
   Fontes: [termos do Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/),
   [modelos e endereço](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference),

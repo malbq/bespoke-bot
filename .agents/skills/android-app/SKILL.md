@@ -102,10 +102,8 @@ Decisões de escopo:
   - Sem localização: o dono tirou em 2026-12-24, por falta de uso. O app não pede essa permissão.
   - Fotos e áudios baixam sozinhos; outros arquivos, ao tocar. O que baixou fica no aparelho. Tocar num arquivo abre
     outro app com uma cópia com o nome original (o app mostra o nome que recebe).
-- Áudio vai direto ao gpt-6.3-astra, sem transcrição, e o grupo ouve o original no app. É o que o Codex faz: conteúdo
-  `input_audio` da Responses API (wav, mp3, m4a, webm ou ogg; até 50 MB e 20 min), só para modelos com entrada de áudio,
-  que na assinatura hoje é só o gpt-6.3-astra. A escolha se confirma medindo o uso da assinatura e a qualidade das
-  respostas. Falta suporte no pi-ai: a 1.10.0 não tem conteúdo de áudio e marca o gpt-6.3-astra como só texto e imagem.
+- O grupo ouve o áudio original no app; o bot ainda não ouve. Mandá-lo direto ao modelo não dá: o login da assinatura não
+  aceita áudio (skill `architecture`, "Termos da assinatura do ChatGPT").
 - O app mostra quando o bot está respondendo (mensagem `answering`), para todos. Não mostra pessoas digitando.
 - Visual com volume, mas contido: sombra e relevo leves em botões, balões e campos, sem textura no fundo, sem cards
   nem caixas em volta das seções, sem ícones decorativos e sem textos de instrução. Nada de Material plano. Tema claro

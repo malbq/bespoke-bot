@@ -54,7 +54,7 @@ describe("architecture", () => {
 	it("uses only the ChatGPT subscription", () => {
 		only(["src/models.ts"], (f) => imports(f).some((i) => i.includes("/providers/")), "providers are set up in models.ts");
 		const providers = imports("src/models.ts").filter((i) => i.includes("/providers/"));
-		assert.deepEqual(providers, ["@earendil-works/pi-ai/providers/openai-codex"]);
+		assert.deepEqual(providers, ["@earendil-works/pi-ai/providers/openai"]);
 		only([], (f) => /API_KEY/.test(read(f)), "no API keys: the model runs on the subscription");
 	});
 

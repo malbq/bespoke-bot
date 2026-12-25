@@ -74,23 +74,26 @@ describe("the bot command", { concurrency: true }, () => {
 		assert.match(await bot("pair"), /^Para alguém novo.*\n\(sem BOT_PUBLIC_URL.*\nCódigo: \d{4}-\d{4}\. Vale 10 minutos/);
 	});
 
-	it("signs in to ChatGPT only when the person confirms the code", async (t) => {
-		const { data, internet, start, login } = await installation(t);
+	it("signs in to ChatGPT only when the person says yes, also with a browser that does not reach it", async (t) => {
+		const { data, internet, start, login, terminal } = await installation(t);
 		const store = new FileCredentialStore(join(data, "credentials.json"));
 		const givenUp = start.bot("login");
-		await givenUp.says(/o código: ABCD-1234\n\(vale por 15 minutos\)/);
-		assert.equal(await givenUp.stop("SIGINT"), 1);
-		assert.match(givenUp.screen, /minutos\)\nbot: login cancelado\n$/);
-		assert.equal(await store.read("openai-codex"), undefined);
+		await givenUp.says(/cole aqui o endereço da barra dele: $/);
+		assert.equal(await givenUp.stop("SIGINT"), "SIGINT");
+		assert.equal(await store.read("openai"), undefined);
 
-		internet.refuses = true;
-		assert.match(await login(), /^1: Abra .*access_denied/s);
-		assert.equal(await store.read("openai-codex"), undefined);
+		const refused = await login({ error: "access_denied" });
+		assert.equal(refused.ended, 1);
+		assert.match(refused.screen, /bot: .*access_denied/);
+		assert.equal(await store.read("openai"), undefined);
 
-		internet.refuses = false;
-		assert.match(await login(), /\nLogin feito\..*\n$/);
-		assert.equal((await store.read("openai-codex"))?.type, "oauth");
+		assert.match((await login()).screen, /\nLogin feito\..*\n$/);
 		assert.equal((await stat(store.path)).mode & 0o777, 0o600);
+		await store.delete("openai");
+
+		const paste = (screen: string) => internet.authorize(/https:\S+\/authorize\S+/.exec(screen)![0]);
+		assert.match(await terminal("login", [paste]), /Login feito\./);
+		assert.equal((await store.read("openai"))?.type, "oauth");
 	});
 
 	it("backs up only with a key, shown once, and keeps a failure for bot stats", async (t) => {

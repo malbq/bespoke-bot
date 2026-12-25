@@ -16,7 +16,7 @@ describe("the logins", () => {
 		const path = join(dir, "sub", "credentials.json");
 		const a = new FileCredentialStore(path);
 		const b = new FileCredentialStore(path); // another process, as far as the lock goes
-		assert.equal(await a.read("openai-codex"), undefined);
+		assert.equal(await a.read("openai"), undefined);
 
 		// Read-modify-write from two stores at once: no update may be lost.
 		await Promise.all(
@@ -29,10 +29,10 @@ describe("the logins", () => {
 		);
 		assert.deepEqual(await a.read("counter"), { type: "api_key", key: "20" });
 
-		await a.modify("openai-codex", async () => ({ type: "oauth", access: "x", refresh: "y", expires: 1 }));
+		await a.modify("openai", async () => ({ type: "oauth", access: "x", refresh: "y", expires: 1 }));
 		assert.deepEqual(await b.list(), [
 			{ providerId: "counter", type: "api_key" },
-			{ providerId: "openai-codex", type: "oauth" },
+			{ providerId: "openai", type: "oauth" },
 		]);
 		assert.equal(await mode(path), 0o600);
 		await b.delete("counter");

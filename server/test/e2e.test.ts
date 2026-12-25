@@ -19,7 +19,7 @@ const count = (text: string, what: string) => text.split(what).length - 1;
 // They wait for other programs most of the time: they can wait together.
 describe("an installation", { concurrency: true }, () => {
 	it("says that nobody signed in, and answers as soon as someone does, with no restart", async (t) => {
-		const { internet, serve, bot, start, join: enter } = await installation(t);
+		const { internet, serve, bot, login, join: enter } = await installation(t);
 		const service = await serve();
 		assert.match(service.screen, /no ChatGPT login yet/);
 		const ana = await enter("Ana");
@@ -27,16 +27,14 @@ describe("an installation", { concurrency: true }, () => {
 		await ana.says(/Bot: Não consegui responder: o login do ChatGPT precisa ser refeito \(bot login\)\./);
 
 		// The first token is already old: the service renews it on its own.
-		internet.lasts = 0;
+		internet.lasts = 1;
 		internet.model = () => {
 			internet.lasts = 3600;
 			return "Oi, Ana!";
 		};
-		const login = start.bot("login");
-		await login.says(/Abra https:\/\/auth\.openai\.com\/codex\/device .* o código: ABCD-1234/);
-		internet.confirm();
-		await login.says(/Login feito\./);
-		assert.equal(await login.ended, 0);
+		const { ended, screen } = await login();
+		assert.match(screen, /Login feito\./);
+		assert.equal(ended, 0);
 		internet.lasts = 3600;
 		ana.type("e agora?");
 		await ana.says(/Bot: Oi, Ana!/);
@@ -211,7 +209,7 @@ describe("an installation", { concurrency: true }, () => {
 		const { env, serve, start } = await installation(t);
 		await serve();
 		for (const [name, value, why] of [
-			["BOT_MODEL", "openai-codex/nenhum", /unknown model openai-codex\/nenhum/],
+			["BOT_MODEL", "openai/nenhum", /unknown model openai\/nenhum/],
 			["BOT_MODEL", "nenhum", /model must be provider\/modelId: nenhum/],
 			["BOT_THINKING", "muito", /BOT_THINKING: muito/],
 			["BOT_LISTEN", env.BOT_URL?.replace("ws://", ""), /EADDRINUSE/],

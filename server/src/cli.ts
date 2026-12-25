@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The `bot` command, for the person who runs the VM. It opens the same files as the service, never the Harness.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { backup, createBackupKey, hasBackupKey } from "./backup.ts";
 import { ChatLog } from "./chatlog.ts";
@@ -17,7 +19,7 @@ import { stats } from "./stats.ts";
 import { formatTime } from "./time.ts";
 
 const USAGE = `uso: bot <comando>
-  login              entra na assinatura do ChatGPT (código de aparelho, sem navegador na VM)
+  login              entra na assinatura do ChatGPT, por um navegador
   logout             apaga o login do ChatGPT
   service add <nome>          liga um servidor MCP ao bot: pergunta o endereço e o token, sem mostrá-lo, ou
                               entra pelo navegador. Se já existe, troca só o token ou o login
@@ -75,6 +77,17 @@ async function asking<T>(work: (ask: (question: string) => Promise<string>, secr
 	}
 }
 
+/** The browser of a login goes back to an address of its own machine, where usually nothing answers. */
+const BROWSER_END = "Se no fim o navegador mostrar um erro de conexão, cole aqui o endereço da barra dele: ";
+
+/** What OpenAI asks for to tell one installation from another: the same for all logins on this machine. */
+function machineId() {
+	const hash = createHash("sha256")
+		.update(`bot ${readFileSync("/etc/machine-id", "utf8")}`)
+		.digest("hex");
+	return hash.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*/, "$1-$2-$3-$4-$5");
+}
+
 const released = (s: Service) => s.tools.map((t) => t.name).join(" ") || "nada";
 
 async function service([action, name = "", ...rest]: string[]) {
@@ -122,7 +135,7 @@ async function service([action, name = "", ...rest]: string[]) {
 			const scope = reading && ((await ask(`Permissões (vazio para só leitura: ${reading}): `)) || reading);
 			const login = await signInByBrowser(found, { ...client, ...(scope && { scope }) }, async (address) => {
 				console.log(`Abra este endereço no navegador e autorize:\n\n${address}\n`);
-				return await ask("No fim, o navegador mostra um erro de conexão. Cole aqui o endereço da barra dele: ");
+				return await ask(BROWSER_END);
 			});
 			return { ...service, secret: "", login };
 		});
@@ -171,32 +184,22 @@ function showQr(link: string) {
 const when = (ts: number | null) => (ts === null ? "-" : formatTime(ts));
 
 switch (command) {
-	case "login": {
-		const models = subscriptionModels(config.credentialsPath);
-		const controller = new AbortController();
-		process.on("SIGINT", () => controller.abort(new Error("login cancelado")));
-		await models.login(PROVIDER, "oauth", {
-			signal: controller.signal,
-			prompt: async (prompt) => {
-				// Headless VM: always the device code flow.
-				if (prompt.type === "select") {
-					const option = prompt.options.find((o) => /device/i.test(o.id)) ?? prompt.options[0];
-					if (option === undefined) throw new Error("login offered no way in");
-					return option.id;
-				}
-				throw new Error(`login asked for input this command cannot give: ${prompt.message}`);
-			},
-			notify: (event) => {
-				if (event.type === "device_code") {
-					console.log(`Abra ${event.verificationUri} em qualquer aparelho e digite o código: ${event.userCode}`);
-					if (event.expiresInSeconds) console.log(`(vale por ${Math.round(event.expiresInSeconds / 60)} minutos)`);
-				} else if (event.type === "auth_url") console.log(`Abra: ${event.url}`);
-				else console.log(event.message);
-			},
-		});
-		console.log("Login feito. O serviço usa o token na próxima mensagem; não precisa reiniciar.");
+	case "login":
+		await asking((ask) =>
+			subscriptionModels(config.credentialsPath).login(
+				PROVIDER,
+				"oauth",
+				{
+					prompt: () => ask(BROWSER_END),
+					notify: (event) => {
+						if (event.type === "auth_url") console.log(`Abra este endereço no navegador e autorize:\n\n${event.url}\n`);
+					},
+				},
+				{ getDeviceId: machineId, agentName: "Bot" },
+			),
+		);
+		console.log("\nLogin feito. O serviço usa o token na próxima mensagem; não precisa reiniciar.");
 		break;
-	}
 	case "service":
 		await service(args);
 		break;

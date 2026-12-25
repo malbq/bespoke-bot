@@ -1,8 +1,8 @@
 // The servers of others, played by the tests on this machine: ChatGPT, MCP servers and their logins.
+import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
-import { zstdDecompressSync } from "node:zlib";
 import type { ServiceTool } from "../src/services.ts";
 import { atEnd } from "./rig.ts";
 
@@ -131,24 +131,22 @@ export async function loginServer(t: TestContext, { registers = true, codes = tr
 type Said = string | { tool: string; args: object };
 
 /**
- * What the bot uses on the internet, for programs whose requests come through `reroute.ts`: ChatGPT (the login with a
- * code, and the model) and Google's notifications.
+ * What the bot uses on the internet, for programs whose requests come through `reroute.ts`: ChatGPT (the login, and the
+ * model) and Google's notifications.
  */
 export async function internet(t: TestContext) {
-	let confirm = () => {};
 	let grants = 0;
-	const token = () => `x.${btoa(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "conta" }, grant: grants }))}.x`;
+	const token = () => `acesso${grants}`;
 	const fake = {
 		url: "",
 		/** Seconds a token is good for. */
 		lasts: 3600,
-		/** Whether the person refuses the login instead of confirming it. */
-		refuses: false,
-		/** The person confirms the code, on some device. */
-		confirmed: new Promise<void>((resolve) => {
-			confirm = resolve;
-		}),
-		confirm: () => confirm(),
+		/** What the person does with the address of a login: says yes, or no; gives the address their browser goes back to. */
+		authorize: (address: string, answer: Record<string, string> = { code: "codigo", client_id: "bot" }) => {
+			const asked = new URL(address).searchParams;
+			assert.match(asked.get("ext_agent_host_id") ?? "", /^urn:uuid:[0-9a-f-]{36}$/);
+			return `${asked.get("redirect_uri")}?${new URLSearchParams({ state: asked.get("state") ?? "", ...answer })}`;
+		},
 		/** The tokens given: by the login, and by each renewal. */
 		grants: [] as string[],
 		/** All that the model was sent, in order. */
@@ -160,24 +158,21 @@ export async function internet(t: TestContext) {
 	};
 	const { url } = await server(t, async (req, body, res) => {
 		switch (req.url) {
-			case "/auth.openai.com/api/accounts/deviceauth/usercode":
-				return json(res, 200, { device_auth_id: "aparelho", user_code: "ABCD-1234", interval: 0 });
-			case "/auth.openai.com/api/accounts/deviceauth/token":
-				await fake.confirmed;
-				if (fake.refuses) return json(res, 400, { error: "access_denied" });
-				return json(res, 200, { authorization_code: "codigo", code_verifier: "prova" });
-			case "/auth.openai.com/oauth/token": {
+			case "/auth.openai.com/api/accounts/oauth/token": {
 				const form = new URLSearchParams(String(body));
 				const good = form.get("code") === "codigo" || form.get("refresh_token") === `renova${grants}`;
 				if (!good) return json(res, 400, { error: "invalid_grant" });
 				grants++;
 				fake.grants.push(String(form.get("grant_type")));
-				return json(res, 200, { access_token: token(), refresh_token: `renova${grants}`, expires_in: fake.lasts });
+				return json(res, 200, {
+					...{ access_token: token(), refresh_token: `renova${grants}`, id_token: "quem", expires_in: fake.lasts },
+					scope: "openid chatgpt.tokens.use.direct",
+				});
 			}
-			case "/chatgpt.com/backend-api/codex/responses": {
+			case "/api.openai.com/v1/responses": {
 				if (grants === 0 || req.headers.authorization !== `Bearer ${token()}`)
 					return json(res, 401, { error: { message: "token inválido" } });
-				const request = String(req.headers["content-encoding"] === "zstd" ? zstdDecompressSync(body) : body);
+				const request = String(body);
 				fake.requests.push(request);
 				const said = await fake.model(request);
 				const id = `item${fake.requests.length}`;

@@ -153,7 +153,7 @@ describe("a failure of the model", () => {
 
 	for (const [errorMessage, says] of [
 		["401 Unauthorized: token expired", /o login do ChatGPT precisa ser refeito \(bot login\)/],
-		["Provider is not configured: openai-codex", /o login do ChatGPT precisa ser refeito \(bot login\)/],
+		["Provider is not configured: openai", /o login do ChatGPT precisa ser refeito \(bot login\)/],
 		["400 bad request", /o modelo falhou/],
 	] as const) {
 		it(`is told in the chat: ${errorMessage}`, async (t) => {

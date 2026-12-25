@@ -1,10 +1,11 @@
-// pi-ai models: only the ChatGPT subscription (provider openai-codex), with the token in the credentials file.
+// pi-ai models: only the ChatGPT subscription, by OpenAI's login for other programs ("Sign in with ChatGPT"), with the
+// token in the credentials file.
 import { createModels, type Models, type ModelsSimpleStreamOptions } from "@earendil-works/pi-ai/models";
-import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { FileCredentialStore } from "./credentials.ts";
 import type { PlanLimits } from "./obs.ts";
 
-export const PROVIDER = "openai-codex";
+export const PROVIDER = "openai";
 /** The model of the automated tests with the real model (evaluation, live test): the one that spends least. The app
  * uses BOT_MODEL. */
 export const TEST_MODEL = { provider: PROVIDER, modelId: "gpt-6-luna" };
@@ -26,12 +27,12 @@ export function planLimits(headers: Record<string, string>): PlanLimits | undefi
 
 export function subscriptionModels(credentialsPath: string, onLimits?: (limits: PlanLimits) => void): Models {
 	const models = createModels({ credentials: new FileCredentialStore(credentialsPath) });
-	models.setProvider(openaiCodexProvider());
+	const { auth, ...provider } = openaiProvider();
+	// Without the provider's other way in, a key of the paid API.
+	models.setProvider({ ...provider, auth: { oauth: auth.oauth } });
 	if (onLimits === undefined) return models;
-	// Only SSE responses carry the plan's use in their headers; the default transport, a WebSocket, has none.
 	const observed = (options: ModelsSimpleStreamOptions | undefined): ModelsSimpleStreamOptions => ({
 		...options,
-		transport: "sse",
 		onResponse: async (response, model) => {
 			const limits = planLimits(response.headers);
 			if (limits !== undefined) onLimits(limits);

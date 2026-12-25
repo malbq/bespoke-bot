@@ -1,6 +1,7 @@
 // A whole installation in a temporary folder, as people have it: the service, the `bot` command and the chat are programs
 // of their own, on the real network of this machine. Only the internet is the test's (`internet` of servers.ts).
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +69,8 @@ export async function installation(t: TestContext, path?: string) {
 	const files = join(data, "dropbox");
 	await mkdir(files, { recursive: true });
 	const internet = await fakeInternet(t);
+	// The port where a login waits for the browser is always the same: each installation has an address of its own.
+	const loopback = `127.${randomInt(1, 255)}.${randomInt(255)}.${randomInt(1, 255)}`;
 	// None of this shell's settings: only these.
 	const env: Record<string, string | undefined> = {
 		PATH: process.env.PATH,
@@ -76,6 +79,7 @@ export async function installation(t: TestContext, path?: string) {
 		BOT_FILES: files,
 		BOT_PUBLIC_URL: "wss://bot.example.com",
 		TEST_INTERNET: internet.url,
+		PI_OAUTH_CALLBACK_HOST: loopback,
 		// Programs start twice as fast with the modules already compiled.
 		NODE_COMPILE_CACHE: join(tmpdir(), "bot-test-cache"),
 	};
@@ -124,10 +128,12 @@ export async function installation(t: TestContext, path?: string) {
 			await chat.says(/\(no chat: .*\)/);
 			return chat;
 		},
-		/** Signs in to ChatGPT, confirming the code at once. */
-		login: async () => {
-			internet.confirm();
-			return await bot("login");
+		/** Signs in to ChatGPT, with a browser that reaches the command by itself. */
+		login: async (answer?: Record<string, string>) => {
+			const command = run("src/cli.ts", ["login"]);
+			const [address] = await command.says(/https:\S+\/authorize\S+/);
+			await fetch(internet.authorize(address, answer).replace("127.0.0.1", loopback));
+			return { ended: await command.ended, screen: command.screen };
 		},
 	};
 }

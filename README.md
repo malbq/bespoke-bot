@@ -93,8 +93,8 @@ O chat é um só, com todas as pessoas. Duas coisas ficam fora da conversa, em t
 ## Requisitos
 
 - Linux com Node.js 24 (no mínimo 22.19). O TypeScript roda direto, sem build.
-- Uma assinatura do ChatGPT. O modelo é acessado pelo login da conta, com o provider `openai-codex` do
-  [pi-ai](https://www.npmjs.com/package/@earendil-works/pi-ai); não há chave de API.
+- Uma assinatura do ChatGPT. O modelo é acessado pelo login oficial da OpenAI para outros programas
+  ("Sign in with ChatGPT"), com o [pi-ai](https://www.npmjs.com/package/@earendil-works/pi-ai); não há chave de API.
 - Para acesso de fora: um Cloudflare Tunnel (`cloudflared`). Para notificações: um projeto Firebase, com
   a chave da conta de serviço em `fcm.json`, na pasta de dados, e o `google-services.json` em `app/`.
 
@@ -113,8 +113,8 @@ Configuração por variáveis de ambiente:
 | --- | --- | --- |
 | `BOT_DATA` | `/var/lib/bot` | Pasta do banco, do token da assinatura e da chave Noise do servidor |
 | `BOT_LISTEN` | `127.0.0.1:8787` | Endereço do WebSocket |
-| `BOT_MODEL` | `openai-codex/gpt-6.3-astra` | Modelo das respostas (os testes automáticos com o modelo real usam sempre o gpt-6-luna) |
-| `BOT_COMPACTOR_MODEL` | `openai-codex/gpt-6.2-sol` | Modelo dos resumos |
+| `BOT_MODEL` | `openai/gpt-6.3-astra` | Modelo das respostas (os testes automáticos com o modelo real usam sempre o gpt-6-luna) |
+| `BOT_COMPACTOR_MODEL` | `openai/gpt-6.2-sol` | Modelo dos resumos |
 | `BOT_THINKING` | `medium` | Nível de raciocínio |
 | `BOT_FILES` | nenhuma | Pasta de arquivos que o bot lê e organiza (o Dropbox); sem ela, o bot não tem ferramentas de arquivo |
 | `BOT_FILES_USER` | nenhum | Usuário do Linux com que as ferramentas de arquivo rodam (pelo `sudo`); sem ele, o do serviço |
@@ -124,7 +124,7 @@ Administração pelo CLI `bot` (`npm run cli -- <comando>`), com as mesmas vari�
 
 | Comando | O que faz |
 | --- | --- |
-| `bot login` / `bot logout` | Entra ou sai da conta do ChatGPT (código de aparelho) |
+| `bot login` / `bot logout` | Entra, por um navegador, ou sai da conta do ChatGPT. Numa máquina sem navegador, conecte com `ssh -L 1455:127.0.0.1:1455` e abra o endereço no seu computador |
 | `bot service add <nome>` | Liga um servidor MCP ao bot: pergunta o endereço e o token, sem mostrá-lo, ou entra pelo navegador. Se já existe, troca só o token ou o login |
 | `bot service list` | Lista os serviços ligados, sem os tokens |
 | `bot service tools <nome>` | Lista as ferramentas do serviço e marca as que o bot pode usar |

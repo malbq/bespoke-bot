@@ -41,7 +41,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   - Se o storage falhar (`harness.closed`), sai com código 1 para o systemd reiniciar.
 - **CLI `bot`**: `server/src/cli.ts` (`bin` no package.json; `npm run cli -- <cmd>`). É outro processo, rodado na
   mão. Abre o mesmo SQLite, nunca o Harness. Comandos em inglês, saída em português:
-  - `login`: login do ChatGPT por device code (provider `openai-codex`);
+  - `login`: "Sign in with ChatGPT" (provider `openai`). O navegador volta para a porta 1455 da máquina em que ele está;
+    sem túnel até a VM, cola-se no terminal o endereço em que ele parou;
   - `logout`;
   - `service add|list|tools|allow|about|remove`: os servidores MCP do bot, com o segredo de cada um (`src/services.ts`). O
     `add` pergunta tudo no terminal, sem eco no segredo, e confere na hora: se a entrada nova for recusada, a antiga volta.
@@ -64,8 +65,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 | --- | --- |
 | `BOT_DATA` | /var/lib/bot (pasta de `bot.sqlite`, `credentials.json`, `noise.key` e `fcm.json`) |
 | `BOT_LISTEN` | 127.0.0.1:8787 |
-| `BOT_MODEL` | openai-codex/gpt-6.3-astra; a avaliação e o `live-test` usam sempre o gpt-6-luna (`TEST_MODEL`) |
-| `BOT_COMPACTOR_MODEL` | openai-codex/gpt-6.2-sol |
+| `BOT_MODEL` | openai/gpt-6.3-astra; a avaliação e o `live-test` usam sempre o gpt-6-luna (`TEST_MODEL`) |
+| `BOT_COMPACTOR_MODEL` | openai/gpt-6.2-sol |
 | `BOT_THINKING` | medium |
 | `BOT_FILES` | nenhuma; em produção, `/var/lib/dropbox/Dropbox` |
 | `BOT_FILES_USER` | nenhum; em produção, `botfiles` |
@@ -81,8 +82,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   resto em `env`. O serviço observa o arquivo e troca as ferramentas do bot quando ele muda. A renovação de um login usa uma trava própria, `<arquivo>.<nome>.lock`. O
   `botfiles`, usuário do bash do bot, não lê o arquivo nem o ambiente do serviço (o `sudo` limpa as variáveis).
 - Nunca peça o token no chat: quem tem o segredo roda `bot service add` na VM.
-- `src/models.ts`: só o provider `openai-codex`. O pi-ai indica o "Sign in with ChatGPT" do provider `openai`, mas
-  ele exige callback de navegador; device code só existe no `openai-codex`.
+- `src/models.ts`: só o provider `openai`, e dele só o login da assinatura: sem isso, uma `OPENAI_API_KEY` no ambiente
+  passaria a ser cobrada. O id da instalação que a OpenAI pede sai do `/etc/machine-id`, embaralhado.
 - `src/keys.ts`: chave estática Noise, 32 bytes crus, 0600, criada no primeiro uso.
 
 ## Produção e desenvolvimento na mesma VM
@@ -129,7 +130,8 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 - **Medidas:** `bot stats [dias]`. Para outras perguntas, consulte as tabelas `obs_*` com o `sqlite3` em modo só
   leitura: `sudo sqlite3 -readonly /var/lib/bot/bot.sqlite`.
 - **Mudar configuração** (modelo e nível de raciocínio inclusive; o app não muda isso): editar `/etc/bot/bot.env` e `sudo systemctl restart bot`.
-- **Login do ChatGPT:** rode `bot login` em segundo plano e mande ao dono do projeto o endereço e o código que ele mostra.
+- **Login do ChatGPT:** o dono do projeto roda no computador dele `ssh -t -L 1455:127.0.0.1:1455 <VM> bot login` e
+  abre o endereço que aparece. O túnel leva o navegador de volta à VM, então nada do login passa pelo chat.
 
 ## Backup
 
