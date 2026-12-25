@@ -30,7 +30,7 @@ falta no app está no começo da skill `android-app`.
     título, horário, local, convidados, repetição e avisos;
   - juntar as contas do mesmo servidor numa cópia só das ferramentas, com um campo que diz de quem é. É o que mais poupa.
     Com as duas, uns 36 mil caracteres, também com a segunda pessoa;
-  - baixar o limite de cada resposta de serviço (60 mil bytes), que pode pesar mais que as ferramentas. Decidir com dados
+  - baixar o limite de cada resposta de serviço (50 mil bytes), que pode pesar mais que as ferramentas. Decidir com dados
     de uso do `bot stats`.
 
   Descartadas por ora: `tool_search` do pi-durable (a ferramenta carregada não sai mais da conversa, e o chat é um só) e
@@ -43,4 +43,3 @@ falta no app está no começo da skill `android-app`.
   refazendo a memória). Na pausa, dá para adiar até a cota renovar.
 - Aparelhos conectados nas medidas.
 - Aviso de falha durável (hoje se perde se o processo reiniciar no meio).
-- Vetores de teste das mensagens do protocolo (JSON), usados pelo servidor e pelo app.

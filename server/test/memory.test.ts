@@ -3,13 +3,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import * as fc from "fast-check";
-import { openDb } from "../src/db.ts";
+import { type Db, openDb } from "../src/db.ts";
 import { Compactor } from "../src/memory/compactor.ts";
 import { updateMemory } from "../src/memory/extension.ts";
 import { CHAT_ENTRY } from "../src/memory/items.ts";
 import { byteLength, truncateBytes } from "../src/memory/text.ts";
 import { LINE_BYTES, type MemNode, MemoryTree } from "../src/memory/tree.ts";
+import { atEnd, reports } from "./rig.ts";
 
 const words = fc.string({ unit: "grapheme", minLength: 1, maxLength: 900 }).filter((s) => s.trim() !== "");
 const author = fc.constantFrom("ana", "bia", "caio", "bot");
@@ -113,6 +115,15 @@ describe("memory, for any conversation", () => {
 		);
 	});
 
+	it("keeps the start of a message too long to keep whole, without breaking a character", async () => {
+		const text = `a${"字".repeat(20_000)}`;
+		await build([[{ author: "ana", text }]], 5_000, async ({ tree }) => {
+			const full = (await tree.view("c"))[0]?.full_text ?? "";
+			assert.ok(byteLength(full) <= 32_768 && byteLength(full) > 32_000);
+			assert.ok(full.endsWith("…") && text.startsWith(full.slice(0, -1)), full.slice(-3));
+		});
+	});
+
 	it("adds nothing when a compaction repeats", async () => {
 		await fc.assert(
 			fc.asyncProperty(history, (batches) =>
@@ -127,12 +138,88 @@ describe("memory, for any conversation", () => {
 	});
 });
 
+describe("the tree", () => {
+	const node = (level: number, first_ord: number): MemNode => ({
+		...{ id: `${level}.${first_ord}`, level, first_ord, last_ord: first_ord + 2 ** level - 1, first_ts: 0, last_ts: 0 },
+		...{ authors: '["ana"]', text: `ana: ${first_ord}`, item_key: null, full_text: null, merged: 0 },
+	});
+
+	it("merges first what is oldest for its size, and only two halves of the same whole", () => {
+		const tree = new MemoryTree({} as Db);
+		const picked = (...view: MemNode[]) => tree.pickPair(view)?.map((n) => n.id);
+		const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => node(0, from + i));
+		assert.equal(picked(), undefined);
+		assert.equal(picked(node(0, 0)), undefined);
+		assert.deepEqual(picked(...lines(0, 3)), ["0.0", "0.1"]);
+		// Two pairs of the same age for their size: the oldest. One more line, and the lines are older for theirs.
+		assert.deepEqual(picked(node(1, 0), node(1, 2), ...lines(4, 7)), ["1.0", "1.2"]);
+		assert.deepEqual(picked(node(1, 0), node(1, 2), ...lines(4, 9)), ["0.4", "0.5"]);
+		// Neighbours, but halves of different wholes; and halves of one, with a gap between them.
+		assert.equal(picked(node(1, 2), node(1, 4)), undefined);
+		assert.equal(picked(node(1, 0), node(0, 2)), undefined);
+		assert.equal(picked(node(0, 0), node(0, 2)), undefined);
+	});
+
+	it("takes one of two merges of the same pair", async (t) => {
+		const db = await openDb(":memory:");
+		atEnd(t, () => db.close());
+		const tree = new MemoryTree(db);
+		await tree.init();
+		const item = (n: number) => ({ key: `${n}#0`, entryId: String(n), ts: n * 60_000, author: n ? "bia" : "ana", text: `oi ${n}` });
+		await tree.addLeaves(
+			"c",
+			[0, 1].map((n) => ({ item: item(n), line: `oi ${n}` })),
+		);
+		const [a, b] = await tree.view("c");
+		assert.deepEqual([await tree.merge("c", a!, b!, "os dois"), await tree.merge("c", a!, b!, "de novo")], [true, false]);
+		const view = await tree.view("c");
+		assert.equal(view.length, 1);
+		assert.equal(tree.renderNode(view[0]!), "#1.0 [1970-01-01T00:00Z–00:01Z · 2 msgs] os dois");
+		assert.equal(tree.renderNode(a!), "#0.0 [1970-01-01T00:00Z] oi 0");
+		assert.deepEqual(JSON.parse(view[0]!.authors), ["ana", "bia"]);
+	});
+});
+
+it("takes from the compactor only a line that says who spoke, and cuts the message itself for the others", async (t) => {
+	const faux = fauxProvider({ models: [{ id: "faux-1" }] });
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const errors = reports(t);
+	const compactor = new Compactor(models, { provider: faux.getModel().provider, modelId: "faux-1" }, errors.report);
+	const items = ["ana", "bia", "caio", "davi"].map((author, i) => ({
+		key: `${i}`,
+		entryId: `${i}`,
+		ts: 0,
+		author,
+		text: `${author} `.repeat(300),
+	}));
+	const lines = [
+		{ i: 2, linha: "Alguém prefere café." },
+		{ i: 1, linha: ` bia: ${"x".repeat(600)}` },
+		{ i: 0, linha: "ana: prefere chá." },
+	];
+	faux.setResponses([fauxAssistantMessage(`Aqui está:\n\`\`\`json\n${JSON.stringify(lines)}\n\`\`\``)]);
+	const run = { fallbacks: 0, onRequest: async () => {} };
+	const [ana, bia, caio, davi] = await compactor.lines(items, run);
+	assert.equal(ana, "ana: prefere chá.");
+	assert.equal(bia, `bia: ${"x".repeat(LINE_BYTES - 8)}…`);
+	assert.match(caio!, /^caio: caio caio .*…$/);
+	assert.match(davi!, /^davi: davi davi .*…$/);
+	assert.equal(run.fallbacks, 2);
+
+	const gone = new Compactor(models, { provider: "faux", modelId: "outro" }, errors.report);
+	assert.match((await gone.lines(items, run))[0]!, /^ana: ana ana .*…$/);
+	assert.equal(run.fallbacks, 6);
+	assert.deepEqual(errors.take(), ["compactor: unknown model faux/outro"]);
+});
+
 describe("text", () => {
 	it("cuts on a character boundary, within the limit", async () => {
 		await fc.assert(
 			fc.property(fc.string({ unit: "grapheme" }), fc.integer({ min: 3, max: 60 }), (text, max) => {
 				const cut = truncateBytes(text, max);
 				assert.ok(byteLength(cut) <= max);
+				assert.equal(cut === text, byteLength(text) <= max, "cut only when it does not fit");
 				assert.ok(cut === text || (cut.endsWith("…") && text.startsWith(cut.slice(0, -1))), JSON.stringify(cut));
 			}),
 		);

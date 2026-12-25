@@ -85,6 +85,15 @@ describe("architecture", () => {
 		}
 	});
 
+	it("has no test that waits for a time", () => {
+		for (const f of files("test").filter((f) => f !== "test/rig.ts" && f !== "test/architecture.test.ts"))
+			assert.doesNotMatch(
+				read(f),
+				/timers\/promises|new Promise\(\(\w+\) => setTimeout/,
+				`${f}: wait for what should happen, with until() of rig.ts, or move a clock (stoppedClock, t.mock.timers)`,
+			);
+	});
+
 	it("has no dead exports", () => {
 		const all = [...src, ...files("test"), ...files("scripts")].map((f) => [f, read(f)] as const);
 		for (const file of src) {

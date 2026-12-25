@@ -6,7 +6,7 @@
 import type { Db } from "../db.ts";
 import { formatRange } from "../time.ts";
 import type { MemoryItem } from "./items.ts";
-import { byteLength } from "./text.ts";
+import { byteLength, truncateBytes } from "./text.ts";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS mem_nodes (
@@ -87,7 +87,7 @@ export class MemoryTree {
 					JSON.stringify([item.author]),
 					line,
 					item.key,
-					Buffer.from(item.text).subarray(0, FULL_TEXT_BYTES).toString(),
+					truncateBytes(item.text, FULL_TEXT_BYTES),
 				);
 				ord++;
 			}

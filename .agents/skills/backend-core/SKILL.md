@@ -58,8 +58,9 @@ recebe o texto como pedido e age sozinho. Não há sistema à parte.
   você) <texto>`, como a mensagem de uma pessoa (steer, aviso de falha, `obs_answers`). Não aparece no chat: só a
   resposta do bot. Na hora, o bot só tem o texto, por isso a ferramenta pede o que fazer, para quem e por quê.
 - Repetição: `every` é uma duração ISO 8601 (P1D, P1W, P1M, PT6H), de no mínimo 1 hora, para não gastar a assinatura
-  sem perceber. Cada vez é contada de `first_at` no relógio de quem pediu (`utc_offset`): todo mês é o mesmo dia, ou o
-  último do mês quando ele é mais curto. Depois de uma parada longa, vai só uma vez e segue para a próxima.
+  sem perceber, e no máximo um século: além disso, a próxima vez pode nem ser uma data. Cada vez é contada de
+  `first_at` no relógio de quem pediu (`utc_offset`): todo mês é o mesmo dia, ou o último do mês quando ele é mais
+  curto. Depois de uma parada longa, vai só uma vez e segue para a próxima.
 - Depois de entregar, marca `sent` ou passa `at` para a próxima vez.
 
 ## Instruções do grupo (`src/instructions.ts`)
@@ -157,35 +158,26 @@ comportou: custo, tempo, tokens e ferramentas usadas. Sem 👍/👎 nas resposta
 - Tarefas: `defineTask` com fases, `runtime.commit` devolve o desfecho.
 - `harness.watchDoc(LiveDoc, id)` acompanha o estado da conversa; `run` existe enquanto ela trabalha.
 
-## Testes (`test/core.test.ts`, `test/obs.test.ts`)
+## Testes
 
-As regras do projeto que dá para conferir estão em `test/architecture.test.ts`. O que deve valer para qualquer conversa
-(nenhuma mensagem perdida, autor certo, teto da view) está em `test/memory.test.ts`, com casos aleatórios; a
-falha mostra o menor caso e a semente. O knip não roda nesta VM (reserva memória demais).
+Um arquivo por assunto, com o nome do módulo; o que passa pelo chat inteiro fica no do assunto (lembrete, instruções,
+serviço), não no `core.test.ts`. O nome do teste diz o comportamento, e a lista deles é `npm test`.
 
-Os testes usam o provider `faux` do pi-ai (`fauxProvider`, `fauxAssistantMessage`, `fauxToolCall`, `fauxText`).
-As fábricas de resposta recebem `(context, options)`.
+- `test/rig.ts` é o apoio de todos: `rig(t)` abre um bot com o provider `faux`, numa pasta temporária, e fecha no fim,
+  também quando o teste falha. Um erro relatado que o teste não espera (`errors.take()`) faz o teste falhar.
+- Cada teste abre o que usa e não depende dos outros nem da ordem. Para conferir:
+  `node --test --test-randomize test/*.test.ts`.
+- Nada de esperar um tempo fixo (o `test/architecture.test.ts` confere): `until` espera uma condição, `stoppedClock` é um
+  relógio que só anda quando o teste manda, e o timer dos lembretes roda em `t.mock.timers`.
+- `idle()` liga o agendador do pi-durable, coisa que o serviço não faz: o que deve andar sozinho (a retomada depois de uma
+  queda) se espera com `until`.
+- Propriedade com casos aleatórios (`fast-check`) para o que vale sempre: memória, horas, repetição, Noise. A falha mostra
+  o menor caso e a semente.
+- Cobertura não diz se um teste confere algo. Para saber, mude uma linha do código e veja se algum falha; foi assim, com
+  um script descartável, que se acharam as asserções fracas (2026-12-25). O knip não roda nesta VM (reserva memória demais).
 
-Casos cobertos:
-
-- entrega única;
-- `requestId`;
-- steer no meio do run;
-- recuperação;
-- close no meio do run e retomada;
-- lembrete que dispara;
-- lembrete que sobrevive a reinício;
-- lembrete vencido com o serviço parado, e cancelado;
-- rotina que dispara, o bot responde e volta na próxima hora; repetição depois de parada longa;
-- serviços de fora com servidores falsos (`test/services.test.ts`): só o liberado, trocado com o
-  bot rodando, só no endereço salvo, o segredo fora do
-  contexto e da tela do terminal, o login por código ou pelo navegador, que se renova e que vence;
-- sinal de resposta;
-- instruções no prompt, editadas pelo bot, também depois de compactar;
-- aviso de falha;
-- compactação na memória, e a da pausa, também depois de um reinício;
-- medidas de respostas, ferramentas, falhas e compactações, e o texto do `bot stats`.
+As fábricas de resposta do `faux` recebem `(context, options)`.
 
 O `faux` conta o primeiro prompt como escrita de cache, com `input` 0.
 
-Para forçar a compactação, passe um `keepRecentTokens` pequeno pelas opções de teste.
+Para forçar a compactação, passe um `keepRecentTokens` pequeno ao `rig`.

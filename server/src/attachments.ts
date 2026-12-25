@@ -3,6 +3,7 @@
 import { chmod, mkdir, open, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { ChatFile, ChatLog } from "./chatlog.ts";
+import { byteLength, truncateBytes } from "./memory/text.ts";
 
 /** A file, at most. */
 const FILE_BYTES = 25 * 1024 * 1024;
@@ -15,7 +16,10 @@ const PENDING = 10;
 /** A file id from the app: it names a folder, so nothing that leaves it. */
 export const FILE_ID = /^[\w-]{1,64}$/;
 
-/** A name that is safe in a folder: no slashes, control characters or leading dots, at most 100 characters. */
+/** Linux takes 255 bytes, which are fewer characters in other scripts. */
+const NAME_BYTES = 200;
+
+/** A name that is safe in a folder: no slashes, control characters or leading dots, at most NAME_BYTES, extension kept. */
 function cleanName(name: string) {
 	const clean = name
 		.replace(/[/\\\p{C}]/gu, "_")
@@ -23,7 +27,7 @@ function cleanName(name: string) {
 		.replace(/^\.+/, "");
 	const ext = extname(clean).slice(0, 12);
 	const base = clean.slice(0, clean.length - extname(clean).length);
-	return `${[...base].slice(0, 100 - ext.length).join("")}${ext}` || "arquivo";
+	return `${truncateBytes(base, NAME_BYTES - byteLength(ext))}${ext}` || "arquivo";
 }
 
 export class Attachments {

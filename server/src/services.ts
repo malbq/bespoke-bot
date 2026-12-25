@@ -35,8 +35,8 @@ export type Service = {
 };
 
 const TIMEOUT_MS = 60_000;
-/** What the model gets of one answer, at most. */
-const ANSWER_BYTES = 60_000;
+/** What the model gets of one answer, at most. Under pi-durable's own cut (50 KiB), which would take our notice with it. */
+const ANSWER_BYTES = 50_000;
 const HIDDEN = "[segredo]";
 const ID = "service:";
 

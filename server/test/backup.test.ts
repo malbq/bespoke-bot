@@ -1,16 +1,16 @@
 // The backup, opened again with the owner's key: a copy nobody restored is not one.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, chown, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, chown, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
-import { backup, createBackupKey } from "../src/backup.ts";
+import { backup, createBackupKey, hasBackupKey } from "../src/backup.ts";
 import { ChatLog } from "../src/chatlog.ts";
 import { openDb } from "../src/db.ts";
+import { atEnd, tempDir } from "./rig.ts";
 
-it("opens again with the owner's key, and only with it", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "bot-backup-"));
+it("opens again with the owner's key, and only with it", async (t) => {
+	const dir = await tempDir(t);
 	const files = join(dir, "dropbox");
 	const paths = { dbPath: join(dir, "bot.sqlite"), keyPath: join(dir, "noise.key"), chatFilesPath: join(dir, "chat-files"), files };
 	await mkdir(files);
@@ -20,6 +20,7 @@ it("opens again with the owner's key, and only with it", async () => {
 	await chmod(files, 0o2770);
 	await writeFile(paths.keyPath, "chave da VM");
 	const db = await openDb(paths.dbPath);
+	atEnd(t, () => db.close());
 	const chatlog = new ChatLog(db);
 	const ana = Number((await chatlog.addPerson("ana"))?.id);
 	for (const id of ["enviado", "pendente"]) {
@@ -35,7 +36,6 @@ it("opens again with the owner's key, and only with it", async () => {
 	assert.match(await backup(db, paths), /1 anexos/);
 	await chatlog.append({ id: "m2", author: String(ana), text: "outro segredo", ts: 2 });
 	assert.match(await backup(db, paths), /1 anexos/);
-	await db.close();
 
 	const folder = join(files, ".bespoke-bot");
 	const file = join(folder, "data");
@@ -65,11 +65,32 @@ it("opens again with the owner's key, and only with it", async () => {
 	assert.equal(await readFile(join(back, "chat-files", "enviado", "foto.txt"), "utf8"), "enviado");
 	assert.deepEqual(await readdir(join(back, "chat-files")), ["enviado"]);
 	const restored = await openDb(join(back, "bot.sqlite"));
+	atEnd(t, () => restored.close());
 	const texts = await restored.all<{ text: string }>("SELECT text FROM chat_messages ORDER BY seq");
 	assert.deepEqual(
 		texts.map((m) => m.text),
 		["segredo da ana", "outro segredo"],
 	);
-	await restored.close();
-	await rm(dir, { recursive: true, force: true });
+});
+
+it("keeps the last one when a new one fails, and leaves nothing readable behind", async (t) => {
+	const dir = await tempDir(t);
+	const files = join(dir, "dropbox");
+	const paths = { dbPath: join(dir, "bot.sqlite"), keyPath: join(dir, "noise.key"), chatFilesPath: join(dir, "chat-files"), files };
+	const db = await openDb(paths.dbPath);
+	atEnd(t, () => db.close());
+	await assert.rejects(backup(db, { ...paths, files: undefined }), /BOT_FILES/);
+	assert.equal(await hasBackupKey(paths), false);
+	await createBackupKey(paths);
+	assert.equal(await hasBackupKey(paths), true);
+	// A new installation: no attachment yet, and none of the other files.
+	assert.match(await backup(db, paths), /^\d+ KiB, 0 anexos$/);
+	const last = await readFile(join(files, ".bespoke-bot", "data"));
+	await writeFile(join(dir, "backup.pub"), "isto não é uma chave\n");
+	await assert.rejects(backup(db, paths));
+	assert.deepEqual(await readFile(join(files, ".bespoke-bot", "data")), last);
+	assert.deepEqual(
+		(await readdir(dir)).filter((f) => f.startsWith("backup-")),
+		[],
+	);
 });

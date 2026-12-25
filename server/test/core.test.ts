@@ -1,562 +1,366 @@
-// End to end through pi-durable with pi-ai's faux provider: no network, no account.
+// The path of a message through pi-durable, and what the core adds to it: recovery, failure notices, files, compaction.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { after, before, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/pi-ai";
-import { createModels } from "@earendil-works/pi-ai/models";
-import {
-	type FauxProviderHandle,
-	type FauxResponseStep,
-	fauxAssistantMessage,
-	fauxProvider,
-	fauxText,
-	fauxToolCall,
-} from "@earendil-works/pi-ai/providers/faux";
-import { BOT, ChatLog, type ChatMessage } from "../src/chatlog.ts";
-import { Core, contextSizes } from "../src/core.ts";
-import { type Db, openDb } from "../src/db.ts";
-import { applyEdit, INSTRUCTIONS_CHARS } from "../src/instructions.ts";
-import { nextTime } from "../src/reminders.ts";
-import { parseInstant } from "../src/time.ts";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { contextSizes } from "../src/core.ts";
+import { type Rig, recording, rig, tempDir, toolResults, until } from "./rig.ts";
 
-type Rig = { db: Db; chatlog: ChatLog; core: Core; faux: FauxProviderHandle; seen: ChatMessage[]; path: string };
+const toolUse = { stopReason: "toolUse" } as const;
 
-let dir: string;
-before(async () => {
-	dir = await mkdtemp(join(tmpdir(), "bot-core-"));
-});
-after(async () => {
-	await rm(dir, { recursive: true, force: true });
+it("splits the context in three equal parts, also in a small window", () => {
+	assert.deepEqual(contextSizes(272_000), { limit: 130_000, start: 120_000, keepRecent: 40_000, viewCapBytes: 120_000 });
+	assert.deepEqual(contextSizes(100_000), { limit: 80_000, start: 70_000, keepRecent: 23_333, viewCapBytes: 69_999 });
 });
 
-let n = 0;
-type RigOptions = {
-	path?: string;
-	faux?: FauxProviderHandle;
-	keepRecentTokens?: number;
-	idleMs?: number;
-	files?: string;
-};
-async function rig(options: RigOptions = {}): Promise<Rig> {
-	const path = options.path ?? join(dir, `t${++n}.sqlite`);
-	const db = await openDb(path);
-	const chatlog = new ChatLog(db);
-	const faux = options.faux ?? fauxProvider({ models: [{ id: "faux-1", contextWindow: 500_000 }] });
-	const models = createModels();
-	models.setProvider(faux.provider);
-	const model = faux.getModel();
-	const core = await Core.open({
-		db,
-		chatlog,
-		models,
-		model: { provider: model.provider, modelId: model.id },
-		files: options.files,
-		idleMs: options.idleMs,
-		compaction:
-			options.keepRecentTokens === undefined
-				? undefined
-				: { modelOverrides: { [`${model.provider}/${model.id}`]: { keepRecentTokens: options.keepRecentTokens } } },
-		report: (message, error) => {
-			if (!/listener/.test(message)) console.error("[report]", message, error ?? "");
-		},
-	});
-	const seen: ChatMessage[] = [];
-	core.onMessage((m) => seen.push(m));
-	return { db, chatlog, core, faux, seen, path };
-}
-
-let ids = 0;
-/** A message of the person with this name, in the log. */
-async function say(r: Rig, name: string, text: string, ts = Date.now()) {
-	const author = String((await r.chatlog.person(name))?.id);
-	return (await r.chatlog.append({ id: `m${++ids}`, author, text, ts })).message;
-}
-
-async function until<T>(check: () => Promise<T | undefined> | T | undefined, ms = 5_000): Promise<T> {
-	const end = Date.now() + ms;
-	for (;;) {
-		const value = await check();
-		if (value !== undefined && value !== false) return value;
-		if (Date.now() > end) throw new Error("timed out");
-		await new Promise((resolve) => setTimeout(resolve, 20));
-	}
-}
-
-const botMessages = (r: Rig) => r.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE author = ? ORDER BY seq", BOT);
-/** The bot's messages once there is one: the first is always there. */
-const firstBotMessages = (r: Rig) =>
-	until(async (): Promise<[ChatMessage, ...ChatMessage[]] | undefined> => {
-		const [first, ...rest] = await botMessages(r);
-		return first === undefined ? undefined : [first, ...rest];
-	});
-
-const textOf = (content: unknown) =>
-	typeof content === "string" ? content : (content as { text?: string }[]).map((b) => b.text ?? "").join("");
-
-/** A response that records the context the model got. */
-function recording(into: string[][], answer: string): FauxResponseStep {
-	return (context) => {
-		into.push(context.messages.map((m) => textOf(m.content)));
-		return fauxAssistantMessage(answer);
-	};
-}
-
-describe("context sizes", () => {
-	it("are three equal parts, also in a small window", () => {
-		assert.deepEqual(contextSizes(272_000), { limit: 130_000, start: 120_000, keepRecent: 40_000, viewCapBytes: 120_000 });
-		assert.deepEqual(contextSizes(100_000), { limit: 80_000, start: 70_000, keepRecent: 23_333, viewCapBytes: 69_999 });
-	});
-});
-
-describe("core", () => {
-	it("answers a message and delivers it to the log once", async () => {
-		const r = await rig();
-		await r.chatlog.addPerson("ana");
-		const contexts: string[][] = [];
-		r.faux.setResponses([recording(contexts, "Oi, Ana!")]);
-
-		const m = await say(r, "ana", "oi");
+describe("a message", () => {
+	it("is answered once, also when it is handed over twice", async (t) => {
+		const r = await rig(t);
+		const prompts: string[] = [];
+		r.faux.setResponses([recording(prompts, "Oi, Ana!")]);
+		const m = await r.write("ana", "oi");
 		await r.core.receive(m);
-		await r.core.receive(m); // a retry with the same id submits nothing new
-
-		const [answer] = await firstBotMessages(r);
-		assert.equal(answer.text, "Oi, Ana!");
-		assert.match(answer.id, /^bot:/);
-		await r.core.harness.waitForIdle(BG);
-		assert.equal(r.faux.state.callCount, 1);
-		assert.equal((await botMessages(r)).length, 1);
+		await r.core.receive(m);
+		await r.idle();
+		assert.deepEqual(await r.answers(), ["Oi, Ana!"]);
 		assert.deepEqual(
 			r.seen.map((s) => s.text),
 			["Oi, Ana!"],
 		);
-		assert.match(contexts[0]?.at(-1) ?? "", /^\[ana · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\] oi$/);
-		assert.equal((await r.chatlog.pendingSubmissions()).length, 0);
-		await r.core.close();
+		assert.match(r.seen[0]!.id, /^bot:/);
+		assert.equal(r.faux.state.callCount, 1);
+		assert.match(prompts[0]!, /"\[ana · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\] oi"/);
+		assert.deepEqual(await r.chatlog.pendingSubmissions(), []);
 	});
 
-	it("answers every person, and a message sent while it answers joins that answer", async () => {
-		const r = await rig();
-		await r.chatlog.addPerson("ana");
-		await r.chatlog.addPerson("bia");
-		const contexts: string[][] = [];
-		let release!: () => void;
-		const held = new Promise<void>((resolve) => (release = resolve));
+	it("sent while the bot answers joins that answer", async (t) => {
+		const r = await rig(t);
+		const asked = Promise.withResolvers<void>();
+		const held = Promise.withResolvers<void>();
+		const prompts: string[] = [];
 		r.faux.setResponses([
-			// The first request waits until Bia has written, so her message lands mid-run.
-			async (context) => {
-				contexts.push(context.messages.map((m) => textOf(m.content)));
-				await held;
+			async () => {
+				asked.resolve();
+				await held.promise;
 				return fauxAssistantMessage("Primeira.");
 			},
-			recording(contexts, "Sábado às 20h, Bia."),
+			recording(prompts, "Sábado às 20h, Bia."),
 		]);
-
-		await r.core.receive(await say(r, "ana", "jantar sábado às 20h?"));
-		await until(() => (contexts.length > 0 ? true : undefined));
-		await r.core.receive(await say(r, "bia", "que horas é o jantar?"));
-		release();
-
-		await firstBotMessages(r);
-		await r.core.harness.waitForIdle(BG);
+		await r.say("ana", "jantar sábado às 20h?");
+		await asked.promise;
+		await r.say("bia", "que horas é o jantar?");
+		held.resolve();
+		await r.idle();
 		assert.equal(r.faux.state.callCount, 2);
-		const second = (contexts[1] ?? []).join("\n");
-		assert.match(second, /\[ana · .*\] jantar sábado às 20h\?/);
-		assert.match(second, /\[bia · .*\] que horas é o jantar\?/);
-		assert.deepEqual((await botMessages(r)).map((m) => m.text).at(-1), "Sábado às 20h, Bia.");
-		await r.core.close();
+		assert.match(prompts[0]!, /\[ana · [^\]]*\] jantar sábado às 20h\?.*\[bia · [^\]]*\] que horas é o jantar\?/);
+		assert.equal((await r.answers()).at(-1), "Sábado às 20h, Bia.");
 	});
 
-	it("hands over messages a crash left out of the core", async () => {
-		const first = await rig();
-		await first.chatlog.addPerson("ana");
+	it("that a crash left out of the core is handed over at the next start, once", async (t) => {
+		const first = await rig(t);
 		// In the log, never submitted: the process died between the two.
-		await say(first, "ana", "ainda está aí?");
-		await first.core.close();
-
-		const faux = fauxProvider({ models: [{ id: "faux-1", contextWindow: 500_000 }] });
-		faux.setResponses([fauxAssistantMessage("Estou.")]);
-		const second = await rig({ path: first.path, faux });
-		await second.core.recover();
-		assert.equal((await firstBotMessages(second))[0].text, "Estou.");
-		await second.core.close();
-	});
-
-	it("finishes a run that a close cut off, after reopening", async () => {
-		const first = await rig();
-		await first.chatlog.addPerson("ana");
-		let started!: () => void;
-		const startedP = new Promise<void>((resolve) => (started = resolve));
-		first.faux.setResponses([
-			(_context, options) =>
-				new Promise((resolve) => {
-					started();
-					options?.signal?.addEventListener("abort", () => resolve(fauxAssistantMessage("", { stopReason: "aborted" })));
-				}),
-		]);
-		await first.core.receive(await say(first, "ana", "pergunta longa"));
-		await startedP;
-		await first.core.close();
-
-		const faux = fauxProvider({ models: [{ id: "faux-1", contextWindow: 500_000 }] });
-		faux.setResponses([fauxAssistantMessage("Resposta depois da queda.")]);
-		const second = await rig({ path: first.path, faux });
-		assert.equal((await botMessages(second)).length, 0);
-		await second.core.recover();
-		assert.equal((await firstBotMessages(second))[0].text, "Resposta depois da queda.");
-		await second.core.close();
-	});
-
-	it("sets a reminder that fires in the chat and is recorded in the transcript", async () => {
-		const r = await rig();
-		await r.core.recover();
-		await r.chatlog.addPerson("ana");
-		const local = new Date(Date.now() + 1_500).toISOString();
-		r.faux.setResponses([
-			fauxAssistantMessage(fauxToolCall("reminder_create", { at: local, text: "Ana: tomar água" }), { stopReason: "toolUse" }),
-			fauxAssistantMessage(fauxText("Combinado.")),
-		]);
-		await r.core.receive(await say(r, "ana", "me lembra de tomar água daqui a pouco"));
-		const reminder = await until(async () => {
-			const rows = await r.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE id LIKE 'lembrete:%'");
-			return rows[0];
-		});
-		assert.equal(reminder.text, "⏰ Ana: tomar água");
-		await until(async () => {
-			const row = await r.db.get<{ status: string }>("SELECT status FROM chat_reminders");
-			return row?.status === "sent" ? true : undefined;
-		});
-		const view = await r.core.conversation.context(BG);
-		assert.ok(view.messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("lembrete enviado por você")));
-		await r.core.close();
-	});
-
-	it("runs a routine: at its time the bot does what it says and answers in the chat, and it comes back", async () => {
-		const r = await rig();
-		await r.core.recover();
-		await r.chatlog.addPerson("ana");
-		// In a second and a half, written on a São Paulo clock.
-		const at = new Date(Date.now() + 1_500 - 3 * 3_600_000).toISOString().replace("Z", "-03:00");
-		const asked: string[] = [];
-		r.faux.setResponses([
-			fauxAssistantMessage(
-				[
-					fauxToolCall("reminder_create", { at, text: "Mandar à Ana o resumo da semana", task: true, every: "PT1H" }),
-					fauxToolCall("reminder_create", { at, text: "rápido demais", task: true, every: "PT30M" }),
-				],
-				{ stopReason: "toolUse" },
-			),
-			fauxAssistantMessage(fauxText("Combinado.")),
-			(context) => {
-				asked.push(textOf(context.messages.at(-1)?.content));
-				return fauxAssistantMessage(fauxText("Ana, o resumo da semana: tudo certo."));
-			},
-		]);
-		await r.core.receive(await say(r, "ana", "toda hora me manda o resumo"));
-		const sent = await until(async () => (await botMessages(r)).find((m) => m.text.startsWith("Ana, o resumo")));
-		assert.equal(sent.author, BOT);
-		assert.match(asked[0] ?? "", /^\[Bot · .+-03:00\] \(rotina 1, marcada por você\) Mandar à Ana o resumo da semana$/);
-		const row = await until(() =>
-			r.db.get<{ at: number; status: string; n: number }>(
-				"SELECT at, status, (SELECT COUNT(*) FROM chat_reminders) AS n FROM chat_reminders WHERE at > ?",
-				parseInstant(at),
-			),
-		);
-		assert.deepEqual({ ...row }, { at: parseInstant(at) + 3_600_000, status: "pending", n: 1 });
-		assert.ok(!(await botMessages(r)).some((m) => m.text.includes("⏰")), "a routine sends no reminder text");
-		await r.core.close();
-	});
-
-	it("puts a repeat after a long stop at its next time, without the ones it missed", () => {
-		const day = Date.UTC(2027, 0, 4, 12);
-		const weekly = { id: 1, at: day, text: "", task: 1 as const, every: "P1W", first_at: day, utc_offset: -180 };
-		assert.equal(nextTime(weekly, day + 1_000), day + 7 * 86_400_000);
-		assert.equal(nextTime(weekly, day + 20 * 86_400_000), day + 21 * 86_400_000);
-		assert.equal(nextTime({ ...weekly, every: null }, day), undefined);
-	});
-
-	it("gives the model each message on its author's clock, and takes only instants", async () => {
-		const r = await rig();
-		await r.chatlog.addPerson("ana");
-		let prompt = "";
-		r.faux.setResponses([
-			(context) => {
-				prompt = JSON.stringify(context);
-				return fauxAssistantMessage(fauxToolCall("reminder_create", { at: "2099-01-01T09:00", text: "sem fuso" }), {
-					stopReason: "toolUse",
-				});
-			},
-			fauxAssistantMessage(fauxToolCall("reminder_create", { at: "2099-01-01T09:00-03:00", text: "com fuso" }), {
-				stopReason: "toolUse",
-			}),
-			fauxAssistantMessage("Pronto."),
-		]);
-		const asked = { id: "relogio", author: String((await r.chatlog.person("ana"))?.id), text: "me lembra às 9h" };
-		await r.core.receive((await r.chatlog.append({ ...asked, ts: Date.UTC(2026, 11, 20, 1, 30), utc_offset: -180 })).message);
-		await until(async () => ((await botMessages(r)).some((m) => m.text === "Pronto.") ? true : undefined));
-		assert.match(prompt, /\[ana · 2026-12-19T22:30-03:00\] me lembra/);
-		const set = await r.db.all<{ text: string; at: number }>("SELECT text, at FROM chat_reminders");
-		assert.deepEqual(
-			set.map((x) => [x.text, x.at]),
-			[["com fuso", Date.UTC(2099, 0, 1, 12)]],
-		);
-		await r.core.close();
-	});
-
-	it("keeps a reminder across a restart", async () => {
-		const first = await rig();
-		await first.chatlog.addPerson("ana");
-		const local = new Date(Date.now() + 2_000).toISOString();
-		first.faux.setResponses([
-			fauxAssistantMessage(fauxToolCall("reminder_create", { at: local, text: "reunião" }), { stopReason: "toolUse" }),
-			fauxAssistantMessage(fauxText("Marcado.")),
-		]);
-		await first.core.receive(await say(first, "ana", "me lembra da reunião"));
-		await until(async () => ((await botMessages(first)).some((m) => m.text === "Marcado.") ? true : undefined));
-		await first.core.close();
-
-		const second = await rig({ path: first.path });
-		await second.core.recover();
-		const reminder = await until(async () => {
-			const rows = await second.db.all<ChatMessage>("SELECT * FROM chat_messages WHERE id LIKE 'lembrete:%'");
-			return rows[0];
-		});
-		assert.equal(reminder.text, "⏰ reunião");
-		assert.ok(second.seen.some((m) => m.id === reminder.id));
-		await second.core.close();
-	});
-
-	it("sends a reminder that came due while the service was down, once, and not a cancelled one", async () => {
-		const first = await rig();
-		await first.chatlog.addPerson("ana");
-		const at = new Date(Date.now() + 700).toISOString();
-		first.faux.setResponses([
-			fauxAssistantMessage(
-				[fauxToolCall("reminder_create", { at, text: "atrasado" }), fauxToolCall("reminder_create", { at, text: "desistiu" })],
-				{ stopReason: "toolUse" },
-			),
-			fauxAssistantMessage(fauxToolCall("reminder_cancel", { id: 2 }), { stopReason: "toolUse" }),
-			fauxAssistantMessage("Feito."),
-		]);
-		await first.core.receive(await say(first, "ana", "dois lembretes, cancela o segundo"));
-		await firstBotMessages(first);
-		await first.core.close();
-		await new Promise((resolve) => setTimeout(resolve, 800));
-
-		for (let i = 0; i < 2; i++) {
-			const r = await rig({ path: first.path });
+		await first.write("ana", "ainda está aí?");
+		await first.close();
+		for (let start = 1; start <= 2; start++) {
+			const r = await rig(t, { path: first.path });
+			r.faux.setResponses([fauxAssistantMessage("Estou.")]);
 			await r.core.recover();
-			await until(async () => ((await r.db.get("SELECT 1 FROM chat_reminders WHERE status = 'pending'")) === undefined ? true : undefined));
-			assert.deepEqual(
-				(await botMessages(r)).map((m) => m.text),
-				["Feito.", "⏰ atrasado"],
-			);
-			await r.core.close();
+			await r.idle();
+			assert.deepEqual(await r.answers(), ["Estou."], `start ${start}`);
+			await r.close();
 		}
 	});
 
-	it("says it is answering from the start of the run until the answer is in the chat", async () => {
-		const r = await rig();
-		await r.chatlog.addPerson("ana");
+	it("whose answer a stop cut off is answered after the next start", async (t) => {
+		const first = await rig(t);
+		const asked = Promise.withResolvers<void>();
+		first.faux.setResponses([
+			(_context, options) =>
+				new Promise((resolve) => {
+					options?.signal?.addEventListener("abort", () => resolve(fauxAssistantMessage("", { stopReason: "aborted" })));
+					asked.resolve();
+				}),
+		]);
+		await first.say("ana", "pergunta longa");
+		await asked.promise;
+		await first.close();
+
+		const second = await rig(t, { path: first.path });
+		second.faux.setResponses([fauxAssistantMessage("Resposta depois da queda.")]);
+		assert.equal(second.core.answering, true, "the app shows it from the start");
+		assert.deepEqual(await second.answers(), []);
+		await second.core.recover();
+		// Not `idle`: waiting on the harness makes it go on by itself, and the service has nobody waiting.
+		await until(async () => (await second.answers()).length > 0, "the answer");
+		assert.deepEqual(await second.answers(), ["Resposta depois da queda."]);
+	});
+
+	it("that the model answers with nothing gets nothing in the chat", async (t) => {
+		const r = await rig(t);
+		r.faux.setResponses([fauxAssistantMessage(" \n")]);
+		await r.ask("ana", "ok, obrigada");
+		await until(async () => (await r.db.all("SELECT 1 FROM obs_answers")).length === 1);
+		assert.deepEqual(r.seen, []);
+	});
+
+	it("is answered as the settings say now, not as when the chat began", async (t) => {
+		const first = await rig(t, { thinkingLevel: "low" });
+		await first.close();
+		const second = await rig(t, { path: first.path, thinkingLevel: "high" });
+		assert.equal((await second.core.conversation.agent(BG)).thinkingLevel, "high");
+	});
+
+	it("shows the bot answering from the start of the run until the answer is in the chat", async (t) => {
+		const r = await rig(t);
 		const events: unknown[] = [];
 		r.core.onAnswering((on) => events.push(on));
 		r.core.onMessage((m) => events.push(m.text));
+		let during = false;
 		r.faux.setResponses([
 			() => {
-				assert.equal(r.core.answering, true);
-				return fauxAssistantMessage(fauxToolCall("reminder_list", {}), { stopReason: "toolUse" });
+				during = r.core.answering;
+				return fauxAssistantMessage(fauxToolCall("reminder_list", {}), toolUse);
 			},
 			fauxAssistantMessage("Nenhum."),
 		]);
 		assert.equal(r.core.answering, false);
-		await r.core.receive(await say(r, "ana", "algum lembrete?"));
-		await until(() => (events.length === 3 ? true : undefined));
+		await r.say("ana", "algum lembrete?");
+		await until(() => events.length >= 3);
+		assert.equal(during, true);
 		assert.deepEqual(events, [true, "Nenhum.", false]);
-		await r.core.close();
 	});
 
-	it("reads and organizes the group's files only when the folder is set", async () => {
-		const folder = join(dir, "arquivos");
-		await mkdir(folder);
-		await writeFile(join(folder, "lista.txt"), "pão, leite");
-		// Tools reach the model in the system messages, as pi-durable declares them.
-		const tools = (context: Context) =>
-			context.messages
-				.flatMap((m) => (m.role === "system" ? (m.toolsAdded ?? []) : []))
-				.map((t) => t.name)
-				.filter((n) => n === "read" || n === "bash");
+	it("reaches the other listeners when one of them breaks", async (t) => {
+		const r = await rig(t);
+		r.core.onMessage(() => {
+			throw new Error("quebrou");
+		});
+		const heard: string[] = [];
+		r.core.onMessage((m) => heard.push(m.text));
+		r.faux.setResponses([fauxAssistantMessage("Oi.")]);
+		await r.ask("ana", "oi");
+		assert.deepEqual(heard, ["Oi."]);
+		assert.deepEqual(r.errors.take(), ["listener failed quebrou"]);
+	});
+});
 
-		const without = await rig();
-		const offered: string[][] = [];
-		without.faux.setResponses([
+describe("a failure of the model", () => {
+	const failing = (r: Rig, errorMessage: string) =>
+		r.faux.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage("", { stopReason: "error", errorMessage })));
+
+	for (const [errorMessage, says] of [
+		["401 Unauthorized: token expired", /o login do ChatGPT precisa ser refeito \(bot login\)/],
+		["Provider is not configured: openai-codex", /o login do ChatGPT precisa ser refeito \(bot login\)/],
+		["400 bad request", /o modelo falhou/],
+	] as const) {
+		it(`is told in the chat: ${errorMessage}`, async (t) => {
+			const r = await rig(t);
+			failing(r, errorMessage);
+			await r.say("ana", "oi");
+			const notice = await until(() => r.seen[0], "the notice");
+			assert.match(notice.id, /^falha:/);
+			assert.match(notice.text, says);
+			assert.match(r.errors.take().join(), /ended without an answer: model_error/);
+		});
+	}
+
+	it("is told once for the messages that shared it, and the next one is answered", async (t) => {
+		const r = await rig(t);
+		const asked = Promise.withResolvers<void>();
+		const held = Promise.withResolvers<void>();
+		const failure = fauxAssistantMessage("", { stopReason: "error", errorMessage: "400 bad request" });
+		r.faux.setResponses([
+			async () => {
+				asked.resolve();
+				await held.promise;
+				return failure;
+			},
+			...Array.from({ length: 4 }, () => failure),
+		]);
+		await r.say("ana", "oi");
+		await asked.promise;
+		await r.say("bia", "e eu?");
+		held.resolve();
+		await until(async () => (await r.db.all("SELECT 1 FROM obs_answers")).length === 2, "both to settle");
+		assert.equal((await r.answers()).length, 1);
+		r.errors.take();
+		r.faux.setResponses([fauxAssistantMessage("Voltei.")]);
+		await r.ask("ana", "e agora?");
+		assert.equal((await r.answers()).at(-1), "Voltei.");
+	});
+});
+
+describe("the group's files", () => {
+	// Tools reach the model in the system messages, as pi-durable declares them.
+	const fileTools = (context: Context) =>
+		context.messages
+			.flatMap((m) => (m.role === "system" ? (m.toolsAdded ?? []) : []))
+			.map((tool) => tool.name)
+			.filter((name) => name === "read" || name === "bash");
+
+	it("are out of the bot's reach without a folder", async (t) => {
+		const r = await rig(t);
+		let offered: string[] | undefined;
+		r.faux.setResponses([
 			(context) => {
-				offered.push(tools(context));
+				offered = fileTools(context);
 				return fauxAssistantMessage("ok");
 			},
 		]);
-		await without.core.receive(await say(without, "ana", "oi"));
-		await firstBotMessages(without);
+		await r.ask("ana", "oi");
+		assert.deepEqual(offered, []);
+	});
 
-		const r = await rig({ files: folder });
+	it("are read and organized by the bot in their folder", async (t) => {
+		const folder = join(await tempDir(t), "arquivos");
+		await mkdir(folder);
+		await writeFile(join(folder, "lista.txt"), "pão, leite");
+		const r = await rig(t, { files: folder });
 		const prompts: string[] = [];
+		let offered: string[] | undefined;
 		r.faux.setResponses([
 			(context) => {
-				offered.push(tools(context));
-				return fauxAssistantMessage([fauxToolCall("read", { path: "lista.txt" }), fauxToolCall("bash", { command: "ls" })], {
-					stopReason: "toolUse",
-				});
+				offered = fileTools(context);
+				return fauxAssistantMessage([fauxToolCall("read", { path: "lista.txt" }), fauxToolCall("bash", { command: "ls" })], toolUse);
 			},
-			() => fauxAssistantMessage(fauxToolCall("bash", { command: "mkdir Mercado && mv lista.txt Mercado/" }), { stopReason: "toolUse" }),
-			(context) => {
-				prompts.push(JSON.stringify(context.messages));
-				return fauxAssistantMessage("Pão e leite.");
-			},
+			fauxAssistantMessage(fauxToolCall("bash", { command: "mkdir Mercado && mv lista.txt Mercado/" }), toolUse),
+			recording(prompts, "Pão e leite."),
 		]);
-		await r.core.receive(await say(r, "ana", "o que tem na lista?"));
-		assert.equal((await firstBotMessages(r))[0].text, "Pão e leite.");
-		assert.deepEqual(offered, [[], ["read", "bash"]]);
-		assert.match(prompts[0] ?? "", /pão, leite/);
-		assert.match(prompts[0] ?? "", /lista\.txt\\n/);
+		await r.ask("ana", "o que tem na lista?");
+		assert.deepEqual(await r.answers(), ["Pão e leite."]);
+		assert.deepEqual(offered, ["read", "bash"]);
+		assert.match(prompts[0]!, /pão, leite/);
+		assert.match(prompts[0]!, /lista\.txt\\n/);
 		assert.equal(await readFile(join(folder, "Mercado", "lista.txt"), "utf8"), "pão, leite");
-		await r.core.close(); // the files daemon would keep the test process alive
+	});
+});
+
+describe("a compaction", () => {
+	const compactions = async (r: Rig) =>
+		(await r.db.all<{ reason: string; blocking: number }>("SELECT reason, blocking FROM obs_compactions")).map((c) => ({ ...c }));
+	const byPause = { reason: "manual", blocking: 0 };
+
+	it("comes after a pause, also one that began before a restart, and only with something to compact", async (t) => {
+		const first = await rig(t, { keepRecentTokens: 1 });
+		first.faux.setResponses(["um", "dois"].map((text) => fauxAssistantMessage(text)));
+		await first.ask("ana", "um");
+		await first.ask("ana", "dois");
+		assert.deepEqual(await compactions(first), [], "compacted while the chat was active");
+		await first.close();
+
+		// The pause that began before the stop, then one that begins now.
+		const second = await rig(t, { path: first.path, keepRecentTokens: 1, idleMs: 1 });
+		await second.core.recover();
+		await until(async () => (await compactions(second)).length === 1);
+		await second.idle();
+		assert.equal((await second.core.conversation.context(BG)).head?.kind, "pi.compaction");
+		second.faux.setResponses([fauxAssistantMessage("três")]);
+		await second.ask("ana", "três");
+		await until(async () => (await compactions(second)).length === 2);
+		await second.idle();
+		assert.deepEqual(await compactions(second), [byPause, byPause]);
+		await second.close();
+
+		const third = await rig(t, { path: first.path, keepRecentTokens: 1, idleMs: 1 });
+		const compact = t.mock.method(third.core.conversation, "compact");
+		await third.core.recover();
+		const task = await until(() => compact.mock.calls[0]?.result, "the pause to end");
+		await third.core.harness.waitForTask(await task, BG);
+		assert.equal((await compactions(third)).length, 2, "nothing was said since the last one");
 	});
 
-	it("follows the group's instructions, which the bot edits too, in every request and after a compaction", async () => {
-		const r = await rig({ keepRecentTokens: 1 });
-		await r.chatlog.addPerson("ana");
-		const prompts: string[] = [];
-		const capture =
-			(...answer: Parameters<typeof fauxAssistantMessage>): FauxResponseStep =>
-			(context) => {
-				prompts.push(JSON.stringify(context));
-				return fauxAssistantMessage(...answer);
-			};
-		const edit = (...edits: { old?: string; new: string }[]) =>
-			capture(
-				edits.map((e) => fauxToolCall("instructions_edit", e)),
-				{ stopReason: "toolUse" },
-			);
-		r.faux.setResponses([
-			edit({ new: "Ana é alérgica a amendoim." }, { new: "Ana não toma café." }),
-			capture("Guardei."),
-			capture("Oi."),
-			edit({ old: "Ana é alérgica a amendoim.", new: "" }, { old: "não está lá", new: "x" }),
-			capture("Esqueci."),
-			capture("Nada."),
-		]);
-		const ask = async (text: string) => {
-			await r.core.receive(await say(r, "ana", text));
-			await r.core.harness.waitForIdle(BG);
-		};
-		const compact = async () => {
-			await r.core.harness.waitForTask(await r.core.conversation.compact(undefined, BG), BG);
-			await r.core.harness.waitForIdle(BG);
-		};
-		await r.core.instructions.edit("ana", 1, () => "Nada de emoji.");
-		await ask("lembra sempre da minha alergia, e que não tomo café");
-		assert.match(prompts[0] ?? "", /Nada de emoji\./);
-		// Two edits at once: neither is lost.
-		const both = (await r.core.instructions.current())!;
-		assert.deepEqual(both.text.split("\n").sort(), ["Ana não toma café.", "Ana é alérgica a amendoim.", "Nada de emoji."]);
-		assert.equal(both.person, BOT);
-		await compact();
-		await ask("oi");
-		assert.match(prompts[2] ?? "", /Nada de emoji\.\\nAna/);
-
-		await ask("pode esquecer a alergia");
-		assert.match(prompts[4] ?? "", /Esse trecho não está nas instruções/);
-		assert.equal((await r.core.instructions.current())!.text, "Nada de emoji.\nAna não toma café.");
-		await r.core.instructions.edit("ana", 2, () => "");
-		await compact();
-		await ask("e agora?");
-		assert.doesNotMatch(prompts[5] ?? "", /Nada de emoji|Instruções que o grupo/);
-		await r.core.close();
+	it("waits only for what is left of a pause that began before a restart", async (t) => {
+		const first = await rig(t);
+		first.faux.setResponses([fauxAssistantMessage("um")]);
+		await first.ask("ana", "um");
+		const last = (await first.core.obs.lastAnswerRequest())!;
+		await first.close();
+		const second = await rig(t, { path: first.path, idleMs: 600_000, now: () => last + 200_000 });
+		const timers = t.mock.method(globalThis, "setTimeout");
+		await second.core.recover();
+		assert.ok(timers.mock.calls.some((call) => call.arguments[1] === 400_000));
 	});
 
-	it("edits the instructions like a file: one exact place, or the end", () => {
-		const text = "um\ndois\ntrês dois";
-		assert.deepEqual(applyEdit("", { new: "um" }), { text: "um" });
-		assert.deepEqual(applyEdit(text, { new: "quatro" }), { text: `${text}\nquatro` });
-		assert.deepEqual(applyEdit(text, { old: "um\ndois", new: "1\n2" }), { text: "1\n2\ntrês dois" });
-		assert.deepEqual(applyEdit(text, { old: "um", new: "" }), { text: "dois\ntrês dois" });
-		assert.deepEqual(applyEdit(text, { old: "três ", new: "" }), { text: "um\ndois\ndois" });
-		for (const edit of [{ old: "dois", new: "2" }, { old: "cinco", new: "5" }, { new: " " }, { new: "x".repeat(INSTRUCTIONS_CHARS) }])
-			assert.ok("problem" in applyEdit(text, edit), JSON.stringify(edit).slice(0, 60));
-	});
-
-	it("tells the chat when the model fails, and when the login is what is missing", async () => {
-		for (const [errorMessage, says] of [
-			["401 Unauthorized: token expired", /bot login/],
-			["Provider is not configured: openai-codex", /bot login/],
-			["400 bad request", /o modelo falhou/],
-		] as const) {
-			const r = await rig();
-			await r.chatlog.addPerson("ana");
-			r.faux.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage("", { stopReason: "error", errorMessage })));
-			await r.core.receive(await say(r, "ana", "oi"));
-			const rows = await firstBotMessages(r);
-			assert.match(rows[0].id, /^falha:/);
-			assert.match(rows[0].text, says);
-			await r.core.close();
-		}
-	});
-
-	it("compacts after a pause, also one that began before a restart, and only when there is something to compact", async () => {
-		const compactions = (r: Rig) => r.db.all<{ reason: string; blocking: number }>("SELECT reason, blocking FROM obs_compactions");
-		const answers = (count: number) => Array.from({ length: count }, (_, i) => fauxAssistantMessage(`resposta ${i}`));
-		const r = await rig({ keepRecentTokens: 1, idleMs: 300 });
-		await r.chatlog.addPerson("ana");
-		r.faux.setResponses(answers(2));
-		for (const text of ["um", "dois"]) {
-			await r.core.receive(await say(r, "ana", text));
-			await r.core.harness.waitForIdle(BG);
-		}
-		assert.equal((await compactions(r)).length, 0, "compacted while the chat was active");
-		await until(async () => (await compactions(r)).length === 1);
-		assert.deepEqual({ ...(await compactions(r))[0] }, { reason: "manual", blocking: 0 });
-		await until(async () => (await r.core.conversation.context(BG)).head?.kind === "pi.compaction");
-		await r.core.close();
-
-		// Nothing was said since: the pause is over at the start, and there is nothing left to compact.
-		const again = await rig({ path: r.path, faux: r.faux, keepRecentTokens: 1, idleMs: 300 });
-		await again.core.recover();
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		assert.equal((await compactions(again)).length, 1);
-		// Answered, then stopped before the pause ended: the next start finishes it.
-		again.faux.setResponses(answers(1));
-		await again.core.receive(await say(again, "ana", "três"));
-		await again.core.harness.waitForIdle(BG);
-		await again.core.close();
-		const last = await rig({ path: r.path, faux: r.faux, keepRecentTokens: 1, idleMs: 300 });
-		assert.equal((await compactions(last)).length, 1);
-		await last.core.recover();
-		await until(async () => (await compactions(last)).length === 2);
-		await last.core.close();
-	});
-
-	it("compacts into the memory view", async () => {
-		const r = await rig({ keepRecentTokens: 1 });
-		await r.chatlog.addPerson("ana");
-		const responses: FauxResponseStep[] = [];
-		for (let i = 0; i < 4; i++) responses.push(fauxAssistantMessage(`resposta ${i}`));
-		r.faux.setResponses(responses);
-		for (let i = 0; i < 4; i++) {
-			await r.core.receive(await say(r, "ana", `mensagem ${i}`));
-			await r.core.harness.waitForIdle(BG);
-		}
-		const { conversation } = r.core;
-		const id = await conversation.compact(undefined, BG);
-		await r.core.harness.waitForTask(id, BG);
-		await r.core.harness.waitForIdle(BG);
-		const view = await conversation.context(BG);
+	it("leaves the old messages in the memory, which the bot opens by line and by date", async (t) => {
+		const r = await rig(t, { keepRecentTokens: 1, viewCapBytes: 500 });
+		r.faux.setResponses(Array.from({ length: 4 }, (_, i) => fauxAssistantMessage(`resposta ${i}`)));
+		for (let i = 0; i < 4; i++) await r.ask("ana", `mensagem ${i}`);
+		await r.compact();
+		const view = await r.core.conversation.context(BG);
 		assert.equal(view.head?.kind, "pi.compaction");
-		const summary = JSON.stringify(view.messages);
-		assert.match(summary, /memoria/);
-		assert.match(summary, /ana: mensagem 0/);
-		const nodes = await r.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM mem_nodes");
-		assert.ok(nodes!.n > 0);
-		await r.core.close();
+		assert.match(JSON.stringify(view.messages), /<memoria>.*ana: mensagem 0/);
+
+		let results: string[] = [];
+		const { first_ts } = (await r.db.get<{ first_ts: number }>("SELECT first_ts FROM mem_nodes WHERE id = '0.0'"))!;
+		const at = (ms: number) => new Date(first_ts + ms).toISOString();
+		const calls = [
+			fauxToolCall("memory_zoom", { id: "#1.0" }),
+			fauxToolCall("memory_zoom", { id: "0.0" }),
+			fauxToolCall("memory_zoom", { id: "9.9" }),
+			fauxToolCall("memory_date", { from: at(-60_000), query: "MENSAGEM" }),
+			fauxToolCall("memory_date", { from: at(-60_000), limit: 1 }),
+			fauxToolCall("memory_date", { from: at(-60_000), query: "100%" }),
+			fauxToolCall("memory_date", { from: at(-120_000), to: at(-60_000) }),
+			fauxToolCall("memory_date", { from: "ontem" }),
+		];
+		r.faux.setResponses([
+			fauxAssistantMessage(calls, toolUse),
+			(context) => {
+				results = toolResults(context).map((result) => `${result.isError ? "! " : ""}${result.text}`);
+				return fauxAssistantMessage("Achei.");
+			},
+		]);
+		await r.ask("ana", "o que eu disse?");
+		const [summary, line, none, found, limited, literal, before, invalid] = results;
+		assert.match(summary!, /^#0\.0 \[.*\] ana: mensagem 0\n#0\.1 \[.*\] bot: resposta 0$/);
+		assert.match(line!, /^#0\.0 .*\n\nOriginal:\nmensagem 0$/);
+		assert.equal(none, "! Não há linha 9.9 nesta conversa.");
+		assert.deepEqual(found!.match(/(ana|bot): .*/g), ["ana: mensagem 0", "ana: mensagem 1", "ana: mensagem 2", "ana: mensagem 3"]);
+		assert.equal(limited!.match(/^#/gm)?.length, 1);
+		assert.equal(literal, "Nada encontrado.", "% is a character, not a wildcard");
+		assert.equal(before, "Nada encontrado.");
+		assert.match(invalid!, /^! Data inválida/);
+	});
+
+	it("keeps what the tools did, and what they answered", async (t) => {
+		const r = await rig(t, { keepRecentTokens: 1 });
+		r.faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("reminder_list", {}), fauxToolCall("reminder_cancel", { id: 7 })], toolUse),
+			fauxAssistantMessage("Não há nenhum."),
+			fauxAssistantMessage("De nada."),
+		]);
+		await r.ask("ana", "cancela o lembrete 7");
+		await r.ask("ana", "obrigada");
+		await r.compact();
+		const lines = (await r.core.tree.view(String(r.core.conversation.id))).map((n) => n.text);
+		assert.deepEqual(lines.slice(0, 6), [
+			"ana: cancela o lembrete 7",
+			"bot: → reminder_list({})",
+			'bot: → reminder_cancel({"id":7})',
+			"ferramenta: reminder_list: Nenhum lembrete pendente.",
+			"ferramenta: reminder_cancel (erro): Não há lembrete pendente 7.",
+			"bot: Não há nenhum.",
+		]);
+	});
+
+	it("that fails loses nothing: the messages stay whole, and the next one takes them", async (t) => {
+		const r = await rig(t, { keepRecentTokens: 1 });
+		r.faux.setResponses(["um", "dois"].map((text) => fauxAssistantMessage(text)));
+		await r.ask("ana", "primeira");
+		await r.ask("ana", "segunda");
+		await r.db.exec("ALTER TABLE mem_nodes RENAME TO mem_fora");
+		await r.compact();
+		assert.match(r.errors.take().join(), /memory: compaction hook failed no such table: mem_nodes/);
+		assert.match(JSON.stringify((await r.core.conversation.context(BG)).messages), /primeira.*segunda/);
+		await r.db.exec("ALTER TABLE mem_fora RENAME TO mem_nodes");
+		await r.compact();
+		assert.match(JSON.stringify((await r.core.conversation.context(BG)).messages), /<memoria>.*ana: primeira/);
+		assert.deepEqual(
+			(await r.db.all<{ outcome: string }>("SELECT outcome FROM obs_compactions ORDER BY id")).map((c) => c.outcome),
+			["failed", "summary"],
+		);
 	});
 });

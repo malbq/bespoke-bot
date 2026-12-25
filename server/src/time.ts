@@ -23,8 +23,10 @@ export function formatRange(first: number, last: number): string {
 
 /** The instant of an ISO 8601 date-time with `Z` or an offset. NaN for anything else: wall time alone is no instant. */
 export function parseInstant(text: string): number {
-	const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:\d{2})$/i.exec(text.trim());
-	return m === null ? Number.NaN : Date.parse(`${m[1]}T${m[2]}${m[3]}`);
+	const m = /^(\d{4}-\d{2}-(\d{2}))[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:\d{2})$/i.exec(text.trim());
+	// Date takes 30 February as 2 March: a day that does not exist is no instant.
+	if (m === null || new Date(`${m[1]}T00:00Z`).getUTCDate() !== Number(m[2])) return Number.NaN;
+	return Date.parse(`${m[1]}T${m[3]}${m[4]}`);
 }
 
 /** The offset an ISO 8601 instant was written with, in minutes; undefined when it is no instant. */
@@ -37,13 +39,17 @@ export function offsetOf(text: string): number | undefined {
 /** A repeat interval: ISO 8601 duration of whole units, as P1D, P1W, P1M, PT6H or P1DT12H. */
 type Duration = { years: number; months: number; days: number; ms: number };
 
-/** The duration of an ISO 8601 text of whole units; undefined for anything else, or for zero. */
+/** A longer repeat is a mistake, and its next time may be past what a date holds. */
+const LONGEST_MS = 100 * 12 * 31 * 86_400_000;
+
+/** The duration of an ISO 8601 text of whole units; undefined for anything else, for zero, or for over a century. */
 export function parseDuration(text: string): Duration | undefined {
 	const m = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/i.exec(text.trim());
 	if (m === null || text.trim().toUpperCase().endsWith("T")) return undefined;
 	const [y, mo, w, d, h, mi] = m.slice(1).map((v) => Number(v ?? 0));
 	const duration = { years: y ?? 0, months: mo ?? 0, days: (w ?? 0) * 7 + (d ?? 0), ms: ((h ?? 0) * 60 + (mi ?? 0)) * 60_000 };
-	return Object.values(duration).some((v) => v > 0) ? duration : undefined;
+	const length = ((duration.years * 12 + duration.months) * 31 + duration.days) * 86_400_000 + duration.ms;
+	return length > 0 && length <= LONGEST_MS ? duration : undefined;
 }
 
 /**

@@ -40,13 +40,16 @@ export function keyPairFromPrivate(privateKey: Buffer): KeyPair {
 }
 
 function dh(keyPair: KeyPair, publicKey: Buffer): Buffer {
-	const shared = diffieHellman({
-		privateKey: createPrivateKey({ key: Buffer.concat([PKCS8_X25519, keyPair.privateKey]), format: "der", type: "pkcs8" }),
-		publicKey: createPublicKey({ key: Buffer.concat([SPKI_X25519, publicKey]), format: "der", type: "spki" }),
-	});
-	// A low-order public key gives an all-zero secret; refuse it rather than continue with a known key.
-	if (shared.every((byte) => byte === 0)) throw new NoiseError("invalid public key");
-	return shared;
+	const privateKey = createPrivateKey({ key: Buffer.concat([PKCS8_X25519, keyPair.privateKey]), format: "der", type: "pkcs8" });
+	try {
+		return diffieHellman({
+			privateKey,
+			publicKey: createPublicKey({ key: Buffer.concat([SPKI_X25519, publicKey]), format: "der", type: "spki" }),
+		});
+	} catch {
+		// OpenSSL refuses a low-order key, which would give a secret anyone knows.
+		throw new NoiseError("invalid public key");
+	}
 }
 
 const sha256 = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest();
@@ -72,9 +75,6 @@ class CipherState {
 	#n = 0n;
 	constructor(k?: Buffer) {
 		this.#k = k;
-	}
-	hasKey() {
-		return this.#k !== undefined;
 	}
 	encrypt(ad: Buffer, plaintext: Buffer): Buffer {
 		if (this.#k === undefined) return Buffer.from(plaintext);

@@ -199,14 +199,6 @@ export class ChatLog {
 		return (await this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM chat_files WHERE person = ? AND message IS NULL", person))?.n ?? 0;
 	}
 	/** The messages with their files. */
-	/** One message with its files. */
-	async #withFile(row: Omit<ChatMessage, "files">, db: Sql = this.db): Promise<ChatMessage> {
-		const files = await db.all<ChatFile>(
-			"SELECT id, person, name, mime, size, message FROM chat_files WHERE message = ? ORDER BY rowid",
-			row.id,
-		);
-		return { ...row, files };
-	}
 	async #withFiles(rows: Omit<ChatMessage, "files">[], db: Sql = this.db): Promise<ChatMessage[]> {
 		if (rows.length === 0) return [];
 		const files = await db.all<ChatFile>(
@@ -225,8 +217,8 @@ export class ChatLog {
 		files: string[] = [],
 	): Promise<{ message: ChatMessage; created: boolean }> {
 		return this.db.transaction(async (tx) => {
-			const existing = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
-			if (existing !== undefined) return { message: await this.#withFile(existing, tx), created: false };
+			const repeated = await this.message(message.id, tx);
+			if (repeated !== undefined) return { message: repeated, created: false };
 			await tx.run(
 				"INSERT INTO chat_messages (id, author, text, ts, utc_offset) VALUES (?, ?, ?, ?, ?)",
 				message.id,
@@ -236,14 +228,13 @@ export class ChatLog {
 				message.utc_offset ?? null,
 			);
 			for (const file of files) await tx.run("UPDATE chat_files SET message = ? WHERE id = ?", message.id, file);
-			const stored = await tx.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", message.id);
+			const stored = await this.message(message.id, tx);
 			if (stored === undefined) throw new Error(`message ${message.id} was not stored`);
-			return { message: await this.#withFile(stored, tx), created: true };
+			return { message: stored, created: true };
 		});
 	}
-	async message(id: string): Promise<ChatMessage | undefined> {
-		const row = await this.db.get<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", id);
-		return row && this.#withFile(row);
+	async message(id: string, db: Sql = this.db): Promise<ChatMessage | undefined> {
+		return (await this.#withFiles(await db.all<ChatMessage>("SELECT * FROM chat_messages WHERE id = ?", id), db))[0];
 	}
 	async markSubmitted(id: string) {
 		await this.db.run("UPDATE chat_messages SET submitted = 1 WHERE id = ?", id);

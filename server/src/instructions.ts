@@ -68,7 +68,8 @@ export class Instructions {
 			const saved = await this.current();
 			if (saved === undefined) return "conflict";
 			const merged = (await this.#ask(mergePrompt(base, saved.text, text.trim())))?.trim();
-			if (merged === undefined || merged.length > INSTRUCTIONS_CHARS) return "conflict";
+			// Nothing back is a failure of the model too: it would clear what both wrote.
+			if (!merged || merged.length > INSTRUCTIONS_CHARS) return "conflict";
 			if (await this.edit(BOT, Date.now(), (now) => (now.version === saved.version ? merged : undefined))) return "merged";
 		}
 		return "conflict";
