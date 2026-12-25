@@ -38,6 +38,12 @@ const USAGE = `uso: bot <comando>
   backup key         cria a chave do backup e mostra a parte secreta uma vez, para você guardar
   help               mostra esta ajuda`;
 
+// A person reads this: what went wrong, without the code around it.
+process.on("uncaughtException", (error) => {
+	console.error(`bot: ${error.message}`);
+	process.exit(1);
+});
+
 const config = loadConfig();
 const [command, ...args] = process.argv.slice(2);
 
@@ -171,7 +177,7 @@ switch (command) {
 	case "login": {
 		const models = subscriptionModels(config.credentialsPath);
 		const controller = new AbortController();
-		process.on("SIGINT", () => controller.abort());
+		process.on("SIGINT", () => controller.abort(new Error("login cancelado")));
 		await models.login(PROVIDER, "oauth", {
 			signal: controller.signal,
 			prompt: async (prompt) => {

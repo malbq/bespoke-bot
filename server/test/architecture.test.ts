@@ -82,6 +82,12 @@ describe("architecture", () => {
 				/\/var\/lib\/bot|\/etc\/bot|8787|loadConfig|subscriptionModels/,
 				`${f}: use a temporary folder, port 0 and the faux provider`,
 			);
+			if (f !== "test/installation.ts")
+				assert.doesNotMatch(
+					read(f),
+					/(src\/|")(main|cli)\.ts/,
+					`${f}: start programs with installation(), which gives them a folder of their own`,
+				);
 		}
 	});
 

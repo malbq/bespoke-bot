@@ -163,8 +163,13 @@ comportou: custo, tempo, tokens e ferramentas usadas. Sem 👍/👎 nas resposta
 Um arquivo por assunto, com o nome do módulo; o que passa pelo chat inteiro fica no do assunto (lembrete, instruções,
 serviço), não no `core.test.ts`. O nome do teste diz o comportamento, e a lista deles é `npm test`.
 
-- `test/rig.ts` é o apoio de todos: `rig(t)` abre um bot com o provider `faux`, numa pasta temporária, e fecha no fim,
-  também quando o teste falha. Um erro relatado que o teste não espera (`errors.take()`) faz o teste falhar.
+- De ponta a ponta primeiro (decisão do dono, 2026-12-25): `test/e2e.test.ts` tem o que mais importa, com o serviço, o
+  `bot` e o `npm run chat` como programas separados, numa pasta temporária. O `installation(t)` (`test/installation.ts`) os
+  liga, e só ele. O código é o de produção: o `test/reroute.ts` apenas desvia o que iria para a internet a um servidor do
+  teste (`test/servers.ts`: ChatGPT com login e modelo, servidores MCP). O `bot` sozinho fica no `test/cli.test.ts`, com
+  um terminal de verdade para o que pergunta.
+- `test/rig.ts` é o apoio dos outros, num processo só: `rig(t)` abre um bot com o provider `faux`, numa pasta temporária, e
+  fecha no fim, também quando o teste falha. Um erro relatado que o teste não espera (`errors.take()`) faz o teste falhar.
 - Cada teste abre o que usa e não depende dos outros nem da ordem. Para conferir:
   `node --test --test-randomize test/*.test.ts`.
 - Nada de esperar um tempo fixo (o `test/architecture.test.ts` confere): `until` espera uma condição, `stoppedClock` é um

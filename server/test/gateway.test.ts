@@ -160,19 +160,20 @@ describe("the door", () => {
 	});
 
 	it("closes on what is not a handshake with this server", async (t) => {
-		const g = await gate(t, { handshakeMs: 50 });
+		const g = await gate(t);
 		const wrongKey = await (await g.open()).shake(generateKeyPair(), generateKeyPair().publicKey, "{}");
 		assert.equal(await wrongKey.closed, 4003);
 		for (const [frame, code] of [
 			[Buffer.from("oi"), 4003],
 			[Buffer.alloc(96), 4003],
 			["texto", 4002],
-			[undefined, 4000],
 		] as const) {
 			const c = await g.open();
-			if (frame !== undefined) c.ws.send(frame);
+			c.ws.send(frame);
 			assert.equal(await c.closed, code, String(frame));
 		}
+		const silent = await (await gate(t, { handshakeMs: 50 })).open();
+		assert.equal(await silent.closed, 4000);
 	});
 
 	it("closes on a frame that was tampered with", async (t) => {
