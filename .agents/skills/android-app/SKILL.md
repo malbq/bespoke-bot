@@ -140,6 +140,9 @@ Decisões de escopo:
   `dumpsys gfxinfo` com 1000 mensagens e fotos de 12 MP, depois de `cmd package compile -m speed`. Em 2026-12-24, o quadro mais
   lento (percentil 99) caiu de 73 para uns 24 ms ao trocar de tela, de 25 para uns 14 ao rolar e de 53 para uns 37 com
   mensagem nova; a memória, de 177 para uns 55 MB. A seleção de texto em cada mensagem não custa nada mensurável.
+  Em 2026-12-25, com 5.000 mensagens: montar a lista a cada mensagem nova, uns 4 ms; ler o histórico ao abrir, uns 80 ms
+  de uma abertura de 400 a 700 ms. Por isso o histórico não é paginado nem lido fora da tela, e o app não tem baseline
+  profile próprio (sem ganho mensurável).
 - Links abrem ao tocar e o texto se copia com toque longo. Markdown aparece como veio.
 - Leitor de tela: cada mensagem é lida inteira (quem, hora, texto), e a que chega é anunciada.
 - Leitura do QR Code pelo leitor do Google Play Services (`play-services-code-scanner`): a tela da câmera é dele, e o

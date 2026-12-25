@@ -83,8 +83,9 @@ usuário do Linux não lê, elas também não, e o que elas gravam o grupo `drop
 
 Anexos (`src/attachments.ts`): os envios ficam em `chat-files/<id>/<nome>`, na pasta de dados do bot, a cópia do chat:
 todo download sai dela. O grupo do serviço lê (pastas 0750, arquivos 0640), e só o serviço escreve. O modelo recebe
-uma linha `(anexo: <caminho>)` por arquivo e as fotos como imagem, ajustadas aos limites do modelo pelo processador
-Photon do pi-durable, o mesmo do `read`. Para guardar no Dropbox, o bot copia com o `bash`.
+uma linha `(anexo: <caminho>)` por arquivo e as fotos como imagem, ajustadas aos limites do modelo pelo `pi-images`
+do pi-durable, o mesmo do `read`. A resposta só começa depois disso: uma foto de 12 MP leva uns 0,15 s, contra 1 s do
+Photon, com menos da metade da memória (medido em 2026-12-25). Para guardar no Dropbox, o bot copia com o `bash`.
 
 ## Prompt e modelo
 

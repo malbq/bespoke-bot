@@ -30,7 +30,7 @@ import {
 	section,
 	ToolTask,
 } from "@earendil-works/pi-durable";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { bool, int, obj, opt, str } from "@earendil-works/pi-schema";
@@ -354,7 +354,7 @@ export class Core {
 		registry.install(createInstructionsExtension(instructions));
 		registry.install(createMemoryExtension({ tree, compactor, viewCapBytes: viewCap, report, obs }));
 		// Photos the bot sees, sent in the chat or read from the files, fit the model's limits.
-		const images = options.files === undefined ? undefined : await createNodePhotonImages();
+		const images = options.files === undefined ? undefined : await createNodePiImages();
 		const limits = imageLimits(models.getModel(model.provider, model.modelId));
 		const picture =
 			images &&

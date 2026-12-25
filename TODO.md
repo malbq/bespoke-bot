@@ -33,6 +33,13 @@ falta no app está no começo da skill `android-app`.
   Descartadas por ora: `tool_search` do pi-durable (a ferramenta carregada não sai mais da conversa, e o chat é um só) e
   ferramentas nossas na API do Google (mais código, e o peso está nas definições, não no servidor).
 
+- **Cache do prompt por 12 horas.** A primeira resposta depois de uma pausa longa relê tudo: medido em 2026-12-25, 3,9 s e
+  US$ 0,38, contra 1,9 s e US$ 0,02 com o cache. A API da OpenAI aceita `prompt_cache_options.ttl: "12h"` (gravar custa o
+  dobro do de 30 minutos), mas o pi-ai não o envia no login do ChatGPT e diz que esse login recusa o campo. Falta uma
+  chamada real para saber. Se aceitar, rever também a compactação na pausa de 30 minutos.
+- **Conexão reaproveitada nos serviços MCP.** Cada chamada abre uma conexão nova (estimativa: 0,3 a 0,5 s). Decidir com a
+  duração das ferramentas no `bot stats`.
+
 ## Ideias menores
 
 - Aviso quando algo vai mal (erros seguidos, login vencido, assinatura perto do limite), em vez de só no `bot stats`.

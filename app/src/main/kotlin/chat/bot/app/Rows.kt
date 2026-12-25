@@ -3,6 +3,7 @@ package chat.bot.app
 import androidx.compose.runtime.Immutable
 import java.time.Duration
 import java.time.LocalDate
+import java.time.ZoneId
 
 // What the chat shows, worked out from its messages: days, groups of messages, and the links inside a text.
 
@@ -28,12 +29,15 @@ internal sealed interface Line {
 
 internal fun rows(items: List<ChatItem>, today: LocalDate): List<Line> {
     val out = mutableListOf<Line>()
-    val days = items.map { local(it.moment).toLocalDate() }
+    // Asked once: with thousands of messages, asking for each is most of the time this takes.
+    val zone = ZoneId.systemDefault()
+    val days = items.map { it.moment.atZoneSameInstant(zone).toLocalDate() }
     var start = 0
     val starts = items.indices.map { i ->
         val head = items[start]
-        val near = Duration.between(head.moment, items[i].moment).abs() <= GROUP
-        if (i == 0 || days[i] != days[start] || items[i].author != head.author || !near) start = i
+        val item = items[i]
+        val joins = item.author == head.author && days[i] == days[start] && Duration.between(head.moment, item.moment).abs() <= GROUP
+        if (i == 0 || !joins) start = i
         start == i
     }
     for ((i, item) in items.withIndex()) {
