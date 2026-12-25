@@ -35,8 +35,9 @@ falta no app está no começo da skill `android-app`.
 
 - **Cache do prompt por 12 horas.** A primeira resposta depois de uma pausa longa relê tudo: medido em 2026-12-25, 3,9 s e
   US$ 0,38, contra 1,9 s e US$ 0,02 com o cache. A API da OpenAI aceita `prompt_cache_options.ttl: "12h"` (gravar custa o
-  dobro do de 30 minutos), mas o pi-ai não o envia no login do ChatGPT e diz que esse login recusa o campo. Falta uma
-  chamada real para saber. Se aceitar, rever também a compactação na pausa de 30 minutos.
+  dobro do de 30 minutos), mas a assinatura recusou no gpt-6-luna, numa chamada real em 2026-12-25: "prompt_cache_options is
+  not supported on this model". Na API pública, o catálogo do pi-ai marca os três modelos que usamos como compatíveis; logo,
+  a recusa deve ser do login do ChatGPT e valer também para o gpt-6.3-astra, que não foi testado.
 - **Conexão reaproveitada nos serviços MCP.** Cada chamada abre uma conexão nova (estimativa: 0,3 a 0,5 s). Decidir com a
   duração das ferramentas no `bot stats`.
 
