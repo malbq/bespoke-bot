@@ -35,6 +35,11 @@ falta no app está no começo da skill `android-app`.
 - **Conexão reaproveitada nos serviços MCP.** Cada chamada abre uma conexão nova (estimativa: 0,3 a 0,5 s). Decidir com a
   duração das ferramentas no `bot stats`.
 
+- **Uso da assinatura no app.** O login novo não informa o uso do plano: nenhum dos 26 pedidos da avaliação de 2026-12-26
+  trouxe os cabeçalhos `x-codex-*`, e a documentação só aponta a página de uso do ChatGPT. O app segue mostrando a última
+  medida do login antigo. Proposta: tirar as barras, a mensagem `plan` e a tabela `obs_limits`, e pôr nas configurações do
+  app um link para essa página.
+
 ## Ideias menores
 
 - Aviso quando algo vai mal (erros seguidos, login vencido, assinatura perto do limite), em vez de só no `bot stats`.

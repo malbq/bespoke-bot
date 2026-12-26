@@ -295,6 +295,8 @@ de ponta a ponta reprova quem sai dela. Os servidores MCP são escolha de quem i
   qualquer campo que o bot não use, e ignora uma chave da API paga que esteja no ambiente. Para usar um campo novo, veja
   antes os que o login [não aceita](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 - Esse login não aceita áudio, nem oferece o cache do prompt de 12 horas da API paga.
+- O uso do plano só se vê na [página de uso do ChatGPT](https://chatgpt.com/settings/usage). Lá o dono da conta também limita
+  quanto este app gasta por semana e escolhe se ele pode usar créditos depois do limite.
 - A assinatura de uma pessoa não pode responder a outra: "Using one user's subscription to fulfill another user's requests" é
   proibido, e "Another user's activity must not trigger requests to the authenticated user's account". Os termos de uso
   gerais também proíbem disponibilizar a conta a mais alguém. Lembretes e compactação podem, com o consentimento do dono da
