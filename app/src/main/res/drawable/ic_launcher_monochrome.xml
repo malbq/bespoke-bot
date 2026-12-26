@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The house of the icon in one color, for launchers that tint the icons. -->
+<!-- The hair and the eyes of the icon in one color, for launchers that tint the icons. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,12 +7,11 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M37,56l17,-14l17,14v20h-34zM49,76v-15h10v15z" />
+        android:pathData="M0,0h108v40.9L90,40.9L86.6,37.2L84.7,39.7L82.9,40.7L82.1,35.8L81.3,34.5L79.2,32.6L78.9,32.9L79.2,34.3L75.8,34L72.5,31.8L68.7,28.2L68.5,28.6L69.6,30.8L68.2,31L66.1,30.5L62.9,28.3L61,25.5L60,27.2L57.5,29.1L58.9,30.9L58.6,31.3L56.8,31.5L53.9,30.6L51.1,28.5L49.8,26.3L48.6,28.9L46.6,31.4L44.3,33.3L41.7,33.9L40.8,33.5L42.1,29.6L39,32.3L35.7,33.6L33.7,36.1L31.1,37.5L29.3,37.5L30,34.2L27.2,36.8L26,39.3L25.4,41.9L23.5,40.8L22.5,38.6L19.8,41.4L18,42.1H0z" />
     <path
-        android:pathData="M31,53l23,-19l23,19"
-        android:strokeWidth="5"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44.4,47a7.3,11 0,1 0,0 22a7.3,11 0,1 0,0 -22z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M65.6,47a7.3,11 0,1 0,0 22a7.3,11 0,1 0,0 -22z" />
 </vector>
