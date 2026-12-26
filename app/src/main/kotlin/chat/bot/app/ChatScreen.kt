@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -145,7 +146,8 @@ fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
 @Composable
 private fun Messages(items: List<ChatItem>, me: String, people: Map<String, String>, answering: Boolean, chat: Chat, around: PaddingValues) {
     val today = LocalDate.now()
-    val rows = remember(items, today) { rows(items, today).asReversed() }
+    val zone = ZoneId.systemDefault()
+    val rows = remember(items, today, zone) { rows(items, today, zone).asReversed() }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val away by remember {

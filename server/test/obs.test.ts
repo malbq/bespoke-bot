@@ -53,6 +53,8 @@ it("records requests, tools, answers and failures, without their text", async (t
 	assert.match(failed.error ?? "", /400/);
 	const [used, ...others] = await r.db.all<{ name: string; failed: number; duration_ms: number }>("SELECT * FROM obs_tools");
 	assert.deepEqual([used?.name, used?.failed, others.length], ["reminder_list", 0, 0]);
+	// Null would pass for a number: in a comparison it is zero.
+	assert.equal(typeof used?.duration_ms, "number");
 	assert.ok(used && used.duration_ms >= 0 && used.duration_ms < 60_000);
 	const answers = await r.db.all<{ outcome: string; wait_ms: number }>("SELECT outcome, wait_ms FROM obs_answers ORDER BY id");
 	assert.deepEqual(

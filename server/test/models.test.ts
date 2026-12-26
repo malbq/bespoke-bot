@@ -1,21 +1,49 @@
 // The one way to the model: nothing leaves this machine that the ChatGPT login does not allow.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { it } from "node:test";
+import { it, type TestContext } from "node:test";
 import type { StreamOptions } from "@earendil-works/pi-ai";
 import { FileCredentialStore } from "../src/credentials.ts";
+import { Compactor } from "../src/memory/compactor.ts";
+import type { MemNode } from "../src/memory/tree.ts";
 import { subscriptionModels, TEST_MODEL } from "../src/models.ts";
-import { tempDir } from "./rig.ts";
+import { reports, tempDir } from "./rig.ts";
+
+async function loggedIn(t: TestContext) {
+	const path = join(await tempDir(t), "credentials.json");
+	const expires = Date.now() + 3_600_000;
+	await new FileCredentialStore(path).modify("openai", async () => ({ type: "oauth", access: "x", refresh: "y", expires }));
+	return subscriptionModels(path);
+}
+
+it("asks again when the model is busy, before a text is cut for good", async (t) => {
+	const item = {
+		type: "message",
+		id: "m",
+		role: "assistant",
+		status: "completed",
+		content: [{ type: "output_text", text: "Ana prefere chá." }],
+	};
+	const events = [
+		{ type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
+		{ type: "response.output_item.done", output_index: 0, item },
+		{ type: "response.completed", response: { id: "r", status: "completed", output: [item] } },
+	];
+	const answers = [
+		new Response("{}", { status: 503, headers: { "retry-after-ms": "1" } }),
+		new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } }),
+	];
+	t.mock.method(globalThis, "fetch", async () => answers.shift());
+	const errors = reports(t);
+	const compactor = new Compactor(await loggedIn(t), TEST_MODEL, errors.report);
+	const run = { fallbacks: 0, onRequest: async () => {} };
+	const node = { first_ts: 0, last_ts: 0, text: "ana: prefiro chá" } as MemNode;
+	assert.equal(await compactor.merge([node, node], run), "Ana prefere chá.");
+	assert.equal(run.fallbacks, 0);
+});
 
 it("sends only what the ChatGPT login allows, whoever asks", async (t) => {
-	const path = join(await tempDir(t), "credentials.json");
-	await new FileCredentialStore(path).modify("openai", async () => ({
-		type: "oauth",
-		access: "x",
-		refresh: "y",
-		expires: Date.now() + 3_600_000,
-	}));
-	const models = subscriptionModels(path);
+	const models = await loggedIn(t);
 	const luna = models.getModel(TEST_MODEL.provider, TEST_MODEL.modelId)!;
 	const sent: string[] = [];
 	const ask = async (change: object, model = luna) => {

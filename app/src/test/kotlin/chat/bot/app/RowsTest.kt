@@ -1,13 +1,15 @@
 package chat.bot.app
 
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RowsTest {
     private fun item(id: String, author: String, at: String) = ChatItem(id, author, "Oi.", at, seq = 1)
 
-    private fun shown(vararg items: ChatItem) = rows(items.toList(), LocalDate.of(2026, 12, 23)).map {
+    private fun shown(vararg items: ChatItem, zone: ZoneId = ZoneOffset.UTC) = rows(items.toList(), LocalDate.of(2026, 12, 23), zone).map {
         when (it) {
             is Line.Day -> "day"
             is Line.Message -> it.item.id + (if (it.first) "[" else "") + (if (it.last) "]" else "")
@@ -31,21 +33,24 @@ class RowsTest {
 
     @Test
     fun aNewDayStartsAGroup() {
-        val zone = java.time.ZoneId.systemDefault()
-        val midnight = LocalDate.of(2026, 12, 23).atStartOfDay(zone).toOffsetDateTime()
-        assertEquals(
-            listOf("day", "a[]", "day", "b[]"),
-            shown(item("a", "ana", midnight.minusMinutes(1).toString()), item("b", "ana", midnight.plusMinutes(1).toString())),
-        )
+        // Two zones, so that at least one is not this machine's: the day is the one of the zone given.
+        for (zone in listOf(ZoneOffset.ofHours(9), ZoneOffset.ofHours(-3))) {
+            val midnight = LocalDate.of(2026, 12, 23).atStartOfDay(zone).toOffsetDateTime()
+            val around = listOf("a" to midnight.minusMinutes(1), "b" to midnight.plusMinutes(1))
+            assertEquals(
+                listOf("day", "a[]", "day", "b[]"),
+                shown(*around.map { (id, at) -> item(id, "ana", at.toString()) }.toTypedArray(), zone = zone),
+            )
+        }
         assertEquals(emptyList<String>(), shown())
     }
 
     @Test
     fun saysDaysAndTimesAsPeopleDo() {
-        val zone = java.time.ZoneId.systemDefault()
+        val zone = ZoneId.systemDefault()
         val today = LocalDate.of(2026, 12, 23)
         fun at(day: LocalDate) = day.atTime(9, 5).atZone(zone).toOffsetDateTime().toString()
-        fun day(day: LocalDate) = (rows(listOf(item("a", "ana", at(day))), today).first() as Line.Day).label
+        fun day(day: LocalDate) = (rows(listOf(item("a", "ana", at(day))), today, zone).first() as Line.Day).label
         assertEquals("Hoje", day(today))
         assertEquals("Ontem", day(today.minusDays(1)))
         assertEquals("21 de dezembro", day(today.minusDays(2)))

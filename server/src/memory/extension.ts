@@ -76,7 +76,7 @@ export function createMemoryExtension(options: MemoryOptions) {
 	const open = defineTool({
 		name: "memory_zoom",
 		description:
-			"Abre um resumo da memória (#id) e mostra o que está embaixo dele: dois resumos menores ou, numa linha, a mensagem original inteira.",
+			"Abre um resumo da memória (#id) e mostra os resumos menores e as linhas que estão embaixo dele. De uma linha, mostra a mensagem original inteira.",
 		parameters: obj({ id: str({ description: "O id da linha, como 2.16 ou #2.16" }) }),
 		execute: async (args, api) => {
 			const node = await tree.node(String(api.conversationId), args.id.replace(/^#/, ""));

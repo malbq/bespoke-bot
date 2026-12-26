@@ -10,6 +10,15 @@ die() { echo "deploy: $*" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || die "há mudanças sem commit"
 git config core.hooksPath .githooks
 deploy/check-private.sh || die "nada foi publicado"
+# The model depends on what these pages allow. When one changes, someone reads it before anything else is published.
+for page in sign-in-with-chatgpt-terms row-terms-of-use; do
+	date=$(curl -fsSLm 20 "https://openai.com/policies/$page/" | sed 's/<[^>]*>/ /g' | grep -oE 'Effective: *[A-Z][a-z]+ [0-9]+, [0-9]{4}' | head -1) || true
+	if [ -z "$date" ]; then
+		echo "aviso: não deu para ver a data de $page" >&2
+	elif ! grep -F "/$page/" .agents/skills/architecture/SKILL.md | grep -qF "${date#Effective: }"; then
+		die "os termos em $page mudaram ($date): leia de novo e anote a data na skill architecture"
+	fi
+done
 release="$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short HEAD)"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
@@ -79,6 +88,8 @@ fi
 ls -1d /srv/bot/releases/* | head -n -3 | xargs -r sudo rm -rf --
 sudo find /var/lib/bot/backups -name '*.sqlite' | sort | head -n -5 | xargs -r sudo rm -f --
 echo "== no ar: $release"
+unsent=$(git rev-list --count app-sent..HEAD -- app/src 2>/dev/null) || unsent=0
+[ "$unsent" = 0 ] || echo "aviso: mudanças do app que ainda não foram para o Google Play, em $unsent commit(s) (deploy/app.sh)" >&2
 
 # GitHub holds the copy outside this machine.
 branch=$(git symbolic-ref -q --short HEAD) && git push -q origin "$branch" || echo "aviso: o GitHub não foi atualizado" >&2

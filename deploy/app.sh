@@ -13,3 +13,5 @@ grep -q '^botUploadKeystore=' ~/.gradle/gradle.properties || die "falta a chave 
 trap './gradlew --stop >/dev/null' EXIT
 ./gradlew --console=plain -q check bundleRelease -PversionCode="$(git rev-list --count HEAD)"
 node ../server/scripts/play.ts "$key" build/outputs/bundle/release/*-release.aab dev.malbq.bot "$@"
+# For the deploy to say what has not been sent yet.
+[ $# -gt 0 ] || git tag -f app-sent >/dev/null

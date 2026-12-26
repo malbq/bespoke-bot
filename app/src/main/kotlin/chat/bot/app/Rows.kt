@@ -27,10 +27,9 @@ internal sealed interface Line {
     }
 }
 
-internal fun rows(items: List<ChatItem>, today: LocalDate): List<Line> {
+/** The [zone] comes from outside, asked once: with thousands of messages, asking for each is most of the time this takes. */
+internal fun rows(items: List<ChatItem>, today: LocalDate, zone: ZoneId): List<Line> {
     val out = mutableListOf<Line>()
-    // Asked once: with thousands of messages, asking for each is most of the time this takes.
-    val zone = ZoneId.systemDefault()
     val days = items.map { it.moment.atZoneSameInstant(zone).toLocalDate() }
     var start = 0
     val starts = items.indices.map { i ->

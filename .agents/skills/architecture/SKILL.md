@@ -300,9 +300,11 @@ de ponta a ponta reprova quem sai dela. Os servidores MCP são escolha de quem i
   gerais também proíbem disponibilizar a conta a mais alguém. Lembretes e compactação podem, com o consentimento do dono da
   conta. Quem instala precisa saber disso.
 
-Fontes: [termos do Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/),
-[servidor próprio](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) e
-[termos de uso](https://openai.com/policies/row-terms-of-use/).
+Fontes, com a data da versão lida (o deploy compara as duas primeiras com as páginas e para se mudaram):
+
+- [termos do Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/): November 4, 2026
+- [termos de uso](https://openai.com/policies/row-terms-of-use/): January 1, 2026
+- [servidor próprio](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)
 
 ## Riscos
 

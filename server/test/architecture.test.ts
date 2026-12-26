@@ -58,6 +58,17 @@ describe("architecture", () => {
 		only([], (f) => /API_KEY/.test(read(f)), "no API keys: the model runs on the subscription");
 	});
 
+	it("resizes images with pi-images", () => {
+		only(
+			[],
+			(f) =>
+				imports(f).some(
+					(i) => i.startsWith("@earendil-works/pi-durable/images/") && i !== "@earendil-works/pi-durable/images/pi-images/node",
+				),
+			"use images/pi-images/node: the answer waits for the photo, and the other one (Photon) takes 1 s for 12 MP, not 0.15 s",
+		);
+	});
+
 	it("goes only to addresses whose docs offer them for this", () => {
 		const known = doc(".agents/skills/architecture/SKILL.md").split("### Serviços de fora")[1]?.split("\n#")[0] ?? "";
 		for (const f of [...src, ...files("scripts")]) {
@@ -166,6 +177,13 @@ describe("docs", () => {
 		for (const [, name] of read("src/config.ts").matchAll(/env\.(BOT_\w+)/g)) {
 			assert.ok(readme.includes(`\`${name}\``), `README.md: ${name} is missing`);
 			assert.ok(ops.includes(`\`${name}\``), `vm-ops: ${name} is missing`);
+		}
+		for (const [, name = "", model = ""] of read("src/config.ts").matchAll(/env\.(BOT_\w+) \?\? "", "([^"]+)"/g)) {
+			for (const [path, text] of Object.entries({ "README.md": readme, "vm-ops": ops })) {
+				const row = text.split("\n").find((line) => line.startsWith(`| \`${name}\``)) ?? "";
+				assert.ok(row.includes(model), `${path}: the default of ${name} is ${model}`);
+			}
+			assert.ok(doc("AGENTS.md").includes(model.split("/")[1] ?? model), `AGENTS.md: the default of ${name} is ${model}`);
 		}
 		for (const [, name] of read("src/cli.ts").matchAll(/case "(\w+)"/g)) {
 			if (name !== "help") assert.match(readme, new RegExp(`\`bot ${name}\\b`), `README.md: bot ${name} is missing`);

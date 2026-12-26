@@ -68,7 +68,8 @@ volte com o primeiro destes que servir:
    código morto, documentação completa). A mensagem da falha diz o que fazer.
 3. **Teste:** de ponta a ponta vale muito mais que unitário. Comece por `test/e2e.test.ts` (serviço, `bot` e chat como
    programas de verdade) e desça a um módulo só para o que dali não se alcança ou fica lento. Para o que deve valer
-   sempre, uma propriedade com casos aleatórios (`test/memory.test.ts`). Comece pelo teste que falha.
+   sempre, uma propriedade com casos aleatórios (`test/memory.test.ts`). Comece pelo teste que falha; se a correção já está
+   pronta, desfaça-a e veja o teste falhar.
 4. **Em produção:** uma medida em `obs_*` ou um erro relatado.
 5. **Texto** aqui ou numa skill, só para o que exige julgamento. Se uma regra escrita passar a ser conferida, apague-a.
 

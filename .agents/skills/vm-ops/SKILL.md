@@ -29,6 +29,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 - `adb`: o servidor dele (127.0.0.1:5037) obedece a qualquer usuário local e controla o celular do dono. O
   `/etc/nftables.conf` (serviço `nftables`, fora do deploy) só deixa o `dev` chegar a ele; sem isso, o bash do bot
   chegaria. Conferir: `sudo -u botfiles bash -c '</dev/tcp/127.0.0.1/5037'` tem de falhar com o `adb` rodando.
+- Claude Code: `~/.claude/settings.json` roda `server/scripts/phone-guard.ts` antes de cada comando (gancho `PreToolUse`,
+  `Bash`). Ele recusa o que mexeria no celular do dono além do app de desenvolvimento. Num clone novo, ligue de novo.
 - Instalado: Node 24 (NodeSource), cloudflared (repositório da Cloudflare), sqlite3, build-essential, git,
   unattended-upgrades, nftables, JDK 21 e o Android SDK (skill `android-app`).
 
