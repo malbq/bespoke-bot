@@ -110,9 +110,6 @@ VM → app:
   depois da resposta. Sem conexão, o app trata como parado.
 - `instructions { version, text, person, at }`: as instruções do grupo, quem escreveu (o id da pessoa, ou `bot`) e quando. Vem
   depois do handshake, se alguém já escreveu, e quando muda.
-- `plan { at, name, windows: [{ minutes, percent, resetAt }] }`: uso da assinatura do ChatGPT, hoje numa janela de 5 h
-  e numa de 7 dias. Vem depois do handshake e quando muda. Vale para o instante `at`, o da última resposta do modelo;
-  não vem se ainda não houve nenhuma. Com `resetAt` no passado, a janela já renovou e o percentual não vale mais.
 - `error { id?, error }`, com `error` igual a:
   - `json`: o frame não é um objeto JSON; `type`: tipo desconhecido;
   - `id`: sem id, ou id já usado por outra pessoa;

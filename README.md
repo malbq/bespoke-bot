@@ -79,8 +79,8 @@ venceu. Por isso, enquanto as pessoas conversam, o cache quase sempre continua v
 ### Medidas
 
 O servidor mede a si mesmo no próprio banco: tokens, cache, custo equivalente e duração de cada chamada ao modelo,
-tempo de espera por resposta, compactações da memória, ferramentas, erros e o uso da assinatura. São só números e
-identificadores, nunca o texto das mensagens. `bot stats` mostra o resumo.
+tempo de espera por resposta, compactações da memória, ferramentas e erros. São só números e identificadores, nunca o
+texto das mensagens. `bot stats` mostra o resumo.
 
 ### Instruções e lembretes
 

@@ -107,9 +107,6 @@ sealed interface ServerMessage {
     @Serializable @SerialName("instructions")
     data class Instructions(val version: Int, val text: String, val person: String, val at: String) : ServerMessage
 
-    @Serializable @SerialName("plan")
-    data class Plan(val at: String, val name: String?, val windows: List<PlanWindow>) : ServerMessage
-
     @Serializable @SerialName("error")
     data class Error(val id: String? = null, val error: String) : ServerMessage
 }
@@ -131,9 +128,6 @@ const val FILE_BYTES = 25L * 1024 * 1024
 /** The id stays; the name is what the person chose, and the app shows it on old messages too. */
 @Serializable
 data class Person(val id: String, val name: String)
-
-@Serializable
-data class PlanWindow(val minutes: Int, val percent: Double, val resetAt: String)
 
 /** Unknown fields are ignored, so a newer VM does not break an older app. */
 val protocolJson = Json { ignoreUnknownKeys = true }

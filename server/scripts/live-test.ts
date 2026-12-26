@@ -16,9 +16,8 @@ const config = loadConfig();
 const dir = await mkdtemp(join(tmpdir(), "bot-live-"));
 const db = await openDb(join(dir, "bot.sqlite"));
 const chatlog = new ChatLog(db);
-let core: Core | undefined;
-const models = subscriptionModels(config.credentialsPath, (limits) => void core?.obs.limits(limits));
-core = await Core.open({
+const models = subscriptionModels(config.credentialsPath);
+const core = await Core.open({
 	db,
 	chatlog,
 	models,

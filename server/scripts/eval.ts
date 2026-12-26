@@ -10,7 +10,6 @@ import { loadConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { openDb } from "../src/db.ts";
 import { subscriptionModels, TEST_MODEL } from "../src/models.ts";
-import type { PlanLimits } from "../src/obs.ts";
 import { formatTime } from "../src/time.ts";
 import { decide, type EvalRun, fingerprint } from "./eval-gate.ts";
 
@@ -128,10 +127,7 @@ if (decision === "limit" && !force) {
 	process.exit(1);
 }
 
-let plan: PlanLimits | undefined;
-const models = subscriptionModels(config.credentialsPath, (limits) => {
-	plan = limits;
-});
+const models = subscriptionModels(config.credentialsPath);
 const spent = { calls: 0, input: 0, cached: 0, output: 0 };
 
 async function attempt(c: Case): Promise<string | undefined> {
@@ -204,6 +200,6 @@ history.push({ at: new Date().toISOString(), fingerprint: current, passed });
 await writeFile(historyPath, JSON.stringify(history.slice(-50), null, "\t"), { mode: 0o600 });
 const n = (x: number) => x.toLocaleString("pt-BR");
 console.log(
-	`${results.filter((r) => r.ok).length} de ${CASES.length}, com ${TEST_MODEL.modelId}. Gasto: ${n(spent.calls)} chamadas, ${n(spent.input)} tokens de entrada (${n(spent.cached)} do cache), ${n(spent.output)} de saída${plan ? `; assinatura em ${plan.shortPercent}% da janela curta e ${plan.longPercent}% da longa` : ""}`,
+	`${results.filter((r) => r.ok).length} de ${CASES.length}, com ${TEST_MODEL.modelId}. Gasto: ${n(spent.calls)} chamadas, ${n(spent.input)} tokens de entrada (${n(spent.cached)} do cache), ${n(spent.output)} de saída`,
 );
 process.exitCode = passed ? 0 : 1;

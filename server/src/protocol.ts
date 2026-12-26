@@ -54,8 +54,6 @@ export type ServerMessage =
 	| { type: "answering"; on: boolean }
 	/** The group's instructions and who wrote them (a person's id, or `bot`), after the handshake (if anyone ever did) and when they change. */
 	| { type: "instructions"; version: number; text: string; person: string; at: Instant }
-	/** Use of the ChatGPT plan as of the bot's last request (`at`), after the handshake and when it changes. */
-	| { type: "plan"; at: Instant; name: string | null; windows: PlanWindow[] }
 	| {
 			type: "error";
 			id?: string;
@@ -63,8 +61,6 @@ export type ServerMessage =
 	  };
 
 type FileInfo = { id: string; name: string; mime: string; size: number };
-
-type PlanWindow = { minutes: number; percent: number; resetAt: Instant };
 
 /** What a push carries, sealed for the device (Noise K) and in base64, in the field `m` of the FCM message: enough for
  * the notification; `author` is a name. The message itself comes by `sync` when the app opens. `text` is cut, and has the files' names when

@@ -34,10 +34,9 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   desenvolvimento e não abra outras telas (o `phone-guard`, skill `vm-ops`, recusa o que consegue ver no comando). Uma captura pega também as notificações que chegam: para saber o que está na tela, prefira o
   `uiautomator dump`; capture só para ver o visual, com o "Não perturbe" ligado pelo dono, e apague a imagem depois. O `adb` só atende o usuário `dev` (skill `vm-ops`).
 - Conversar com um gateway de teste: rode `node app/testserver/server.ts` (imprime porta e chave), traga a porta para o
-  celular com `adb reverse tcp:<porta> tcp:<porta>` e mande no stdin, uma linha por comando, `{"cmd":"pair"}`, que dá o
-  link do QR Code, e `{"cmd":"plan","limits":{…}}`, que manda um uso da assinatura (os campos de `PlanLimits` em
-  `server/src/obs.ts`). Pareie com `adb shell am start -n dev.malbq.bot.dev/chat.bot.app.MainActivity --es link '<link>'
-  --es name Ana`. Só a versão de desenvolvimento aceita esse intent e `ws://` sem TLS, e só para 127.0.0.1 (`src/debug/`).
+  celular com `adb reverse tcp:<porta> tcp:<porta>` e mande no stdin `{"cmd":"pair"}`, que dá o link do QR Code (os outros
+  comandos estão no começo do arquivo). Pareie com
+  `adb shell am start -n dev.malbq.bot.dev/chat.bot.app.MainActivity --es link '<link>' --es name Ana`. Só a versão de desenvolvimento aceita esse intent e `ws://` sem TLS, e só para 127.0.0.1 (`src/debug/`).
   Para testar o campo do link, o `adb shell input text` precisa de pedaços de uns 8 caracteres, com uma pausa entre
   eles: de uma vez, o teclado perde o resto. Tela: `adb exec-out screencap -p`.
 - Notificação de verdade: passe ao servidor de teste o caminho da chave do Firebase (`node app/testserver/server.ts <chave>`),
@@ -74,8 +73,8 @@ Decisões de escopo:
 
 - Um chat só. O app não cria nem gerencia chats, e não muda modelo nem nível de raciocínio.
 - Telas: entrada, chat e uma tela de configurações.
-- Configurações numa tela só: o nome da pessoa e o do bot (editáveis), as instruções do grupo (mensagem `instructions`), o resumo
-  do uso da assinatura (mensagem `plan`) e uma chave para mostrar esse uso no chat.
+- Configurações numa tela só: o nome da pessoa e o do bot (editáveis) e as instruções do grupo (mensagem
+  `instructions`).
 - O nome do bot é o título do chat e aparece onde ele fala. Vem no `people`, com o id `bot`, e fica guardado: sem conexão também.
 - As configurações não têm botão de salvar (pedido do dono, 2026-12-24): cada campo salva sozinho quando a pessoa termina
   (concluir, tocar fora, voltar, sair do app), não a cada letra, porque o grupo todo recebe o que se salva. O que mudou
@@ -85,9 +84,7 @@ Decisões de escopo:
 - Instruções do grupo: qualquer pessoa edita, e o bot também. A tela mostra quem escreveu por último e quando. Um
   conflito de versões não volta para a pessoa resolver: o bot junta as duas versões e o app só avisa que juntou. Só
   se o bot não conseguir juntar (`conflict`) a tela volta para a versão atual, com um aviso.
-- Uso da assinatura: nas configurações, percentual e hora de renovação das janelas de 5 h e 7 dias, e de quando é a
-  medida. Com a chave ligada, o chat mostra embaixo do campo de texto só duas barras finas e juntas, sem texto, em dois
-  tons: a de 5 h em cima. A chave é do aparelho, não vai para a VM.
+- O app não mostra o uso da assinatura: o login não o informa (skill `architecture`, "Assinatura do ChatGPT").
 - Anexos, como num app de mensagens: foto da câmera (atalho no campo de texto), galeria, arquivo e áudio
   gravado (o microfone vira o botão de enviar quando há texto). O protocolo está na seção "Anexos" da skill `app-protocol`.
   O clipe abre as três opções numa gaveta (`ModalBottomSheet`) por cima da conversa, que não se mexe.

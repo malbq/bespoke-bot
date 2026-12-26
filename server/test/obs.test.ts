@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { openDb } from "../src/db.ts";
-import { planLimits } from "../src/models.ts";
 import { Obs } from "../src/obs.ts";
 import { quantile, stats } from "../src/stats.ts";
 import { atEnd, reports, rig, until } from "./rig.ts";
@@ -173,12 +172,6 @@ it("tells the last days only: waits, costs, cache, compactions, notifications an
 		{ ts: old, kind: "error", detail: "velho" },
 		{ ts: now, kind: "error", detail: "novo" },
 	]);
-	await insert("obs_limits", [
-		{
-			...{ ts: now, plan: "plus", short_percent: 12, short_minutes: 300, short_reset_at: now - 1 },
-			...{ long_percent: 34, long_minutes: 10_080, long_reset_at: now + HOUR },
-		},
-	]);
 	const text = await stats(db, 1, now);
 	const row = (start: string) =>
 		text
@@ -198,8 +191,6 @@ it("tells the last days only: waits, costs, cache, compactions, notifications an
 	assert.deepEqual(row("banco"), ["banco", "3", "1", "2 s", "9 s"]);
 	assert.deepEqual(row("lista"), ["lista", "1", "0", "-", "-"]);
 	assert.match(text, /2 entregues ao Google; 1 falharam/);
-	assert.match(text, /Uso da assinatura \(plus\)/);
-	assert.match(text, /janela de 5 h: renovada desde a última medida\n {2}janela de 7 dias: 34% \(renova 2026-12-20T13:00Z\)/);
 	assert.match(text, /Erros: 1\n {2}2026-12-20T12:00Z {2}novo/);
 	assert.doesNotMatch(text, /velho/);
 });
@@ -216,26 +207,7 @@ it("never breaks an answer: a measure that fails is reported, and none is writte
 	await obs.tool(1, "read", false, 1);
 });
 
-it("reads the plan's use from the headers, or nothing", () => {
-	const headers = {
-		"x-codex-plan-type": "plus",
-		"x-codex-primary-used-percent": "0",
-		"x-codex-primary-window-minutes": "300",
-		"x-codex-primary-reset-at": "1797728490",
-		"x-codex-secondary-used-percent": "9",
-		"x-codex-secondary-window-minutes": "10080",
-		"x-codex-secondary-reset-at": "1797853604",
-	};
-	assert.deepEqual(planLimits(headers), {
-		plan: "plus",
-		shortPercent: 0,
-		shortMinutes: 300,
-		shortResetAt: 1797728490000,
-		longPercent: 9,
-		longMinutes: 10080,
-		longResetAt: 1797853604000,
-	});
-	assert.equal(planLimits({ "content-type": "text/event-stream" }), undefined);
+it("takes the nearest rank of values in any order, or nothing", () => {
 	assert.equal(quantile([3, 1, 2], 0.5), 2);
 	assert.equal(quantile([], 0.5), undefined);
 });

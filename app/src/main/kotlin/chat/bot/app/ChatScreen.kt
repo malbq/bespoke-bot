@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -105,12 +104,11 @@ private val ERRORS = mapOf(
 )
 
 @Composable
-fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
+fun ChatScreen(chat: Chat, onConfig: () -> Unit) {
     val p = LocalPalette.current
     val items by chat.store.items.collectAsState()
     val state by chat.connection.state.collectAsState()
     val answering by chat.answering.collectAsState()
-    val plan by chat.plan.collectAsState()
     val people by chat.people.collectAsState()
     // Who this device is, kept from the pairing: offline too.
     val me = (state as? ConnectionState.Online)?.person ?: chat.me()
@@ -128,7 +126,7 @@ fun ChatScreen(chat: Chat, showUsage: Boolean, onConfig: () -> Unit) {
             )
         },
         bottomBar = {
-            Composer(chat, plan.takeIf { showUsage }) { scope.launch { toasts.say(it) } }
+            Composer(chat) { scope.launch { toasts.say(it) } }
         },
         snackbarHost = { SnackbarHost(toasts) { Toast(it.visuals.message) } },
         containerColor = p.bg,
@@ -360,17 +358,14 @@ private fun linked(text: String, end: String): AnnotatedString = buildAnnotatedS
  * sends when there is text and records a voice message when there is not.
  */
 @Composable
-private fun Composer(chat: Chat, plan: ServerMessage.Plan?, problem: (String) -> Unit) {
+private fun Composer(chat: Chat, problem: (String) -> Unit) {
     val p = LocalPalette.current
     var draft by rememberSaveable { mutableStateOf("") }
     var drawer by rememberSaveable { mutableStateOf(false) }
     val attacher = rememberAttacher(chat, problem)
     // The conversation fades out behind the field, instead of showing cut below it.
     val fade = remember(p) { Brush.verticalGradient(0f to p.bg.copy(alpha = 0f), 0.6f to p.bg) }
-    Column(
-        Modifier.fillMaxWidth().background(fade).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    Box(Modifier.fillMaxWidth().background(fade).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)) {
         val shape = RoundedCornerShape(28.dp)
         AnimatedContent(
             attacher.recordingSince,
@@ -423,7 +418,6 @@ private fun Composer(chat: Chat, plan: ServerMessage.Plan?, problem: (String) ->
                 }
             }
         }
-        plan?.let { UsageBars(it, Modifier.padding(horizontal = 18.dp)) }
     }
     if (drawer) AttachDrawer(onClose = { drawer = false }, onPick = attacher.pick)
 }
@@ -464,40 +458,6 @@ private fun Dots() {
             )
             // Read while drawing, not composing: the dots run for as long as the bot thinks.
             Box(Modifier.size(5.dp).graphicsLayer { this.alpha = alpha.value }.clip(CircleShape).background(LocalPalette.current.icon))
-        }
-    }
-}
-
-/** The subscription's 5-hour window on top and the 7-day one below; a window already reset is in the stale gray. */
-@Composable
-private fun UsageBars(plan: ServerMessage.Plan, modifier: Modifier) {
-    val p = LocalPalette.current
-    val now = Instant.now()
-    val windows = plan.windows.sortedBy { it.minutes }
-    val description = windows.joinToString("; ") { w ->
-        val name = if (w.minutes <= 300) "5 horas" else "7 dias"
-        "$name: ${w.percent.toInt()}% usado, renova às ${local(w.resetAt).format(HOUR)}"
-    }
-    Column(
-        modifier.semantics { contentDescription = "Uso da assinatura. $description" },
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-    ) {
-        for (w in windows) {
-            val stale = Instant.parse(w.resetAt).isBefore(now)
-            val fill = when {
-                stale -> p.stale
-                w.minutes <= 300 -> p.fiveHours
-                else -> p.sevenDays
-            }
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(1.dp)).background(p.track)) {
-                Box(
-                    Modifier
-                        .fillMaxWidth((w.percent / 100).toFloat().coerceIn(0f, 1f))
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(fill),
-                )
-            }
         }
     }
 }

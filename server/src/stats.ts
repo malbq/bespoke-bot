@@ -1,7 +1,7 @@
 // The text of `bot stats`: what the obs_ tables say about the last days.
 import type { Db } from "./db.ts";
 import { INSTRUCTIONS_CHARS, Instructions } from "./instructions.ts";
-import { lastLimits, type PushOutcome } from "./obs.ts";
+import type { PushOutcome } from "./obs.ts";
 import { formatTime } from "./time.ts";
 
 const int = (n: number) => Math.round(n).toLocaleString("pt-BR");
@@ -167,16 +167,6 @@ export async function stats(db: Db, days: number, now = Date.now()): Promise<str
 	// In the prompt of every request, so worth watching as it grows.
 	const instructions = await new Instructions(db).current();
 	section("Instruções do grupo, no prompt", `  ${int(instructions?.text.length ?? 0)} de ${int(INSTRUCTIONS_CHARS)} caracteres`);
-
-	const limits = await lastLimits(db);
-	if (limits !== undefined) {
-		const window = (p: number, minutes: number, reset: number) =>
-			`${minutes >= 1440 ? `${minutes / 1440} dias` : `${minutes / 60} h`}: ${now >= reset ? "renovada desde a última medida" : `${p}% (renova ${formatTime(reset)})`}`;
-		section(
-			`Uso da assinatura${limits.plan ? ` (${limits.plan})` : ""}, medido em ${formatTime(limits.ts)}`,
-			`  janela de ${window(limits.short_percent, limits.short_minutes, limits.short_reset_at)}\n  janela de ${window(limits.long_percent, limits.long_minutes, limits.long_reset_at)}`,
-		);
-	}
 
 	const events = await db.all<{ ts: number; kind: string; detail: string }>(
 		"SELECT ts, kind, detail FROM obs_events WHERE ts >= ? AND kind IN ('start', 'backup', 'error') ORDER BY id DESC",

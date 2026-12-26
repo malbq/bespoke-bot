@@ -135,17 +135,6 @@ CREATE TABLE IF NOT EXISTS obs_events (
 	kind TEXT NOT NULL,
 	detail TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS obs_limits (
-	id INTEGER PRIMARY KEY,
-	ts INTEGER NOT NULL,
-	plan TEXT,
-	short_percent REAL NOT NULL,
-	short_minutes INTEGER NOT NULL,
-	short_reset_at INTEGER NOT NULL,
-	long_percent REAL NOT NULL,
-	long_minutes INTEGER NOT NULL,
-	long_reset_at INTEGER NOT NULL
-);
 `;
 
 export async function openDb(path: string): Promise<Db> {

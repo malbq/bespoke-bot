@@ -6,7 +6,6 @@
 //   { "cmd": "pair" }                       → { "code": "1234-5678", "link": "bot://pair?…" }   for someone new
 //   { "cmd": "pair", "person": 1 }          → the same, for another device of person 1
 //   { "cmd": "reply", "texts": ["Oi."] }    → { "ok": true }   the bot's next answers
-//   { "cmd": "plan", "limits": {…} }        → { "ok": true }   the subscription's usage (PlanLimits), sent as `plan`
 // With the path of a Firebase service account's key as its argument, the pushes really go out, to a phone.
 // The link points at ws://127.0.0.1:<port>; on a phone, `adb reverse tcp:<port> tcp:<port>` brings it there.
 import { mkdtemp, rm } from "node:fs/promises";
@@ -69,9 +68,6 @@ for await (const line of input) {
 		out({ code, link: pairingLink(`ws://127.0.0.1:${gateway.port}`, key.publicKey, code) });
 	} else if (command.cmd === "reply") {
 		faux.setResponses(command.texts.map((text: string) => fauxAssistantMessage(text)));
-		out({ ok: true });
-	} else if (command.cmd === "plan") {
-		await core.obs.limits(command.limits);
 		out({ ok: true });
 	} else out({ error: `unknown command ${command.cmd}` });
 }

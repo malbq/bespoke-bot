@@ -94,7 +94,6 @@ export class Gateway {
 			core.onMessage((message) => this.#deliver(message)),
 			core.onAnswering((on) => this.#broadcast({ type: "answering", on })),
 			core.instructions.onChange((instructions) => this.#broadcast(wireInstructions(instructions))),
-			core.obs.onLimits(() => void this.#sendPlan(this.#sessions)),
 		];
 		this.#heartbeat = setInterval(() => void this.#tick(), this.#limits.heartbeatMs);
 		this.#heartbeat.unref();
@@ -214,7 +213,6 @@ export class Gateway {
 		this.#send(session, { type: "answering", on: core.answering });
 		const instructions = await core.instructions.current();
 		if (instructions !== undefined) this.#send(session, wireInstructions(instructions));
-		await this.#sendPlan([session]);
 	}
 
 	#send(session: Session, value: ServerMessage) {
@@ -392,20 +390,6 @@ export class Gateway {
 			for (const session of sessions) this.#send(session, { type: "people", people });
 		} catch (error) {
 			this.#report("gateway: people", error);
-		}
-	}
-
-	async #sendPlan(sessions: Iterable<Session>) {
-		try {
-			const l = await this.#options.core.obs.lastLimits();
-			if (l === undefined) return;
-			const windows = [
-				{ minutes: l.short_minutes, percent: l.short_percent, resetAt: iso(l.short_reset_at) },
-				{ minutes: l.long_minutes, percent: l.long_percent, resetAt: iso(l.long_reset_at) },
-			];
-			for (const session of sessions) this.#send(session, { type: "plan", at: iso(l.ts), name: l.plan, windows });
-		} catch (error) {
-			this.#report("gateway: plan", error);
 		}
 	}
 

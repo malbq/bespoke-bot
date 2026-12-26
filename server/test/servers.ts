@@ -182,16 +182,7 @@ export async function internet(t: TestContext) {
 						? { type: "message", id, role: "assistant", status: "completed", content: [{ type: "output_text", text: said }] }
 						: { type: "function_call", id, call_id: `c${id}`, name: said.tool, arguments: JSON.stringify(said.args) };
 				const usage = { input_tokens: 1000, output_tokens: 10, total_tokens: 1010, input_tokens_details: { cached_tokens: 900 } };
-				res.writeHead(200, {
-					"content-type": "text/event-stream",
-					"x-codex-plan-type": "plus",
-					"x-codex-primary-used-percent": "42",
-					"x-codex-primary-window-minutes": "300",
-					"x-codex-primary-reset-at": String(Math.ceil(Date.now() / 1000) + 3600),
-					"x-codex-secondary-used-percent": "7",
-					"x-codex-secondary-window-minutes": "10080",
-					"x-codex-secondary-reset-at": String(Math.ceil(Date.now() / 1000) + 86_400),
-				});
+				res.writeHead(200, { "content-type": "text/event-stream" });
 				for (const event of [
 					{ type: "response.output_item.done", output_index: 0, item },
 					{ type: "response.completed", response: { id: `r${id}`, status: "completed", usage } },

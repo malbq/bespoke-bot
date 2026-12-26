@@ -41,7 +41,6 @@ class MainActivity : ComponentActivity() {
             BotTheme {
                 val chat by app.chat.collectAsState()
                 val entry by app.entry.collectAsState()
-                val showUsage by app.showUsage.collectAsState()
                 var config by rememberSaveable { mutableStateOf(false) }
                 when (val current = chat) {
                     null -> EntryScreen(entry, app::pair)
@@ -56,7 +55,7 @@ class MainActivity : ComponentActivity() {
                         val focus = LocalFocusManager.current
                         // The chat stays as it was under the settings: the draft, the place in it, and no time to draw it again.
                         Box(if (config) Modifier.clearAndSetSemantics {} else Modifier) {
-                            ChatScreen(current, showUsage) {
+                            ChatScreen(current) {
                                 focus.clearFocus()
                                 config = true
                             }
@@ -67,7 +66,7 @@ class MainActivity : ComponentActivity() {
                             Modifier.pointerInput(Unit) {},
                             enter = slideInHorizontally(tween(300, easing = EASE_SHEET)) { it },
                             exit = slideOutHorizontally(tween(250, easing = EASE_SHEET)) { it },
-                        ) { ConfigScreen(current, showUsage, app::showUsage) { config = false } }
+                        ) { ConfigScreen(current) { config = false } }
                     }
                 }
             }

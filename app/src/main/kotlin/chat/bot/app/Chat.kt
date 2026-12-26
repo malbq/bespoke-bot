@@ -30,11 +30,6 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
     private val _answering = MutableStateFlow(false)
     val answering: StateFlow<Boolean> = _answering.asStateFlow()
 
-    private val _plan = MutableStateFlow<ServerMessage.Plan?>(null)
-
-    /** The subscription's usage windows, as the VM last sent them. */
-    val plan: StateFlow<ServerMessage.Plan?> = _plan.asStateFlow()
-
     private val _instructions = MutableStateFlow<ServerMessage.Instructions?>(null)
 
     /** The group's instructions to the bot, as the VM last sent them; null until it does, or if nobody wrote any. */
@@ -94,7 +89,6 @@ class Chat(val store: ChatStore, val connection: Connection, private val scope: 
             connection.events.collect { event ->
                 when (event) {
                     is ServerMessage.Answering -> _answering.value = event.on
-                    is ServerMessage.Plan -> _plan.value = event
                     is ServerMessage.Instructions -> {
                         _instructions.value = event
                         val mine = editing.value

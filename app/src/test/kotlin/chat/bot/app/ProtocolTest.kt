@@ -49,11 +49,6 @@ class ProtocolTest {
             """{"type":"msg","seq":7,"id":"bot:x","author":"bot","text":"olá","ts":"2026-12-20T01:30:15.123Z","extra":1}""",
         )
         assertEquals(ServerMessage.Msg(7, "bot:x", "bot", "olá", "2026-12-20T01:30:15.123Z"), msg)
-        val plan = protocolJson.decodeFromString(
-            ServerMessage.serializer(),
-            """{"type":"plan","at":"2026-12-20T01:30:15.123Z","name":null,"windows":[{"minutes":300,"percent":12,"resetAt":"2026-12-20T05:00:00.000Z"}]}""",
-        )
-        assertEquals(12.0, (plan as ServerMessage.Plan).windows.single().percent, 0.0)
     }
 
     /** The connection skips these: a newer VM may send them. */

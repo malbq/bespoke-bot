@@ -136,13 +136,12 @@ comportou: custo, tempo, tokens e ferramentas usadas. Sem 👍/👎 nas resposta
 | `obs_tools` | uso de ferramenta, com a duração | hooks `beforeTool` e `afterTool` |
 | `obs_answers` | mensagem de pessoa: espera e desfecho | o fim da entrega em `core.ts` |
 | `obs_events` | partida (com modelos e limites em uso), lembrete (com atraso) e erro | `core.ts`, `main.ts` |
-| `obs_limits` | mudança no uso da assinatura | cabeçalhos `x-codex-*` |
 
 - O `input` do pi-ai não inclui o cache. O prompt inteiro é `input + cache_read + cache_write`.
-- O custo é o equivalente pela tabela da API. A assinatura não cobra por token; o limite real é o `obs_limits`.
+- O custo é o equivalente pela tabela da API. A assinatura não cobra por token, e o
+  quanto dela já foi gasto o login não informa (skill `architecture`).
 - `fallbacks` em `obs_compactions` são textos cortados porque o compactor falhou: memória pior, que não se refaz.
 - Para comparar modelos ou limites, mude `bot.env` e compare os períodos: cada partida grava a configuração.
-- `core.obs.onLimits` e `lastLimits` alimentam a mensagem `plan` do gateway.
 
 ## Notas da API do pi-durable 1.10.0
 

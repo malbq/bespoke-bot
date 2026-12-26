@@ -37,15 +37,6 @@ class BotApp : Application() {
     val entry: StateFlow<Entry> = _entry.asStateFlow()
 
     private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
-    private val _showUsage by lazy { MutableStateFlow(settings.getBoolean("show_usage", true)) }
-
-    /** Whether the chat shows the usage bars under the field; a choice of this phone only. */
-    val showUsage: StateFlow<Boolean> get() = _showUsage
-
-    fun showUsage(on: Boolean) {
-        _showUsage.value = on
-        settings.edit { putBoolean("show_usage", on) }
-    }
 
     /** Where Firebase reaches this app. It says so when it can, often with the app closed: kept for the next connection. */
     private val pushAddress by lazy { MutableStateFlow(settings.getString("push_address", null)) }

@@ -44,7 +44,6 @@ describe("an installation", { concurrency: true }, () => {
 		const stats = await bot("stats");
 		assert.match(stats, /1 de 2; espera/);
 		assert.match(stats, /gpt-6\.3-astra \(medium\) · respostas +2 +1 +1\.000 +90% +10 /);
-		assert.match(stats, /Uso da assinatura \(plus\).*\n.*5 h: 42% .*\n.*7 dias: 7% /);
 		assert.match(stats, /Erros: 1\n/);
 
 		assert.equal(await bot("logout"), "Login apagado.\n");

@@ -538,26 +538,6 @@ describe("the group", () => {
 		assert.deepEqual(g.errors.take(), ["instructions: error fora do ar"]);
 		assert.deepEqual(await current(await g.connect(bia.device)), [2, "Seja breve e use emojis.", "bot"]);
 	});
-
-	it("sees how much of the plan is used, on connect and when it changes", async (t) => {
-		const g = await gate(t);
-		const { client, device } = await g.member("Ana");
-		const limits = {
-			...{ plan: "plus", shortPercent: 3, shortMinutes: 300, shortResetAt: 1_200_000 },
-			...{ longPercent: 9, longMinutes: 10_080, longResetAt: 9_000_000 },
-		};
-		const windows = [
-			{ minutes: 300, percent: 3, resetAt: "1970-01-01T00:20:00.000Z" },
-			{ minutes: 10_080, percent: 9, resetAt: "1970-01-01T02:30:00.000Z" },
-		];
-		await g.core.obs.limits(limits);
-		const live = await client.next({ type: "plan" });
-		assert.deepEqual([live.name, live.windows], ["plus", windows]);
-		// Almost the same reset is not news.
-		await g.core.obs.limits({ ...limits, shortResetAt: 1_201_000 });
-		assert.deepEqual(await client.rest(), []);
-		assert.deepEqual((await (await g.connect(device)).next({ type: "plan" })).windows, windows);
-	});
 });
 
 describe("files", () => {

@@ -14,8 +14,7 @@ const config = loadConfig();
 const log = (message: string, error?: unknown) => console.error(message, error ?? "");
 
 const key = loadKey(config.keyPath, true);
-let core: Core | undefined;
-const models = subscriptionModels(config.credentialsPath, (limits) => void core?.obs.limits(limits));
+const models = subscriptionModels(config.credentialsPath);
 for (const ref of [config.model, config.compactorModel]) {
 	if (models.getModel(ref.provider, ref.modelId) === undefined) throw new Error(`unknown model ${ref.provider}/${ref.modelId}`);
 }
@@ -25,7 +24,7 @@ if ((await models.getAuth(PROVIDER).catch(() => undefined)) === undefined) {
 
 const db = await openDb(config.dbPath);
 const chatlog = new ChatLog(db);
-core = await Core.open({
+const core = await Core.open({
 	db,
 	chatlog,
 	models,
@@ -40,7 +39,7 @@ core = await Core.open({
 });
 const report = (message: string, error?: unknown) => {
 	log(message, error);
-	void core?.obs.event("error", `${message} ${error instanceof Error ? error.message : (error ?? "")}`.trim());
+	void core.obs.event("error", `${message} ${error instanceof Error ? error.message : (error ?? "")}`.trim());
 };
 const push = loadPush(config.fcmPath, { key, chatlog, obs: core.obs, report });
 if (push === undefined) log(`no ${config.fcmPath}: no notifications`);
