@@ -41,7 +41,10 @@ class PushService : FirebaseMessagingService() {
         }
         // The VM pushes what the app did not confirm in time; it may have arrived meanwhile.
         val chat = app.chat.value ?: return
-        if (runBlocking { chat.store.lastSeq() } < notice.seq) notify(this, notice, message.sentTime)
+        if (runBlocking { chat.store.lastSeq() } >= notice.seq) return
+        // The notice has only the author's name; no person can have the bot's.
+        val fromBot = notice.author == chat.people.value.nameOf("bot")
+        notify(this, if (fromBot) notice.copy(text = plain(notice.text)) else notice, message.sentTime)
     }
 }
 

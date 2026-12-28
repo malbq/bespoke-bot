@@ -12,6 +12,10 @@ falta no app está no começo da skill `android-app`.
 3. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se
    o `AGENTS.md` e as skills melhoram o resultado de um agente de código (o que não melhora, sai). Gasta a assinatura:
    definir o tamanho antes.
+4. **Anexo corrompido depois de uma queda.** `Attachments.upload` confere quanto já tem do arquivo e só depois acrescenta a
+   parte no fim. Se a conexão antiga ainda tem partes na fila quando a nova começa, as duas gravam a mesma parte, e o arquivo
+   sai do tamanho certo com o conteúdo errado. Visto em 2026-12-28 no `aFileGoesOnAfterADrop` do app, com a VM carregada, e
+   repetido com duas chamadas ao mesmo tempo. Gravar na posição da parte, em vez de no fim, deve bastar.
 
 ## Sem decisão
 

@@ -138,7 +138,15 @@ Decisões de escopo:
   Em 2026-12-25, com 5.000 mensagens: montar a lista a cada mensagem nova, uns 4 ms; ler o histórico ao abrir, uns 80 ms
   de uma abertura de 400 a 700 ms. Por isso o histórico não é paginado nem lido fora da tela, e o app não tem baseline
   profile próprio (sem ganho mensurável).
-- Links abrem ao tocar e o texto se copia com toque longo. Markdown aparece como veio.
+- Links abrem ao tocar e o texto se copia com toque longo.
+- As mensagens do bot são Markdown (`Markdown.kt`, 2026-12-28): `commonmark-java` interpreta e nós desenhamos em Compose, na hora,
+  para a altura da mensagem já nascer certa. Uma biblioteca que também desenha ficou de fora: mais peso, e o visual seria o
+  dela. O que as pessoas escrevem aparece como veio. A notificação e o leitor de tela recebem o texto sem as marcas (`plain`).
+  - Uma quebra de linha vale como quebra, ao contrário do Markdown. Quatro espaços no começo não viram código, e HTML é texto.
+  - Só `http`, `https`, `mailto` e `tel` viram link; outro destino aparece escrito ao lado. Imagem de fora vira link e nunca é
+    carregada: o endereço pode avisar quem a mandou de que alguém leu.
+  - Bloco de código quebra a linha, porque quase sempre é uma mensagem para copiar. Na tabela, as colunas largas quebram a
+    linha primeiro; só se ainda não couber ela rola para o lado.
 - Leitor de tela: cada mensagem é lida inteira (quem, hora, texto), e a que chega é anunciada.
 - Leitura do QR Code pelo leitor do Google Play Services (`play-services-code-scanner`): a tela da câmera é dele, e o
   app não pede permissão de câmera nem guarda imagem. O Play Services já é exigido pelo FCM. O módulo baixa junto com

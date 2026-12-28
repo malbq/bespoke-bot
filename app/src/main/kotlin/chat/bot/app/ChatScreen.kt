@@ -70,15 +70,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -220,7 +215,8 @@ private fun spoken(item: ChatItem): String {
             else -> "arquivo ${it.name}"
         }
     }
-    return (files + item.text).filter { it.isNotEmpty() }.joinToString(", ")
+    val text = if (item.author == "bot") plain(item.text) else item.text
+    return (files + text).filter { it.isNotEmpty() }.joinToString(", ")
 }
 
 /** Says each new message from someone else to a screen reader: one that enters a list is not announced by itself. */
@@ -276,7 +272,8 @@ private fun Message(line: Line.Message, chat: Chat, mine: Boolean, name: String,
         value = sending
     }
     val problem = item.error?.let { ERRORS[it] ?: "Não enviada ($it)." }
-    val said = listOfNotNull(if (mine) "Você" else name, time, spoken(item), "enviando".takeIf { slow }, problem)
+    val holds = remember(item) { spoken(item) }
+    val said = listOfNotNull(if (mine) "Você" else name, time, holds, "enviando".takeIf { slow }, problem)
     Column(
         modifier
             .fillMaxWidth()
@@ -339,18 +336,16 @@ private fun Content(item: ChatItem, chat: Chat, muted: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (file in item.files) Attachment(file, chat, ink, muted)
         if (item.text.isNotEmpty() || item.cut) {
-            val text = remember(item.text, item.cut) { linked(item.text, if (item.cut) "…" else "") }
-            val besideFiles = if (item.files.isEmpty() || item.author == "bot") Modifier else Modifier.padding(start = 8.dp, end = 8.dp, bottom = 3.dp)
-            SelectionContainer(besideFiles) { Text(text, color = ink, fontSize = 16.sp, lineHeight = 22.sp) }
+            val text = if (item.cut) "${item.text}…" else item.text
+            if (item.author == "bot") {
+                SelectionContainer { Markdown(text) }
+            } else {
+                val besideFiles = if (item.files.isEmpty()) Modifier else Modifier.padding(start = 8.dp, end = 8.dp, bottom = 3.dp)
+                val linked = remember(text) { buildAnnotatedString { appendLinked(text) } }
+                SelectionContainer(besideFiles) { Text(linked, color = ink, fontSize = 16.sp, lineHeight = 22.sp) }
+            }
         }
     }
-}
-
-private fun linked(text: String, end: String): AnnotatedString = buildAnnotatedString {
-    append(text)
-    append(end)
-    val style = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
-    for (range in links(text)) addLink(LinkAnnotation.Url(text.substring(range), style), range.first, range.last + 1)
 }
 
 /**
