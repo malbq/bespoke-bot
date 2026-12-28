@@ -7,6 +7,9 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+// The app's version, as major.minor.patch. deploy/app.sh sends each one once.
+val appVersion = "0.2.0"
+
 android {
     namespace = "chat.bot.app"
     compileSdk {
@@ -18,9 +21,12 @@ android {
         applicationId = "dev.malbq.bot"
         minSdk = 29
         targetSdk = 37
-        // Google Play takes each number once; the deploy gives the count of commits.
-        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
-        versionName = "0.1"
+        versionName = appVersion
+        // Google Play wants a whole number that only grows: 1.2.3 is 1002003.
+        versionCode = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) ->
+            require(minor < 1000 && patch < 1000) { "version $appVersion does not fit in versionCode" }
+            major * 1_000_000 + minor * 1_000 + patch
+        }
     }
 
     // The key that proves to Google Play who sends the app; Google signs what people install. It is in this machine's

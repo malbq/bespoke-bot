@@ -152,6 +152,16 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 - Restaurar, com o serviço parado: `age -d -i chave.txt data | tar -xz`; ponha `bot.sqlite`, `noise.key` e
   `chat-files` em `/var/lib/bot`, do `botd`, com 0600 (`chat-files`: 0750 nas pastas e 0640 nos arquivos).
 
+## Máquina nova
+
+- O que o envio do app usa e não está no git (chave de envio e senha, `play.json`, `google-services.json`, `AGENTS.local.md`,
+  `.private-terms`) vai para `.bespoke-bot/data2` no Dropbox, cifrado para a mesma chave do backup. Quem faz é o
+  `deploy/secrets.sh save`, chamado por `deploy.sh` e `app.sh`. É um arquivo só, sobrescrito.
+- Para voltar a publicar o app: usuário `dev`, uma chave SSH nova no GitHub, `git clone` em `~/bot`, o `data2` baixado do
+  site do Dropbox e `deploy/setup.sh <data2>`. Ele instala os programas e o Android SDK, prepara o projeto e pede a chave do
+  backup. Depois, `deploy/app.sh --validate`.
+- Isso não traz a produção: banco e chave Noise vêm do backup, acima; `/etc/bot`, `fcm.json` e os logins se refazem.
+
 ## Endereço público (Cloudflare Tunnel)
 
 - Serviço `bot-tunnel` (`deploy/bot-tunnel.service`, instalado pelo deploy quando existe o token). Túnel `bot`,

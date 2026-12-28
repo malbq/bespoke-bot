@@ -173,11 +173,15 @@ produção numa conta pessoal criada depois de 13/11/2023. É o único jeito de 
 sozinha.
 
 - O Google guarda a chave que assina o app. Aqui fica só a de envio, em `~/.android/bot-upload.keystore`, com a senha em
-  `~/.gradle/gradle.properties` (0600). Perdida, pede-se outra no Play Console; por isso não precisa de backup.
+  `~/.gradle/gradle.properties` (0600). O `deploy/secrets.sh` guarda uma cópia cifrada (skill `vm-ops`, "Máquina nova");
+  perdida mesmo assim, pede-se outra no Play Console.
 - O primeiro pacote (AAB, `bundleRelease`) sobe pela mão do dono no Play Console: a API só aceita um app que já tem um.
 - Os seguintes vão com `deploy/app.sh`, só quando o app muda: confere, compila e envia pela API (`server/scripts/play.ts`), e a
-  Play Store atualiza os celulares. A versão é o número de commits. `deploy/app.sh --validate` só pergunta ao Google se
+  Play Store atualiza os celulares. `deploy/app.sh --validate` só pergunta ao Google se
   ele aceitaria. A chave é de uma conta de serviço só para isso, em `~/.config/bot/play.json` (0600), fora da produção.
+- Versão em semver, escolhida por quem muda o app: `appVersion`, em `app/build.gradle.kts`. Aumente-a no commit que vai
+  ser enviado: o último número para correção, o do meio para novidade, o primeiro para uma mudança grande. O número inteiro que
+  o Google exige sai dela, e cada envio deixa a tag `app-v<versão>`.
 
 ## Conexão
 
