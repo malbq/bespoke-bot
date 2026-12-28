@@ -7,7 +7,7 @@ import java.time.ZoneId
 
 // What the chat shows, worked out from its messages: days, groups of messages, and the links inside a text.
 
-/** Messages of one author this close to the first of them share one name and one time. */
+/** Messages of one person this close to the first of them share one name and one time; each of the bot's has its own. */
 private val GROUP: Duration = Duration.ofMinutes(3)
 
 internal sealed interface Line {
@@ -35,7 +35,7 @@ internal fun rows(items: List<ChatItem>, today: LocalDate, zone: ZoneId): List<L
     val starts = items.indices.map { i ->
         val head = items[start]
         val item = items[i]
-        val joins = item.author == head.author && days[i] == days[start] && Duration.between(head.moment, item.moment).abs() <= GROUP
+        val joins = item.author == head.author && item.author != "bot" && days[i] == days[start] && Duration.between(head.moment, item.moment).abs() <= GROUP
         if (i == 0 || !joins) start = i
         start == i
     }

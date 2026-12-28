@@ -1,17 +1,19 @@
 package chat.bot.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -156,12 +158,15 @@ private fun Blocks(nodes: List<Node>, modifier: Modifier = Modifier) {
     }
 }
 
-/** A title and the line that opens a list stay close to what they introduce. */
+/**
+ * A title and the line that opens a list stay close to what they introduce. All well under the space between two messages
+ * ([GROUP_GAP]), or a long answer would seem to be several.
+ */
 private fun gap(before: Node?, node: Node): Dp = when {
     before == null -> 0.dp
     before is Heading || (before is Paragraph && node is ListBlock) -> 4.dp
-    node is Heading -> 18.dp
-    else -> 12.dp
+    node is Heading -> 16.dp
+    else -> 10.dp
 }
 
 @Composable
@@ -182,10 +187,11 @@ private fun Block(node: Node, modifier: Modifier) {
                 Item(item.children(), marker(node, i), Modifier.padding(top = if (i == 0) 0.dp else if (node.isTight) 4.dp else 10.dp))
             }
         }
-        // Lines wrap: what comes in one is more often a message to copy than code.
+        // Lines wrap: what comes in one is more often a message to copy than code. An outline, for a filled box is a person
+        // speaking.
         is FencedCodeBlock -> Prose(
             AnnotatedString(node.literal.trimEnd()),
-            modifier.fillMaxWidth().background(p.chip, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
             TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp),
         )
         is BlockQuote -> Blocks(
@@ -193,7 +199,8 @@ private fun Block(node: Node, modifier: Modifier) {
             modifier.drawBehind { drawRect(p.fieldEdge, size = Size(3.dp.toPx(), size.height)) }.padding(start = 13.dp),
         )
         is TableBlock -> Table(rows(node), modifier)
-        is ThematicBreak -> Box(modifier.fillMaxWidth().height(1.dp).background(p.fieldEdge))
+        // Short: a line across the screen is where another message begins.
+        is ThematicBreak -> Box(modifier.fillMaxWidth().padding(vertical = 4.dp), Alignment.Center) { Box(Modifier.size(48.dp, 1.dp).background(p.fieldEdge)) }
         else -> Blocks(node.children(), modifier)
     }
 }
@@ -243,7 +250,7 @@ private fun Table(rows: List<List<TableCell>>, modifier: Modifier) {
                         TableCell.Alignment.CENTER -> TextAlign.Center
                         else -> TextAlign.Start
                     }
-                    val line = if (i == 0) Modifier else Modifier.drawBehind { drawLine(p.fieldEdge, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                    val line = if (i == 0) Modifier else Modifier.drawBehind { drawLine(p.line, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
                     Prose(
                         words(cell, p.chip),
                         line.padding(start = if (column == 0) 0.dp else 14.dp, top = 6.dp, bottom = 6.dp),

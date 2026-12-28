@@ -19,7 +19,7 @@ class RowsTest {
     @Test
     fun messagesOfOneAuthorCloseInTimeShareAName() {
         assertEquals(
-            listOf("day", "a[", "b", "c]", "d[]", "e[]"),
+            listOf("day", "a[", "b", "c]", "d[]", "e[]", "f[]"),
             shown(
                 item("a", "ana", "2026-12-23T12:00:00Z"),
                 item("b", "ana", "2026-12-23T12:01:00Z"),
@@ -27,6 +27,8 @@ class RowsTest {
                 // Near the one before, but far from the time the group shows.
                 item("d", "ana", "2026-12-23T12:04:00Z"),
                 item("e", "bot", "2026-12-23T12:04:10Z"),
+                // The bot has no bubbles: without a name of its own, this one would be the end of the one above.
+                item("f", "bot", "2026-12-23T12:04:20Z"),
             ),
         )
     }

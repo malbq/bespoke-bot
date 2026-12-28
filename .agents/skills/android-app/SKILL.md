@@ -33,6 +33,8 @@ os mesmos dos dois lados. Ele é feito na VM do bot, sem emulador: a tela se con
   `adb connect <ip:porta>` (a porta muda quando a opção é religada). É o celular pessoal do dono: mexa só no app de
   desenvolvimento e não abra outras telas (o `phone-guard`, skill `vm-ops`, recusa o que consegue ver no comando). Uma captura pega também as notificações que chegam: para saber o que está na tela, prefira o
   `uiautomator dump`; capture só para ver o visual, com o "Não perturbe" ligado pelo dono, e apague a imagem depois. O `adb` só atende o usuário `dev` (skill `vm-ops`).
+- Sem o celular à mão, dá para ver a tela na VM: numa cópia de `app/` fora do projeto, um teste com Robolectric
+  (`GraphicsMode.NATIVE`) monta o `ChatScreen` e grava um PNG em uns 12 s, nos dois temas. Não desenha sombras nem mede desempenho.
 - Conversar com um gateway de teste: rode `node app/testserver/server.ts` (imprime porta e chave), traga a porta para o
   celular com `adb reverse tcp:<porta> tcp:<porta>` e mande no stdin `{"cmd":"pair"}`, que dá o link do QR Code (os outros
   comandos estão no começo do arquivo). Pareie com
@@ -115,7 +117,11 @@ Decisões de escopo:
   nativo do Android não deixa escolher o lugar e cobriria o campo.
 - Pessoa fala em balão, a própria à direita; o bot, em texto corrido na largura toda, sem balão. É a forma que diz quem é o
   bot, e a resposta longa ganha espaço. Sem foto nem inicial ao lado: a coluna tiraria largura do texto.
-- Mensagens da mesma pessoa em até 3 minutos dividem um nome e uma hora (`Rows.kt`). Texto de 16 sp; toque de 48 dp.
+- Entre uma mensagem e outra, a divisão é a linha com o nome e a hora, que vai até a borda da tela, e um espaço maior que
+  qualquer um de dentro de uma mensagem (`GROUP_GAP`). O dono viu o contrário em 2026-12-28: com o texto do bot formatado, o nome
+  parecia mais um título, e o bloco de código, um balão. Por isso, dentro de uma mensagem, nada tem fundo de balão nem uma linha
+  forte de ponta a ponta: código tem contorno, a tabela usa a linha fraca (`line`), e o `---` é um traço curto no meio.
+- Mensagens da mesma pessoa em até 3 minutos dividem um nome e uma hora (`Rows.kt`); cada uma do bot tem os seus. Texto de 16 sp; toque de 48 dp.
 - Lendo mais acima, a tela não se mexe: um botão conta o que chegou e volta ao fim. Uma resposta maior que a tela abre no
   começo dela. "respondendo" aparece onde a resposta vai entrar, num lugar reservado, para nada pular.
 - A conexão só aparece quando falta: "Sem conexão" depois de 3 s sem conseguir, e fica até voltar. Tentativa não aparece,

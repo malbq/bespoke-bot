@@ -31,6 +31,8 @@ class Palette(
     val mineMuted: Color,
     val other: Brush,
     val chip: Color,
+    /** Thin lines inside a message, quieter than the one that begins it: around code, between the rows of a table. */
+    val line: Color,
     val warnInk: Color,
     val errInk: Color,
     val shadow: Color,
@@ -43,7 +45,7 @@ val Light = Palette(
     field = Color(0xFFFFFFFF), fieldEdge = Color(0xFF898375), raised = Color(0xFFFFFFFF), bar = v(0xFFF8F5EE, 0xFFF2EEE5),
     icon = Color(0xFF554F44), go = v(0xFF756C58, 0xFF635B49), onGo = Color(0xFFFFFFFF),
     mine = v(0xFFEAE2CE, 0xFFE2DAC2), mineMuted = Color(0xFF555555), other = v(0xFFF5F1E9, 0xFFF0EBE1),
-    chip = Color(0x21554F44), warnInk = Color(0xFF6B4500), errInk = Color(0xFF8C1D18), shadow = Color(0x55635B49),
+    chip = Color(0x21554F44), line = Color(0x40554F44), warnInk = Color(0xFF6B4500), errInk = Color(0xFF8C1D18), shadow = Color(0x55635B49),
 )
 
 val Dark = Palette(
@@ -51,7 +53,7 @@ val Dark = Palette(
     field = Color(0xFF141210), fieldEdge = Color(0xFF847D71), raised = Color(0xFF292622), bar = v(0xFF2D2A26, 0xFF26231F),
     icon = Color(0xFFD0CABD), go = v(0xFF807560, 0xFF796E5A), onGo = Color(0xFFFFFFFF),
     mine = v(0xFF4E483D, 0xFF464036), mineMuted = Color(0xFFC6C6C6), other = v(0xFF302D29, 0xFF2C2925),
-    chip = Color(0x21D0CABD), warnInk = Color(0xFFF4D490), errInk = Color(0xFFF3B6AE), shadow = Color(0x99000000),
+    chip = Color(0x21D0CABD), line = Color(0x40D0CABD), warnInk = Color(0xFFF4D490), errInk = Color(0xFFF3B6AE), shadow = Color(0x99000000),
 )
 
 val LocalPalette = staticCompositionLocalOf { Light }

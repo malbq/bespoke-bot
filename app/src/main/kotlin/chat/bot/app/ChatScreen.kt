@@ -88,6 +88,9 @@ import kotlinx.coroutines.launch
 /** The key of the row under the newest message, where the bot shows it is at work. */
 private const val ANSWERING = "answering"
 
+/** Above a name or a day: more than any space inside a message, however long and formatted. */
+internal val GROUP_GAP = 26.dp
+
 /** A message usually gets there faster than this: only a slower one says it is still going. */
 private const val SENDING_MS = 1_000L
 
@@ -249,7 +252,7 @@ private fun EndButton(unread: Int, onClick: () -> Unit) {
 @Composable
 private fun DayChip(label: String, modifier: Modifier) {
     val p = LocalPalette.current
-    Box(modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().padding(top = GROUP_GAP), contentAlignment = Alignment.Center) {
         Text(
             label,
             Modifier.clip(RoundedCornerShape(9.dp)).background(p.chip).padding(horizontal = 10.dp, vertical = 2.dp).semantics { heading() },
@@ -277,8 +280,7 @@ private fun Message(line: Line.Message, chat: Chat, mine: Boolean, name: String,
     Column(
         modifier
             .fillMaxWidth()
-            // Without a bubble around them, the bot's messages need the space to tell one from the next.
-            .padding(top = if (line.first) 14.dp else if (item.author == "bot") 10.dp else 2.dp)
+            .padding(top = if (line.first) GROUP_GAP else 2.dp)
             .semantics(mergeDescendants = true) { contentDescription = said.joinToString(", ") },
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
@@ -313,20 +315,25 @@ private fun Message(line: Line.Message, chat: Chat, mine: Boolean, name: String,
 
 private fun age(item: ChatItem) = Duration.between(item.moment.toInstant(), Instant.now()).toMillis()
 
-/** Who speaks, and beside it when, or what they are doing. */
+/**
+ * Who speaks, and beside it when, or what they are doing. A line runs from there to the edge: a bold name alone would
+ * pass for a title of the answer above.
+ */
 @Composable
 private fun Header(name: String, beside: @Composable () -> Unit) {
-    Row(Modifier.padding(bottom = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Text(
             name,
-            Modifier.weight(1f, fill = false),
-            color = LocalPalette.current.ink,
+            Modifier.widthIn(max = 200.dp),
+            color = p.ink,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         beside()
+        Box(Modifier.weight(1f).height(1.dp).background(p.fieldEdge))
     }
 }
 
@@ -423,7 +430,7 @@ private fun Answering(name: String, on: Boolean) {
     val p = LocalPalette.current
     val alpha = animateFloatAsState(if (on) 1f else 0f, tween(if (on) ENTER_MS else EXIT_MS, easing = EASE_OUT), label = "answering")
     val shown by remember { derivedStateOf { alpha.value > 0f } }
-    Box(Modifier.padding(top = 14.dp).graphicsLayer { this.alpha = alpha.value }.then(if (on) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})) {
+    Box(Modifier.padding(top = GROUP_GAP).graphicsLayer { this.alpha = alpha.value }.then(if (on) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})) {
         Header(name) {
             Text("respondendo", color = p.muted, fontSize = 12.sp)
             if (shown) Dots()
