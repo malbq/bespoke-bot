@@ -7,7 +7,7 @@ import java.time.ZoneId
 
 // What the chat shows, worked out from its messages: days, groups of messages, and the links inside a text.
 
-/** Messages of one person this close to the first of them share one name and one time; each of the bot's has its own. */
+/** Messages of one person this close to the first of them share one name; each of the bot's has its own. */
 private val GROUP: Duration = Duration.ofMinutes(3)
 
 internal sealed interface Line {
@@ -18,11 +18,10 @@ internal sealed interface Line {
     }
 
     /**
-     * [first] and [last]: the ends of a group, where the name goes above and the person's own time below. Immutable, so
-     * a new message draws only itself and the one whose end of the group moved, not all of them.
+     * [first] of a group: the one with the name. Immutable, so a new message draws only itself, not all of them.
      */
     @Immutable
-    data class Message(val item: ChatItem, val first: Boolean, val last: Boolean) : Line {
+    data class Message(val item: ChatItem, val first: Boolean) : Line {
         override val key = item.id
     }
 }
@@ -32,16 +31,12 @@ internal fun rows(items: List<ChatItem>, today: LocalDate, zone: ZoneId): List<L
     val out = mutableListOf<Line>()
     val days = items.map { it.moment.atZoneSameInstant(zone).toLocalDate() }
     var start = 0
-    val starts = items.indices.map { i ->
-        val head = items[start]
-        val item = items[i]
-        val joins = item.author == head.author && item.author != "bot" && days[i] == days[start] && Duration.between(head.moment, item.moment).abs() <= GROUP
-        if (i == 0 || !joins) start = i
-        start == i
-    }
     for ((i, item) in items.withIndex()) {
+        val head = items[start]
+        val joins = item.author == head.author && item.author != "bot" && days[i] == days[start] && Duration.between(head.moment, item.moment).abs() <= GROUP
+        if (!joins) start = i
         if (i == 0 || days[i] != days[i - 1]) out += Line.Day(dayLabel(days[i], today))
-        out += Line.Message(item, first = starts[i], last = starts.getOrElse(i + 1) { true })
+        out += Line.Message(item, first = start == i)
     }
     return out
 }

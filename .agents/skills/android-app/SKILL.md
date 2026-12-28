@@ -117,11 +117,13 @@ Decisões de escopo:
   nativo do Android não deixa escolher o lugar e cobriria o campo.
 - Pessoa fala em balão, a própria à direita; o bot, em texto corrido na largura toda, sem balão. É a forma que diz quem é o
   bot, e a resposta longa ganha espaço. Sem foto nem inicial ao lado: a coluna tiraria largura do texto.
-- Entre uma mensagem e outra, a divisão é a linha com o nome e a hora, que vai até a borda da tela, e um espaço maior que
-  qualquer um de dentro de uma mensagem (`GROUP_GAP`). O dono viu o contrário em 2026-12-28: com o texto do bot formatado, o nome
-  parecia mais um título, e o bloco de código, um balão. Por isso, dentro de uma mensagem, nada tem fundo de balão nem uma linha
-  forte de ponta a ponta: código tem contorno, a tabela usa a linha fraca (`line`), e o `---` é um traço curto no meio.
-- Mensagens da mesma pessoa em até 3 minutos dividem um nome e uma hora (`Rows.kt`); cada uma do bot tem os seus. Texto de 16 sp; toque de 48 dp.
+- O balão é como o do WhatsApp (pedido do dono, 2026-12-28): o nome dentro, no alto, e a hora no fim, ao lado da última linha do
+  texto quando cabe. A própria mensagem não leva nome. O bot, sem balão, tem o nome e a hora em cima do texto.
+- O texto formatado do bot não pode se confundir com a conversa. O dono viu isso em 2026-12-28: o nome em negrito parecia mais um
+  título, e o bloco de código, um balão. Por isso o nome é cinza e pequeno, o espaço em volta da mensagem do bot (`BOT_GAP`) é
+  maior que qualquer um de dentro dela, os títulos são só negrito, no tamanho do texto, e o código tem contorno em vez de
+  fundo. Uma linha de ponta a ponta para separar as mensagens foi testada, e o dono não gostou.
+- Mensagens da mesma pessoa em até 3 minutos dividem um nome (`Rows.kt`); cada uma tem sua hora, e cada uma do bot, seu nome. Texto de 16 sp; toque de 48 dp.
 - Lendo mais acima, a tela não se mexe: um botão conta o que chegou e volta ao fim. Uma resposta maior que a tela abre no
   começo dela. "respondendo" aparece onde a resposta vai entrar, num lugar reservado, para nada pular.
 - A conexão só aparece quando falta: "Sem conexão" depois de 3 s sem conseguir, e fica até voltar. Tentativa não aparece,

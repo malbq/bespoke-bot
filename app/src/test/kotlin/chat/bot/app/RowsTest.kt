@@ -12,19 +12,19 @@ class RowsTest {
     private fun shown(vararg items: ChatItem, zone: ZoneId = ZoneOffset.UTC) = rows(items.toList(), LocalDate.of(2026, 12, 23), zone).map {
         when (it) {
             is Line.Day -> "day"
-            is Line.Message -> it.item.id + (if (it.first) "[" else "") + (if (it.last) "]" else "")
+            is Line.Message -> (if (it.first) "+" else "") + it.item.id
         }
     }
 
     @Test
     fun messagesOfOneAuthorCloseInTimeShareAName() {
         assertEquals(
-            listOf("day", "a[", "b", "c]", "d[]", "e[]", "f[]"),
+            listOf("day", "+a", "b", "c", "+d", "+e", "+f"),
             shown(
                 item("a", "ana", "2026-12-23T12:00:00Z"),
                 item("b", "ana", "2026-12-23T12:01:00Z"),
                 item("c", "ana", "2026-12-23T12:03:00Z"),
-                // Near the one before, but far from the time the group shows.
+                // Near the one before, but far from the first of the group.
                 item("d", "ana", "2026-12-23T12:04:00Z"),
                 item("e", "bot", "2026-12-23T12:04:10Z"),
                 // The bot has no bubbles: without a name of its own, this one would be the end of the one above.
@@ -40,7 +40,7 @@ class RowsTest {
             val midnight = LocalDate.of(2026, 12, 23).atStartOfDay(zone).toOffsetDateTime()
             val around = listOf("a" to midnight.minusMinutes(1), "b" to midnight.plusMinutes(1))
             assertEquals(
-                listOf("day", "a[]", "day", "b[]"),
+                listOf("day", "+a", "day", "+b"),
                 shown(*around.map { (id, at) -> item(id, "ana", at.toString()) }.toTypedArray(), zone = zone),
             )
         }

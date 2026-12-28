@@ -31,7 +31,7 @@ class Palette(
     val mineMuted: Color,
     val other: Brush,
     val chip: Color,
-    /** Thin lines inside a message, quieter than the one that begins it: around code, between the rows of a table. */
+    /** Thin lines inside a message: around code, between the rows of a table. */
     val line: Color,
     val warnInk: Color,
     val errInk: Color,

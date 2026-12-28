@@ -159,13 +159,13 @@ private fun Blocks(nodes: List<Node>, modifier: Modifier = Modifier) {
 }
 
 /**
- * A title and the line that opens a list stay close to what they introduce. All well under the space between two messages
- * ([GROUP_GAP]), or a long answer would seem to be several.
+ * A title and the line that opens a list stay close to what they introduce. All well under the space around the
+ * message ([BOT_GAP]), or a long answer would seem to be several.
  */
 private fun gap(before: Node?, node: Node): Dp = when {
     before == null -> 0.dp
     before is Heading || (before is Paragraph && node is ListBlock) -> 4.dp
-    node is Heading -> 16.dp
+    node is Heading -> 14.dp
     else -> 10.dp
 }
 
@@ -174,14 +174,8 @@ private fun Block(node: Node, modifier: Modifier) {
     val p = LocalPalette.current
     when (node) {
         is Paragraph -> Prose(words(node, p.chip), modifier)
-        is Heading -> {
-            val size = when (node.level) {
-                1 -> 20.sp
-                2 -> 18.sp
-                else -> 16.sp
-            }
-            Prose(words(node, p.chip), modifier, TextStyle(fontSize = size, lineHeight = size * 1.35f, fontWeight = FontWeight.Bold))
-        }
+        // The size of the text: in a chat, a big title is louder than who is speaking.
+        is Heading -> Prose(words(node, p.chip), modifier, BODY.copy(fontWeight = FontWeight.Bold))
         is ListBlock -> Column(modifier) {
             node.children().forEachIndexed { i, item ->
                 Item(item.children(), marker(node, i), Modifier.padding(top = if (i == 0) 0.dp else if (node.isTight) 4.dp else 10.dp))
@@ -199,7 +193,7 @@ private fun Block(node: Node, modifier: Modifier) {
             modifier.drawBehind { drawRect(p.fieldEdge, size = Size(3.dp.toPx(), size.height)) }.padding(start = 13.dp),
         )
         is TableBlock -> Table(rows(node), modifier)
-        // Short: a line across the screen is where another message begins.
+        // Short: a line across the screen would seem to end the message.
         is ThematicBreak -> Box(modifier.fillMaxWidth().padding(vertical = 4.dp), Alignment.Center) { Box(Modifier.size(48.dp, 1.dp).background(p.fieldEdge)) }
         else -> Blocks(node.children(), modifier)
     }

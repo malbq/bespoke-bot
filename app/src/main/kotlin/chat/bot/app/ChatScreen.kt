@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -88,8 +90,11 @@ import kotlinx.coroutines.launch
 /** The key of the row under the newest message, where the bot shows it is at work. */
 private const val ANSWERING = "answering"
 
-/** Above a name or a day: more than any space inside a message, however long and formatted. */
-internal val GROUP_GAP = 26.dp
+/** Between bubbles of different people. */
+private val GAP = 10.dp
+
+/** Around what the bot says, which has no bubble: more than any space inside it, however long and formatted. */
+internal val BOT_GAP = 24.dp
 
 /** A message usually gets there faster than this: only a slower one says it is still going. */
 private const val SENDING_MS = 1_000L
@@ -252,7 +257,7 @@ private fun EndButton(unread: Int, onClick: () -> Unit) {
 @Composable
 private fun DayChip(label: String, modifier: Modifier) {
     val p = LocalPalette.current
-    Box(modifier.fillMaxWidth().padding(top = GROUP_GAP), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
         Text(
             label,
             Modifier.clip(RoundedCornerShape(9.dp)).background(p.chip).padding(horizontal = 10.dp, vertical = 2.dp).semantics { heading() },
@@ -263,7 +268,7 @@ private fun DayChip(label: String, modifier: Modifier) {
     }
 }
 
-/** A person speaks in a bubble, their own on the right; the bot, in plain text across the screen. */
+/** A person speaks in a bubble, their own on the right; the bot, in formatted text across the screen. */
 @Composable
 private fun Message(line: Line.Message, chat: Chat, mine: Boolean, name: String, modifier: Modifier) {
     val p = LocalPalette.current
@@ -277,16 +282,18 @@ private fun Message(line: Line.Message, chat: Chat, mine: Boolean, name: String,
     val problem = item.error?.let { ERRORS[it] ?: "Não enviada ($it)." }
     val holds = remember(item) { spoken(item) }
     val said = listOfNotNull(if (mine) "Você" else name, time, holds, "enviando".takeIf { slow }, problem)
+    val gap = when {
+        item.author == "bot" -> Modifier.padding(top = BOT_GAP, bottom = BOT_GAP - GAP)
+        else -> Modifier.padding(top = if (line.first) GAP else 2.dp)
+    }
     Column(
-        modifier
-            .fillMaxWidth()
-            .padding(top = if (line.first) GROUP_GAP else 2.dp)
-            .semantics(mergeDescendants = true) { contentDescription = said.joinToString(", ") },
+        modifier.fillMaxWidth().then(gap).semantics(mergeDescendants = true) { contentDescription = said.joinToString(", ") },
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
-        if (!mine && line.first) Header(name) { Text(time, color = p.muted, fontSize = 12.sp) }
         if (item.author == "bot") {
-            Content(item, chat, p.muted)
+            Header(name) { Text(time, color = p.muted, fontSize = 12.sp) }
+            for (file in item.files) Attachment(file, chat, p.ink, p.muted)
+            if (item.text.isNotEmpty()) SelectionContainer { Markdown(item.shown) }
         } else {
             val shape = if (mine) RoundedCornerShape(12.dp, 3.dp, 12.dp, 12.dp) else RoundedCornerShape(3.dp, 12.dp, 12.dp, 12.dp)
             Box(Modifier.fillMaxWidth(0.85f), if (mine) Alignment.TopEnd else Alignment.TopStart) {
@@ -295,63 +302,93 @@ private fun Message(line: Line.Message, chat: Chat, mine: Boolean, name: String,
                         .shadow(1.dp, shape, ambientColor = p.shadow, spotColor = p.shadow)
                         .clip(shape)
                         .background(if (mine) p.mine else p.other)
-                        // A box shows its distance to the edge, the same all around; a line of text brings its own space above and below.
-                        .then(if (item.files.isEmpty()) Modifier.padding(horizontal = 12.dp, vertical = 7.dp) else Modifier.padding(4.dp)),
-                ) { Content(item, chat, if (mine) p.mineMuted else p.muted) }
+                        // What an attachment keeps from the edge, the same all around; text keeps some more of its own.
+                        .padding(4.dp),
+                ) { Bubble(item, chat, name.takeIf { !mine && line.first }, time, slow, if (mine) p.mineMuted else p.muted) }
             }
         }
-        if (mine && item.error == null && (line.last || slow)) {
-            // "enviando" before the hour: when it goes, the hour stays where it is.
-            Row(Modifier.padding(top = 3.dp)) {
-                AnimatedVisibility(slow, enter = fadeIn(tween(ENTER_MS, easing = EASE_OUT)), exit = fadeOut(tween(EXIT_MS, easing = EASE_OUT))) {
-                    Text("enviando · ", color = p.muted, fontSize = 12.sp)
-                }
-                Text(time, color = p.muted, fontSize = 12.sp)
-            }
-        }
-        if (problem != null) Text(problem, Modifier.padding(top = 3.dp), color = p.errInk, fontSize = 12.sp)
+        if (problem != null) Text(problem, Modifier.padding(top = 3.dp, bottom = 8.dp), color = p.errInk, fontSize = 12.sp)
     }
 }
+
+/** What a person said: their name, on the first of a group, the attachments, the text, and at its end the time. */
+@Composable
+private fun Bubble(item: ChatItem, chat: Chat, name: String?, time: String, slow: Boolean, muted: Color) {
+    val ink = LocalPalette.current.ink
+    val ending = remember { Ending() }
+    val side = 8.dp
+    val before = with(LocalDensity.current) { side.roundToPx() }
+    Layout(
+        listOf(
+            {
+                if (name != null) Name(name, Modifier.padding(start = side, end = side, top = 3.dp, bottom = if (item.files.isEmpty()) 0.dp else 4.dp))
+                for (file in item.files) Attachment(file, chat, ink, muted)
+                if (item.text.isNotEmpty()) {
+                    val linked = remember(item) { buildAnnotatedString { appendLinked(item.shown) } }
+                    SelectionContainer(Modifier.padding(horizontal = side, vertical = 3.dp)) {
+                        Text(linked, color = ink, fontSize = 16.sp, lineHeight = 22.sp, onTextLayout = { ending.x = before + it.getLineRight(it.lineCount - 1).toInt() })
+                    }
+                }
+            },
+            {
+                // "enviando" before the hour: when it goes, the hour stays where it is.
+                Row(Modifier.padding(start = 10.dp, end = side, bottom = 2.dp)) {
+                    AnimatedVisibility(slow, enter = fadeIn(tween(ENTER_MS, easing = EASE_OUT)), exit = fadeOut(tween(EXIT_MS, easing = EASE_OUT))) {
+                        Text("enviando · ", color = muted, fontSize = 12.sp)
+                    }
+                    Text(time, color = muted, fontSize = 12.sp)
+                }
+            },
+        ),
+    ) { (parts, times), constraints ->
+        val room = constraints.copy(minWidth = 0, minHeight = 0)
+        val placed = parts.map { it.measure(room) }
+        val hour = times.single().measure(room)
+        // Beside the last line of the text, if it fits there; measuring the text, just above, said where that line ends.
+        val beside = ending.x?.let { it + hour.width }?.takeIf { it <= constraints.maxWidth }
+        val width = maxOf(placed.maxOfOrNull { it.width } ?: 0, beside ?: hour.width)
+        val height = placed.sumOf { it.height } + if (beside == null) hour.height else 0
+        layout(width, height) {
+            var y = 0
+            for (part in placed) {
+                part.place(0, y)
+                y += part.height
+            }
+            hour.place(width - hour.width, height - hour.height)
+        }
+    }
+}
+
+/** Where the last line of a text ends; null without a text. */
+private class Ending {
+    var x: Int? = null
+}
+
+/** The text as the screen has it: one the VM had to cut says so. */
+private val ChatItem.shown get() = if (cut) "$text…" else text
 
 private fun age(item: ChatItem) = Duration.between(item.moment.toInstant(), Instant.now()).toMillis()
 
-/**
- * Who speaks, and beside it when, or what they are doing. A line runs from there to the edge: a bold name alone would
- * pass for a title of the answer above.
- */
+/** Gray and small: a bold name in the color of the text would pass for a title of the bot's message above. */
 @Composable
-private fun Header(name: String, beside: @Composable () -> Unit) {
-    val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        Text(
-            name,
-            Modifier.widthIn(max = 200.dp),
-            color = p.ink,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        beside()
-        Box(Modifier.weight(1f).height(1.dp).background(p.fieldEdge))
-    }
+private fun Name(name: String, modifier: Modifier = Modifier) {
+    Text(
+        name,
+        modifier,
+        color = LocalPalette.current.muted,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
+/** Above what the bot says, its name, and beside it when, or that it is at work. */
 @Composable
-private fun Content(item: ChatItem, chat: Chat, muted: Color) {
-    val ink = LocalPalette.current.ink
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (file in item.files) Attachment(file, chat, ink, muted)
-        if (item.text.isNotEmpty() || item.cut) {
-            val text = if (item.cut) "${item.text}…" else item.text
-            if (item.author == "bot") {
-                SelectionContainer { Markdown(text) }
-            } else {
-                val besideFiles = if (item.files.isEmpty()) Modifier else Modifier.padding(start = 8.dp, end = 8.dp, bottom = 3.dp)
-                val linked = remember(text) { buildAnnotatedString { appendLinked(text) } }
-                SelectionContainer(besideFiles) { Text(linked, color = ink, fontSize = 16.sp, lineHeight = 22.sp) }
-            }
-        }
+private fun Header(name: String, beside: @Composable () -> Unit) {
+    Row(Modifier.padding(bottom = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Name(name, Modifier.weight(1f, fill = false))
+        beside()
     }
 }
 
@@ -430,7 +467,7 @@ private fun Answering(name: String, on: Boolean) {
     val p = LocalPalette.current
     val alpha = animateFloatAsState(if (on) 1f else 0f, tween(if (on) ENTER_MS else EXIT_MS, easing = EASE_OUT), label = "answering")
     val shown by remember { derivedStateOf { alpha.value > 0f } }
-    Box(Modifier.padding(top = GROUP_GAP).graphicsLayer { this.alpha = alpha.value }.then(if (on) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})) {
+    Box(Modifier.padding(top = BOT_GAP).graphicsLayer { this.alpha = alpha.value }.then(if (on) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})) {
         Header(name) {
             Text("respondendo", color = p.muted, fontSize = 12.sp)
             if (shown) Dots()
