@@ -154,13 +154,22 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 
 ## Máquina nova
 
-- Segredo de desenvolvimento não vai para o Dropbox, nem cifrado (decisão do dono). O que o envio do app usa e não está no
-  git (chave de envio e senha, `play.json`, `google-services.json`, `AGENTS.local.md`, `.private-terms`) o dono copia para o
-  computador dele, cifrado para a chave do backup: `ssh <VM> bot/deploy/secrets.sh save > bot-segredos.age`. Repetir só
-  quando um deles mudar.
-- Para voltar a publicar o app: usuário `dev`, uma chave SSH nova no GitHub, `git clone` em `~/bot`, esse arquivo copiado
-  para a VM e `deploy/setup.sh <arquivo>`. Ele instala os programas e o Android SDK, prepara o projeto e pede a chave do
-  backup. Depois, `deploy/app.sh --validate`.
+- Os segredos de desenvolvimento ficam num item do Bitwarden do dono, que os baixa e copia à mão (decisão dele). Não vão
+  para o Dropbox, nem cifrados, e não há script para guardá-los nem trazê-los.
+- Etapas: usuário `dev`, login no GitHub, `git clone` em `~/bot`, `deploy/setup.sh` (programas, Android SDK,
+  `local.properties`, `npm ci` e o gancho do git), os arquivos abaixo nos seus lugares, com 0600, e `deploy/app.sh --validate`.
+
+  | Arquivo | Para quê | Se perder |
+  | --- | --- | --- |
+  | `~/.android/bot-upload.keystore` | chave de envio do app | gerar outra (alias `upload`) e pedir a troca no Play Console |
+  | `~/.gradle/gradle.properties` | duas linhas: `botUploadKeystore=<caminho inteiro da keystore>` e `botUploadPassword=<senha>` | a senha se perde com a chave: trocar as duas |
+  | `~/.config/bot/play.json` | conta de serviço que envia ao Google Play | gerar outra chave da mesma conta no Google Cloud e apagar a antiga |
+  | `~/bot/app/google-services.json` | Firebase, para as notificações | baixar de novo no console do Firebase |
+  | `~/bot/.private-terms` | termos que não podem sair; sem ele, o `git push` é recusado | refazer à mão |
+  | `~/bot/AGENTS.local.md` | dados desta instalação | refazer à mão |
+
+- Quando um deles mudar, avise o dono para atualizar o item. A senha nunca passa pelo chat.
+- Refaça também o nome e o e-mail anônimo dos commits (`git config`) e, antes de ligar o celular, o gancho do `phone-guard`.
 - Isso não traz a produção: banco e chave Noise vêm do backup, acima; `/etc/bot`, `fcm.json` e os logins se refazem.
 
 ## Endereço público (Cloudflare Tunnel)

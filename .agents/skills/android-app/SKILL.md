@@ -173,7 +173,7 @@ produção numa conta pessoal criada depois de 13/11/2023. É o único jeito de 
 sozinha.
 
 - O Google guarda a chave que assina o app. Aqui fica só a de envio, em `~/.android/bot-upload.keystore`, com a senha em
-  `~/.gradle/gradle.properties` (0600). O `deploy/secrets.sh` guarda uma cópia cifrada (skill `vm-ops`, "Máquina nova");
+  `~/.gradle/gradle.properties` (0600). O dono tem uma cópia no Bitwarden (skill `vm-ops`, "Máquina nova");
   perdida mesmo assim, pede-se outra no Play Console.
 - O primeiro pacote (AAB, `bundleRelease`) sobe pela mão do dono no Play Console: a API só aceita um app que já tem um.
 - Os seguintes vão com `deploy/app.sh`, só quando o app muda: confere, compila e envia pela API (`server/scripts/play.ts`), e a

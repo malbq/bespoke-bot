@@ -1,6 +1,6 @@
 #!/bin/bash
-# Makes a new Debian machine, with the repository in ~/bot, able to check, build and send the app. Running it again does
-# no harm.   setup.sh [file]   the file is the copy that `deploy/secrets.sh save` made.
+# Makes a new Debian machine, with the repository in ~/bot, able to check and build the app. Running it again does
+# no harm. The secrets are copied by hand (skill vm-ops, "Máquina nova").
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "$PWD" = "$(realpath ~)/bot" ] || { echo "setup: o repositório precisa estar em ~/bot" >&2; exit 1; }
@@ -40,5 +40,4 @@ echo "sdk.dir=$sdk" >app/local.properties
 echo "== projeto"
 git config core.hooksPath .githooks
 (cd server && npm ci --no-audit --no-fund --loglevel=error)
-[ $# -eq 0 ] || deploy/secrets.sh restore "$1"
-echo "== pronto. Para conferir com o Google Play, sem publicar: deploy/app.sh --validate"
+echo "== pronto. Para publicar o app, copie antes os segredos (skill vm-ops, \"Máquina nova\")"
