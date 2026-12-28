@@ -3,7 +3,7 @@
 Chat em grupo com um agente persistente (pi-durable) que responde a todos. O backend (`server/`: núcleo pi-durable e
 gateway Noise sobre WebSocket) e o app Android (`app/`) são feitos nesta VM, que também roda a produção.
 
-O código vai ser aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
+O código é aberto: nada de segredo, token ou dado pessoal em arquivo versionado. Visão geral para humanos no
 `README.md`; decisões e detalhes nas skills; o que está em aberto no `TODO.md`.
 
 Os dados desta instalação (máquinas, rede, contas, pessoas) ficam no arquivo importado abaixo, fora do git. Nada dele vai

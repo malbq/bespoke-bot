@@ -5,10 +5,8 @@ falta no app está no começo da skill `android-app`.
 
 ## Próximos passos
 
-1. **Abrir o repositório.** O histórico inteiro foi conferido em 2026-12-21 (segredos, `.private-terms`, endereços,
-   e-mails, autores): nada sensível. Falta o dono escolher a licença (`LICENSE`), o idioma do README e mudar a
-   visibilidade no GitHub. Antes, o README precisa dizer a quem instala o que os termos da assinatura permitem (skill
-   `architecture`).
+1. **Completar o repositório, já público.** O README precisa dizer a quem instala o que os termos da assinatura permitem
+   (skill `architecture`). Falta o dono escolher a licença (`LICENSE`) e o idioma do README.
 2. **O bot ouvir os áudios.** O login da assinatura não aceita áudio, então só com transcrição antes. Falta escolher onde:
    um modelo na própria VM não manda o áudio para fora nem custa nada; medir a qualidade em português e o tempo.
 3. **Avaliações (evals).** Faltam casos para comparar as respostas entre modelos e o prompt da persona, e para medir se

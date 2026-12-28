@@ -111,8 +111,8 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 
   A interrupção é só a do reinício; mensagens no meio são retomadas. Ficam 3 versões e 5 cópias do banco.
 - **GitHub:** o deploy envia o commit para `origin`. O `gh` e a chave SSH podem alcançar outros repositórios da
-  conta: use-os só neste. Os commits usam o e-mail anônimo do GitHub. Sem CI no GitHub: no plano grátis a cota
-  acaba logo; a barreira é o deploy, que roda tudo numa cópia limpa.
+  conta: use-os só neste. Os commits usam o e-mail anônimo do GitHub. Sem CI no GitHub: a
+  barreira é o deploy, que roda tudo numa cópia limpa.
 - **Testar com o modelo real:** `deploy/live-test.sh ["pergunta"]`. Usa a versão publicada e o login da produção, num
   banco temporário. Gasta um pouco da assinatura.
 - **Avaliação com o modelo real:** casos fixos com correção automática (`server/scripts/eval.ts`). O deploy a roda entre os
