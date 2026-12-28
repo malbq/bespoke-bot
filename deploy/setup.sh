@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes a new Debian machine, with the repository in ~/bot, able to check, build and send the app. Running it again does
-# no harm.   setup.sh [file]   the file is .bespoke-bot/data2, downloaded from the Dropbox (deploy/secrets.sh).
+# no harm.   setup.sh [file]   the file is the copy that `deploy/secrets.sh save` made.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "$PWD" = "$(realpath ~)/bot" ] || { echo "setup: o repositório precisa estar em ~/bot" >&2; exit 1; }

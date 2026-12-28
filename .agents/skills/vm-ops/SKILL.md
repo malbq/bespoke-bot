@@ -154,11 +154,12 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 
 ## Máquina nova
 
-- O que o envio do app usa e não está no git (chave de envio e senha, `play.json`, `google-services.json`, `AGENTS.local.md`,
-  `.private-terms`) vai para `.bespoke-bot/data2` no Dropbox, cifrado para a mesma chave do backup. Quem faz é o
-  `deploy/secrets.sh save`, chamado por `deploy.sh` e `app.sh`. É um arquivo só, sobrescrito.
-- Para voltar a publicar o app: usuário `dev`, uma chave SSH nova no GitHub, `git clone` em `~/bot`, o `data2` baixado do
-  site do Dropbox e `deploy/setup.sh <data2>`. Ele instala os programas e o Android SDK, prepara o projeto e pede a chave do
+- Segredo de desenvolvimento não vai para o Dropbox, nem cifrado (decisão do dono). O que o envio do app usa e não está no
+  git (chave de envio e senha, `play.json`, `google-services.json`, `AGENTS.local.md`, `.private-terms`) o dono copia para o
+  computador dele, cifrado para a chave do backup: `ssh <VM> bot/deploy/secrets.sh save > bot-segredos.age`. Repetir só
+  quando um deles mudar.
+- Para voltar a publicar o app: usuário `dev`, uma chave SSH nova no GitHub, `git clone` em `~/bot`, esse arquivo copiado
+  para a VM e `deploy/setup.sh <arquivo>`. Ele instala os programas e o Android SDK, prepara o projeto e pede a chave do
   backup. Depois, `deploy/app.sh --validate`.
 - Isso não traz a produção: banco e chave Noise vêm do backup, acima; `/etc/bot`, `fcm.json` e os logins se refazem.
 

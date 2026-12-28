@@ -21,4 +21,3 @@ echo "versão $version enviada"
 # It also tells the deploy what has not been sent yet.
 git tag "app-v$version"
 git push -q origin "app-v$version" || echo "aviso: a tag app-v$version não foi para o GitHub" >&2
-../deploy/secrets.sh save || echo "aviso: os segredos do app não foram guardados" >&2

@@ -90,7 +90,6 @@ sudo find /var/lib/bot/backups -name '*.sqlite' | sort | head -n -5 | xargs -r s
 echo "== no ar: $release"
 sent=$(git describe --tags --abbrev=0 --match 'app-v*' 2>/dev/null) && unsent=$(git rev-list --count "$sent..HEAD" -- app/src) || unsent=0
 [ "$unsent" = 0 ] || echo "aviso: mudanças do app que ainda não foram para o Google Play, em $unsent commit(s) (deploy/app.sh)" >&2
-deploy/secrets.sh save || echo "aviso: os segredos do app não foram guardados" >&2
 
 # GitHub holds the copy outside this machine.
 branch=$(git symbolic-ref -q --short HEAD) && git push -q origin "$branch" || echo "aviso: o GitHub não foi atualizado" >&2
