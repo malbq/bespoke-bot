@@ -39,11 +39,14 @@ export type Device = {
 	revoked_at: number | null;
 };
 
-/** A name as the app shows it: spaces collapsed, 1 to 32 characters, no control characters. */
+/**
+ * A name as the app shows it: spaces collapsed, 1 to 32 characters. None is invisible, or two names could look the same;
+ * except inside an emoji made of others, which an invisible one joins.
+ */
 function cleanName(value: unknown): string | undefined {
 	if (typeof value !== "string") return undefined;
 	const name = value.replace(/\s+/gu, " ").trim();
-	if ([...name].length > 32 || name === "" || /\p{C}/u.test(name)) return undefined;
+	if ([...name].length > 32 || name === "" || /\p{C}/u.test(name.replace(/\p{RGI_Emoji}/gv, ""))) return undefined;
 	return name;
 }
 

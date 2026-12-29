@@ -18,7 +18,20 @@ it("takes names as people write them, one person each, whatever the case and the
 	assert.equal((await chatlog.addPerson("  Ana \t Paula "))?.name, "Ana Paula");
 	// 32 characters, as people count them: an emoji is one.
 	assert.equal((await chatlog.addPerson("👩".repeat(32)))?.id, 2);
-	for (const name of ["ana paula", "ANA  PAULA", "bot", "BOT", "", " ", "x".repeat(33), "a\u0000b", "a\u200bb"])
+	// Emojis made of others, joined by a character that does not show: 🧑‍💻, 🧑🏽‍💻, ❤️‍🔥, 👨‍👩‍👧‍👦 and a flag.
+	for (const name of [
+		"\u{1F9D1}\u200D\u{1F4BB}",
+		"Carlo \u{1F9D1}\u{1F3FD}\u200D\u{1F4BB}",
+		"❤️\u200D🔥",
+		"👨\u200D👩\u200D👧\u200D👦",
+		"🇧🇷",
+	]) {
+		assert.equal(await chatlog.renameBot(name), true, JSON.stringify(name));
+		assert.equal(await chatlog.botName(), name);
+	}
+	// The same character anywhere else would let two names look the same.
+	const hidden = ["a\u0000b", "a\u200bb", "a\u200db", "🤖\u200d", "\u202eana"];
+	for (const name of ["ana paula", "ANA  PAULA", "bot", "BOT", "", " ", "x".repeat(33), ...hidden])
 		assert.equal(await chatlog.addPerson(name), undefined, JSON.stringify(name));
 	assert.equal(await chatlog.rename(2, "ana paula"), false);
 	assert.equal(await chatlog.rename(1, "ANA PAULA"), true, "her own name, in another case");

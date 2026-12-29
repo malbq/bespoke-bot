@@ -46,8 +46,9 @@ com as mensagens dela, e o nome escrito no app passa a ser o dela.
 - Cada pessoa tem um id fixo, que a VM manda como texto (`"1"`). É ele que vai em `author`, em `person` das instruções
   e no `Welcome`. O nome é só o que o app mostra: muda quando a pessoa quer, e o app mostra o nome atual também nas
   mensagens antigas.
-- Nome: de 1 a 32 caracteres, sem caracteres de controle, espaços repetidos viram um só. Único no chat, sem
-  diferenciar maiúsculas (o modelo precisa saber quem disse o quê). `bot` é do agente.
+- Nome: de 1 a 32 caracteres, espaços repetidos viram um só. Caractere de controle ou invisível só dentro de um emoji
+  composto, como 🧑‍💻: solto, dois nomes pareceriam iguais. Único no chat, sem diferenciar maiúsculas (o modelo precisa
+  saber quem disse o quê). `bot` é do agente.
 - O bot tem um nome só, do grupo todo, que qualquer pessoa troca (`bot_name`). Sem ninguém trocar, é "Bot". Vai no
   prompt, no app e nas notificações; o id dele é sempre `bot`, e é assim que a memória o chama. Não pode ser o de uma pessoa.
 - O modelo e a memória veem o nome que a pessoa tinha quando escreveu. A cada troca, o bot recebe um aviso ("Ana agora
