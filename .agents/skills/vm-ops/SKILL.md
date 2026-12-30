@@ -12,8 +12,8 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
 - Disco maior: no host, `incus config device override <remote>:bot root size=<N>GiB` (ou `device set`, se o `root` já
   for da instância); dentro da VM, `sudo growpart /dev/sda 2 && sudo resize2fs /dev/sda2`.
 - Dropbox: cliente oficial sem tela, no serviço `dropbox` (unidade em `/etc/systemd/system`, fora do deploy), usuário
-  `dropbox`, pasta `/var/lib/dropbox/Dropbox`, `UMask=0007` para o grupo `dropbox` ler e alterar. As pastas têm setgid
-  (`g+s`), para tudo o que se cria nelas ser do grupo. Ele mesmo se atualiza.
+  `dropbox`, pasta `/var/lib/dropbox/Dropbox`, `UMask=0007`. As pastas têm setgid (`g+s`), para tudo o que se cria nelas
+  ser do grupo `dropbox`. Ele mesmo se atualiza.
   Estado e pastas excluídas: `sudo -u dropbox HOME=/var/lib/dropbox dropbox status` (e `exclude`). Login novo: o link
   aparece em `journalctl -u dropbox`.
 - As ferramentas de arquivo do bot rodam como `botfiles` (usuário de sistema, nos grupos `dropbox` e `botd`), pelo `sudo`:
@@ -21,6 +21,13 @@ description: Operação da VM `bot` (acesso, o que está instalado), o serviço 
   O `botfiles` lê e altera o Dropbox. Em `/var/lib/bot` (0710), o grupo `botd` só atravessa a pasta: lê os anexos em
   `chat-files` (0750 e 0640) e não lista nem lê o resto (0600). A unidade do bot abre só o Dropbox para escrita
   (`ReadWritePaths`).
+- O cliente cria pastas 2750 e arquivos 640: o grupo lê e não altera, e nem o umask nem uma ACL padrão acrescentam a
+  permissão. Por isso o bot não usa a pasta direto: `srv-dropbox.mount` (em `/etc/systemd/system`, fora do deploy) a
+  monta também em `/srv/dropbox`, trocando os donos (`X-mount.idmap=u:<uid do dropbox>:<uid do botfiles>:1 g:0:0:65536`),
+  e a unidade do bot põe essa vista no lugar da pasta (`BindPaths`). O bot vê como dele o que é do `dropbox`, e o que ele
+  cria sai no disco como do `dropbox`; o login do cliente segue fora do alcance dele. Nunca use `chown` ali: no disco,
+  tudo é do `dropbox`, menos o backup, e o que for de outro usuário o bot não altera. Conferir:
+  `sudo find /var/lib/dropbox/Dropbox ! -user dropbox` só mostra `.bespoke-bot`.
 - SSH só por uma VPN; nenhuma porta aberta para a internet.
 - Uma ACL do Incus na placa da VM rejeita toda rede privada (a local, a da VPN, as outras instâncias), menos o celular de
   teste. Se o IP dele mudar, a ACL precisa mudar no host. Nela, um `reject` vence qualquer `allow`: a exceção é um
@@ -144,8 +151,8 @@ produção. A unidade `bot.service` dá prioridade de CPU e memória à produç�
 - Cifrado com o `age` (apt) para uma chave que só o dono tem: `bot backup key` a mostra uma vez, e ele a guarda. A VM fica
   com a parte pública (`backup.pub`): escreve, mas não lê. Sem ela, o timer não faz nada.
 - O cliente do Dropbox só envia o que pode ler e escrever: sem isso, o `dropbox filestatus` diz `unsyncable`, e o status geral
-  segue "Up to date". Por isso o grupo `dropbox` escreve na pasta, e o bot, no mesmo grupo, também poderia apagar os backups;
-  a lixeira do Dropbox cobre.
+  segue "Up to date". Por isso o grupo `dropbox` escreve na pasta. O bot lê o arquivo cifrado e não o altera nem apaga: na
+  vista dele, o dono (`botd`) não existe.
 - Os logins dos serviços e o do ChatGPT ficam de fora: os tokens se renovam, e uma cópia velha não serve. Depois de
   restaurar, refaça-os.
 - Cada backup, ou a falha dele, aparece no `bot stats`.

@@ -22,6 +22,10 @@ OOMScoreAdjust=-500
 ProtectSystem=strict
 # The group's files (BOT_FILES): the bot organizes them when asked. "-": nothing to open where there is no Dropbox.
 ReadWritePaths=-/var/lib/dropbox/Dropbox
+# In the same place, the bot gets the view where the Dropbox client's files belong to the file tools' user (skill
+# vm-ops): the client creates them without write for the group.
+WantsMountsFor=/srv/dropbox
+BindPaths=-/srv/dropbox:/var/lib/dropbox/Dropbox
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
